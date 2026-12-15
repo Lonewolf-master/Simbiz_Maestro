@@ -1,0 +1,377 @@
+# WhatsApp Integration Capability
+
+## Document Information
+- **Status**: Draft
+- **SRS Version**: v0.1
+- **Last Updated**: 2025-01-15
+
+---
+
+## 1. Overview
+
+This document defines the WhatsApp integration capability for the Local Goods Discovery & Vendor Commerce Platform. It covers click-to-chat flows, WhatsApp Business API integration, webhook handling, and message templates — consistent with the platform's discovery-only model (no checkout/payments/delivery; WhatsApp is the inquiry channel).
+
+### 1.1 Scope
+
+| In Scope | Out of Scope |
+|----------|--------------|
+| wa.me click-to-chat links | Direct payment via WhatsApp Pay |
+| WhatsApp Business API webhooks | WhatsApp commerce catalog sync |
+| Inquiry message templates | Automated order fulfillment via WhatsApp |
+| Vendor notification routing | Customer service chatbots |
+| Click tracking & analytics | WhatsApp broadcast marketing (future) |
+| Rate limits & error handling | WhatsApp Pay integration |
+
+### 1.2 Key Requirements (from SRS)
+
+| Requirement | Description |
+|-------------|-------------|
+| **FR-0045** | WhatsApp click-to-chat on product pages |
+| **FR-0046** | WhatsApp Business API webhook handling |
+| **FR-0047** | Inquiry templates with product prefill |
+| **FR-0048** | Vendor notification via WhatsApp |
+| **FR-0049** | Click tracking & analytics |
+| **CON-0017** | WhatsApp rate limits |
+| **CON-0018** | WhatsApp template approval |
+| **DEC-0013** | WhatsApp as primary inquiry channel (approved) |
+
+---
+
+## 2. Click-to-Chat Flow
+
+### 2.1 Product Page WhatsApp Button
+
+| Element | Specification |
+|---------|---------------|
+| **Trigger** | "Contact Vendor" button on product detail |
+| **Link Format** | `https://wa.me/<vendor_whatsapp>?text=<encoded_message>` |
+| **Message Template** | Pre-filled with product context |
+| **Tracking** | UTM parameters + event emission |
+| **Fallback** | Copy link / QR code if WhatsApp not installed |
+
+### 2.2 Message Template Structure
+
+```
+Hey {vendor_name}, I'm interested in your {product_title} 
+(product ID: {product_id}) listed at {price} {currency}.
+
+Could you share more details about:
+- Availability
+- Delivery options
+- Payment methods
+
+Thanks!
+```
+
+**Encoded Example**:
+```
+https://wa.me/2376XXXXXXXX?text=Hey%20Mama%20Afrique%2C%20I%27m%20interested%20in%20your%20Handcrafted%20Cotton%20Dashiki%20%28product%20ID%3A%20prd_abc123%29%20listed%20at%205000%20XAF.%0A%0ACould%20you%20share%20more%20details%20about%3A%0A-Availability%0A-Delivery%20options%0A-Payment%20methods%0A%0AThanks%21
+```
+
+### 2.3 Click Tracking Event
+
+```json
+{
+  "event_type": "whatsapp.click",
+  "event_id": "evt_abc123",
+  "user_id": "usr_xyz789",
+  "vendor_id": "ven_abc123",
+  "product_id": "prd_xyz789",
+  "click_source": "product_detail", // product_detail / storefront / search_result / feed
+  "message_template": "standard_inquiry",
+  "timestamp": "2025-01-15T10:30:00Z",
+  "device": "mobile / desktop",
+  "session_id": "sess_abc123"
+}
+```
+
+---
+
+## 3. WhatsApp Business API Integration
+
+### 3.1 Webhook Endpoints
+
+| Endpoint | Method | Description |
+|----------|--------|-------------|
+| `/webhooks/whatsapp/messages` | POST | Inbound messages (customer → vendor) |
+| `/webhooks/whatsapp/status` | POST | Message status updates (sent, delivered, read, failed) |
+| `/webhooks/whatsapp/template` | POST | Template approval/rejection status |
+| `/webhooks/whatsapp/account` | POST | Account status changes |
+
+### 3.2 Inbound Message Payload
+
+```json
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "WABA_ID",
+      "changes": [
+        {
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": {
+              "display_phone_number": "2376XXXXXXXX",
+              "phone_number_id": "PHONE_NUMBER_ID"
+            },
+            "contacts": [
+              {
+                "profile": { "name": "Customer Name" },
+                "wa_id": "2376XXXXXXXX"
+              }
+            ],
+            "messages": [
+              {
+                "from": "2376XXXXXXXX",
+                "id": "wamid.HBgM...",
+                "timestamp": "1705324200",
+                "type": "text",
+                "text": { "body": "Is this dashiki available in blue?" }
+              }
+            ]
+          },
+          "field": "messages"
+        }
+      ]
+    }
+  ]
+}
+```
+
+### 3.3 Status Update Payload
+
+```json
+{
+  "object": "whatsapp_business_account",
+  "entry": [
+    {
+      "id": "WABA_ID",
+      "changes": [
+        {
+          "value": {
+            "messaging_product": "whatsapp",
+            "metadata": { "display_phone_number": "2376XXXXXXXX" },
+            "statuses": [
+              {
+                "id": "wamid.HBgM...",
+                "status": "delivered", // sent / delivered / read / failed
+                "timestamp": "1705324210",
+                "recipient_id": "2376XXXXXXXX",
+                "conversation": { "id": "conv_123", "expiration_timestamp": "1705410600" }
+              }
+            ]
+          },
+          "field": "messages"
+        }
+      ]
+    }
+  ]
+}
+```
+
+---
+
+## 4. Vendor Notification via WhatsApp
+
+### 4.1 Notification Triggers
+
+| Trigger | Template | Priority | Rate Limit |
+|---------|----------|----------|------------|
+| **New Inquiry** | "You have a new inquiry about {product}" | High | 1/sec per vendor |
+| **Sale Reported** | "Great news! Your {product} was reported as sold" | High | 1/sec per vendor |
+| **Low Stock Alert** | "⚠️ Low stock: {product} has {count} units left" | Medium | 1/min per vendor |
+| **Product Approved** | "✅ Your product {product} is now live" | Medium | 1/min per vendor |
+| **Product Rejected** | "❌ Your product {product} needs changes: {reason}" | High | 1/min per vendor |
+| **Subscription Expiring** | "⏰ Your {tier} subscription expires in 3 days" | Medium | 1/day per vendor |
+| **Payment Failed** | "💳 Payment failed for {tier} subscription. Renew in 3 days." | High | 1/day per vendor |
+| **Certification Expiring** | "📜 Your certification expires in 7 days. Renew to keep benefits." | Medium | 1/week per vendor |
+
+### 4.2 Template Definitions (WhatsApp Approved)
+
+| Template Name | Language | Category | Parameters |
+|---------------|----------|----------|------------|
+| **new_inquiry** | en / fr | UTILITY | {{vendor_name}}, {{product_title}}, {{product_id}} |
+| **sale_reported** | en / fr | UTILITY | {{vendor_name}}, {{product_title}}, {{amount}} |
+| **low_stock_alert** | en / fr | UTILITY | {{vendor_name}}, {{product_title}}, {{count}} |
+| **product_approved** | en / fr | UTILITY | {{vendor_name}}, {{product_title}} |
+| **product_rejected** | en / fr | UTILITY | {{vendor_name}}, {{product_title}}, {{reason}} |
+| **subscription_expiring** | en / fr | UTILITY | {{vendor_name}}, {{tier}}, {{days}} |
+| **payment_failed** | en / fr | UTILITY | {{vendor_name}}, {{tier}}, {{days}} |
+| **certification_expiring** | en / fr | UTILITY | {{vendor_name}}, {{certification}}, {{days}} |
+
+**All templates must be pre-approved by WhatsApp before use.**
+
+### 4.3 Notification Routing
+
+```mermaid
+flowchart TD
+    A[Event Triggered] --> B{Template Approved?}
+    B -->|No| C[Queue for Manual Send]
+    B -->|Yes| D[Get Vendor WhatsApp Number]
+    D --> E[Send via WhatsApp Business API]
+    E --> F{API Response}
+    F -->|Success| G[Log: notification.sent]
+    F -->|Rate Limited| H[Retry with Backoff]
+    F -->|Failed| I[Log: notification.failed, Fallback: Email/Push]
+    
+    H --> E
+    C --> J[Admin Review]
+    J --> E
+    
+    style B fill:#d4edda,stroke:#28a745
+    style F fill:#e2e3e5,stroke:#6c757d
+```
+
+---
+
+## 5. Inquiry Flow
+
+### 5.1 Customer Inquiry Flow
+
+```mermaid
+sequenceDiagram
+    participant Customer
+    participant Platform
+    participant WhatsApp
+    participant Vendor
+    
+    Customer->>Platform: Views product
+    Customer->>Platform: Clicks "Contact Vendor"
+    Platform->>WhatsApp: Opens wa.me link with template
+    WhatsApp->>Customer: Opens WhatsApp chat
+    Customer->>WhatsApp: Sends message (pre-filled or edited)
+    WhatsApp->>Platform: Webhook: message received
+    Platform->>Platform: Log inquiry (inquiry.created event)
+    Platform->>Vendor: Push/Email/WhatsApp notification
+    Vendor->>WhatsApp: Replies via WhatsApp
+    WhatsApp->>Platform: Webhook: vendor message sent
+    Platform->>Platform: Log vendor response
+```
+
+### 5.2 Inquiry Data Model
+
+```json
+{
+  "inquiry_id": "inq_abc123",
+  "product_id": "prd_xyz789",
+  "vendor_id": "ven_abc123",
+  "customer_id": "usr_xyz789", // may be anonymous
+  "customer_whatsapp": "2376XXXXXXXX", // hashed for analytics
+  "message": "Is this dashiki available in blue?",
+  "status": "new", // new / responded / sale_reported / expired
+  "source": "product_detail", // product_detail / storefront / search / feed
+  "created_at": "2025-01-15T10:30:00Z",
+  "responded_at": null,
+  "sale_reported_at": null,
+  "expires_at": "2025-01-22T10:30:00Z", // 7-day expiry
+  "metadata": {
+    "utm_source": "feed",
+    "utm_medium": "whatsapp_click",
+    "utm_campaign": "organic"
+  }
+}
+```
+
+### 5.3 Inquiry Status Lifecycle
+
+```mermaid
+flowchart TD
+    A[Created] -->|Vendor Responds| B[Responded]
+    A -->|7 Days| C[Expired]
+    B -->|Customer Confirms Sale| D[Sale Reported]
+    B -->|Vendor Marks Sold| D[Sale Reported]
+    C -->|Auto-close| E[Archived]
+    D -->|Auto-close| E[Archived]
+    
+    style A fill:#e3f2fd,stroke:#1976d2
+    style B fill:#fff3cd,stroke:#ffc107
+    style D fill:#d4edda,stroke:#28a745
+    style C fill:#f8d7da,stroke:#dc3545
+```
+
+---
+
+## 6. Rate Limits & Error Handling
+
+### 6.1 WhatsApp Rate Limits
+
+| Limit | Value | Action on Exceed |
+|-------|-------|------------------|
+| **Messages per second** | 1000 | Queue with backoff |
+| **Template messages per minute** | 500 | Reject with 429 |
+| **Session messages per 24h** | 1000 per conversation | Session expires, use template |
+| **Pending messages** | 10000 | Queue with priority |
+
+### 6.2 Error Codes & Handling
+
+| Error Code | Description | Handling |
+|------------|-------------|----------|
+| **131047** | Template not approved | Log, alert admin, fallback to email |
+| **131051** | Template rejected | Log, alert admin, remove template |
+| **131048** | Rate limit exceeded | Exponential backoff, queue |
+| **131049** | Media upload failed | Retry 3x, then fail |
+| **131050** | Invalid phone number | Log, mark vendor WhatsApp invalid |
+| **131052** | Account not connected | Alert vendor to reconnect |
+| **131053** | Quality rating too low | Alert vendor, pause notifications |
+
+### 6.3 Retry Policy
+
+| Attempt | Delay | Max Attempts |
+|---------|-------|--------------|
+| 1 | 5 seconds | — |
+| 2 | 30 seconds | — |
+| 3 | 2 minutes | — |
+| 4 | 10 minutes | — |
+| 5 | 1 hour | 5 total |
+| After 5 | Move to DLQ | Manual review |
+
+---
+
+## 7. Analytics & Metrics
+
+### 7.1 WhatsApp Click Metrics
+
+| Metric | Definition | Target |
+|--------|------------|--------|
+| **Click-Through Rate** | WhatsApp clicks / Product views | > 2% |
+| **Inquiry Rate** | Inquiries / WhatsApp clicks | > 40% |
+| **Response Rate** | Vendor responses / Inquiries | > 80% |
+| **Sale Reported Rate** | Sales reported / Inquiries | > 5% |
+| **Click-to-Sale Time** | Time from click → sale reported | < 48h (median) |
+
+### 7.2 Vendor Notification Metrics
+
+| Metric | Definition | Target |
+|--------|------------|--------|
+| **Delivery Rate** | Delivered / Sent | > 95% |
+| **Read Rate** | Read / Delivered | > 70% |
+| **Response Time** | Time from notification → vendor reply | < 2 hours (90%) |
+| **Template Approval Rate** | Approved / Submitted | 100% |
+
+### 7.3 Quality Metrics
+
+| Metric | Definition | Target |
+|--------|------------|--------|
+| **WhatsApp Quality Rating** | Meta's quality score (Green/Yellow/Red) | Green only |
+| **Spam Report Rate** | User reports / Messages sent | < 0.1% |
+| **Block Rate** | Users blocking vendor / Messages sent | < 0.5% |
+
+---
+
+## 8. Cross-References
+
+| Document | Purpose |
+|----------|---------|
+| [api.md](../03-interfaces/api.md) | WhatsApp endpoints, inquiry APIs |
+| [events.md](../03-interfaces/events.md) | `whatsapp.inquiry.*`, `whatsapp.message.*`, `notification.sent` |
+| [integrations.md](../03-interfaces/integrations.md) | WhatsApp Business API integration details |
+| [../01-product/requirements.md](../01-product/requirements.md) | FR-0045–FR-0049 |
+| [../01-product/business-rules.md](../01-product/business-rules.md) | BR-0021–BR-0024 (WhatsApp rules) |
+| [../05-security-quality/validation-and-errors.md](../05-security-quality/validation-and-errors.md) | Input validation for WhatsApp webhooks |
+| [../07-decisions/open-decisions.md](../07-decisions/open-decisions.md) | DEC-0013 (WhatsApp primary channel), ODP-0008 (WhatsApp templates) |
+| [../04-capabilities/social-engagement-and-reviews.md](../04-capabilities/social-engagement-and-reviews.md) | Vendor review replies via WhatsApp |
+| [../04-capabilities/subscriptions-monetization.md](../04-capabilities/subscriptions-monetization.md) | Subscription notifications via WhatsApp |
+
+---
+
+*WhatsApp Integration specification evolves with Meta API changes, template approvals, and approved product decisions. Update when WhatsApp rate limits, templates, or notification flows change.*

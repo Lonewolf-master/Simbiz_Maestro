@@ -1,0 +1,174 @@
+# Project Source Inventory and Authority Register
+
+## Document control
+
+| Field | Value |
+|---|---|
+| Status | Working inventory for implementation planning; source approval remains governed by the source itself |
+| Inventory date | 2026-12-11 |
+| Repository branch | `Wisdom` |
+| Snapshot commit | Current working tree after public catalogue, security/operations documentation, and ADR follow-on work; no new commit created |
+| Purpose | Record current source files, authority, scope, version/status, and implementation evidence for handoff and traceability |
+| Next review | Before starting any task that depends on a changed/new source, and at each material release |
+
+> This inventory records what is present in the repository snapshot. It does not approve the SRS, validate every requirement mapping, or convert proposals into decisions. For requirements work, check the source file and current Git worktree again.
+
+## 1. Authority hierarchy and source classification
+
+| Source | Type and authority | Version/status/date | How to use it |
+|---|---|---|---|
+| [`Local_Goods_Platform_SRS_v0.1.docx`](../../Local_Goods_Platform_SRS_v0.1.docx) | Consolidated Software Requirements Specification; primary written product/system baseline | v0.1, “Working baseline for stakeholder review”; prepared 2026-12-11; approval pending | Read the complete file, including tables and appendices. Distinguish MUST/SHOULD/COULD/TBD and MVP/Later Release. It is not a baselined/approved release contract yet. |
+| [`master.prompt.md`](../../master.prompt.md) | Project documentation-engineering instructions and established founder/product decisions | Current root file; no version/date metadata | Follow its authority rules and scope guardrails. The prompt explicitly prohibits inventing decisions and states which previously agreed decisions take precedence. |
+| [`AGENTS.md`](../../AGENTS.md) | Mandatory contributor/agent integrity rules | Current root file; no version/date metadata | Enforce complete traceability, approved-versus-proposed statuses, written decision authority, and mockup boundaries on all analysis and implementation. |
+| [`docs/00-governance/decision-log.md`](../00-governance/decision-log.md) | Project-recorded confirmed product/architecture decisions | Draft document metadata; contains DEC-0001–DEC-0016 | Treat decisions explicitly recorded as Confirmed as governing design, subject to checking current approval history. Do not infer approval from examples or other docs. |
+| [`docs/07-decisions/open-decisions.md`](../07-decisions/open-decisions.md) | Unresolved decision register; recommendations are not approvals | Open items ODP-0001–ODP-0010 | Use as a list of open questions and recommendations only. Obtain the named authority’s answer and record an approved resolution before hard-coding it. |
+| [`docs/00-governance/traceability.md`](../00-governance/traceability.md) | Existing source-to-document mapping | Working document; coverage/status figures need revalidation | Use as a starting point, not proof of full coverage. It currently reports incomplete categories and requires the TODO-0002 audit. |
+| [`docs/00-governance/gap-analysis.md`](../00-governance/gap-analysis.md) | Historical/derivative SRS comparison | Draft; analysis date 2025-01-15 | Revalidate all counts, mappings, and proposed status corrections against current SRS v0.1 before applying them. Its older date predates the current SRS. |
+| Product, domain, interface, and capability specifications under `docs/01-product/`–`docs/04-capabilities/` | Derivative and elaborated project documentation | Mostly marked Draft; most document metadata says SRS v0.1 / Last Updated 2025-01-15 | Use for canonical destinations, supporting detail, and acceptance/workflow design. Where they conflict with current SRS or recorded decisions, flag and reconcile; do not silently select one. |
+| [`docs/README.md`](../README.md) | Documentation navigation/index, not product authority | Current index; absent destinations are marked Planned | Use to discover files and expected documentation coverage. Planned entries describe backlog targets, not existing approved documents. |
+| [`doc_structure.md`](../../doc_structure.md) | Proposed/target documentation organization | Root document; no product approval metadata | Use as organizational guidance; adapt to current repository and avoid creating files without a documented need. |
+| Root [`README.md`](../../README.md) | Developer setup and current implementation-boundary guide | Current working-tree version may be uncommitted | Use for local commands, stack, and prototype caveats; it is implementation guidance, not an authoritative product decision. Re-check against package scripts. |
+| `frontend/`, `backend/`, package manifests, lockfile, and tests | Existing implementation evidence | Working-tree implementation plus local PostgreSQL verification at this snapshot | Code proves only what the current implementation does. It does not authorize or supersede a product requirement. Inspect `git status` and run tests before relying on uncommitted code. |
+| GitHub PR #3 | Review/merge history for the initial prototype | PR #3 merged to `main`; commit `474c049` | Establishes that the first prototype is merged. Do not treat later uncommitted work as part of that PR. |
+
+## 2. Current file inventory
+
+### 2.1 Root source and project files
+
+| File/path | Purpose / classification |
+|---|---|
+| `AGENTS.md` | Mandatory documentation integrity and traceability rules |
+| `Local_Goods_Platform_SRS_v0.1.docx` | Primary consolidated SRS, working draft pending approval |
+| `master.prompt.md` | Project documentation-engineering instructions and established product decisions |
+| `doc_structure.md` | Documentation structure proposal |
+| `README.md` | Developer quick start and prototype scope notes; currently has uncommitted edits |
+| `.gitignore`, `.dockerignore`, `package.json`, `package-lock.json`, `docker-compose.yml`, root `.env.example` | Node workspace, Docker Compose services, ignore rules, and local environment templates |
+| `backend/.env.example`, `backend/Dockerfile`, `frontend/Dockerfile` | Backend-only runtime variables and container build definitions; examples contain placeholders, not live secrets |
+
+### 2.2 Governance (`docs/00-governance/`)
+
+- `decision-log.md` — recorded product and architecture decisions.
+- `documentation-standards.md` — writing, formatting, maintenance, and quality checks.
+- `gap-analysis.md` — historical SRS/documentation gap comparison; requires refresh.
+- `glossary.md` — project term and abbreviation definitions.
+- `traceability.md` — source-to-document matrix; not evidence of complete traceability until rechecked.
+
+### 2.3 Product specification (`docs/01-product/`)
+
+- `acceptance-criteria.md`
+- `business-rules.md`
+- `constraints.md`
+- `non-functional-requirements.md`
+- `platform-overview.md`
+- `product-scope.md`
+- `requirements.md`
+- `roadmap-and-releases.md`
+- `stakeholders-roles-permissions.md`
+- `success-metrics.md`
+- `user-stories.md`
+
+These provide product scope, requirement families, priorities, users, business constraints, acceptance criteria, measures, and proposed sequencing. Check their document metadata and reconcile their identifiers/statuses with the SRS.
+
+### 2.4 Domain design (`docs/02-domain-design/`)
+
+- `architecture.md`
+- `data-integrity.md`
+- `data-model.md`
+- `database-schema.md`
+- `permissions-model.md`
+- `state-machines.md`
+- `workflows.md`
+
+These contain the logical architecture, data model/schema, integrity and authorization rules, state transitions, and workflows. They are design documentation; verify every design against approved decisions and release scope.
+
+### 2.5 Interfaces (`docs/03-interfaces/`)
+
+- `api.md`
+- `events.md`
+- `integrations.md`
+- `media-content.md`
+- `responsive-pwa.md`
+- `ux-ui.md`
+
+These describe API, events, third-party boundaries, media handling, PWA, and UX/UI. Written product decisions take precedence over illustrative UI direction.
+
+### 2.6 Capability specifications (`docs/04-capabilities/`)
+
+- `advertising-and-creator-campaigns.md`
+- `ai-capabilities.md`
+- `analytics-intelligence.md`
+- `discovery-feed-ranking.md`
+- `education-certification.md`
+- `product-catalogue-and-storefronts.md`
+- `social-engagement-and-reviews.md`
+- `subscriptions-monetization.md`
+- `vendor-onboarding-verification.md`
+- `whatsapp-integration.md`
+
+Use these as capability detail and trace each item to canonical requirements. Capabilities deferred from the pilot remain part of the full vision unless explicitly rejected or changed.
+
+### 2.7 Decisions and delivery (`docs/07-decisions/`, `docs/08-delivery/`)
+
+- `docs/07-decisions/open-decisions.md` — unresolved questions and recommendations.
+- `docs/07-decisions/architecture-decision-records/README.md` — ADR navigation and relationship to the canonical decision log.
+- `docs/07-decisions/architecture-decision-records/ADR-0008-modular-monolith-first.md` — mirror of the confirmed modular-monolith direction.
+- `docs/07-decisions/architecture-decision-records/ADR-0009-postgresql-jsonb.md` — mirror of the confirmed PostgreSQL/JSONB direction.
+- `docs/07-decisions/architecture-decision-records/ADR-0010-pwa-primary-delivery.md` — mirror of the confirmed PWA delivery direction.
+- `docs/08-delivery/implementation-todo.md` — 134-task full-system backlog and source crosswalk.
+- `docs/08-delivery/README.md` — agent handoff and workflow.
+- `docs/08-delivery/CHANGELOG.md` — work history and next-task handoff.
+- `docs/08-delivery/acceptance-template.md` — designated team tester acceptance record.
+- This `source-inventory.md` — source authority and file inventory.
+
+### 2.8 Missing/planned documentation targets
+
+The previously missing documentation targets below now exist in the current source tree. They remain draft, open, or implementation-planning material where their own status says so; existence is not completion:
+
+- `docs/05-security-quality/security-privacy.md`
+- `docs/05-security-quality/legal-compliance.md`
+- `docs/05-security-quality/moderation-trust-safety.md`
+- `docs/05-security-quality/validation-and-errors.md`
+- `docs/05-security-quality/testing.md`
+- `docs/05-security-quality/audit-and-observability.md`
+- `docs/06-operations/configuration.md`
+- `docs/06-operations/migrations.md`
+- `docs/06-operations/deployment-ci-cd.md`
+- `docs/06-operations/backup-recovery.md`
+- `docs/06-operations/runbook.md`
+- `docs/07-decisions/architecture-decision-records/`
+
+See the implementation TODO cross-check and TODO-0011/TODO-0108–TODO-0119 for their review and completion criteria. The documentation files are present, but their related TODOs remain open until the required traceability, decision, and review evidence is complete.
+
+## 3. Other formats and non-Markdown artifacts
+
+- The repository has one source specification in DOCX: `Local_Goods_Platform_SRS_v0.1.docx`.
+- Reference showcase images are present under `image/`; they communicate visual direction only and do not authorize functionality that conflicts with written scope.
+- No database dump or production dataset was found. Synthetic development fixtures now live in `backend/src/demo/catalogue.js` and are loaded into local PostgreSQL only by the guarded development seed. Do not infer that they represent real vendors or inventory.
+- The three README files present are root `README.md`, `docs/README.md`, and `docs/08-delivery/README.md` (the agent handoff).
+
+## 4. Implementation evidence at this snapshot
+
+- **Branch:** `arena/2ac0221c-simbiz-vitrigo`; latest pushed commit before this inventory update `ef39da2`; PR #3 and PR #4 are merged; PostgreSQL follow-on is draft PR #5.
+- **Existing frontend/backend:** Vite + React responsive PWA and Node.js + Express API, with a relative `/api` proxy.
+- **Current implementation evidence (system acceptance deferred):** PostgreSQL pool, MVC-organized catalogue model/controllers/routes/JSON views, versioned migrations `0001_initial_catalogue.sql` through `0006_product_availability.sql`, repeatable local seed, PostgreSQL-backed browse/search/categories/price/detail/store routes, category-specific product attributes, public product variants/media/description/freshness/availability data, Dockerfiles, root/backend `.env.example`, and backend-only Cloudinary SDK configuration. The Express `/api` gateway composes the domain routes; Swagger UI is at `/api/docs/` and its OpenAPI JSON covers only the implemented operation paths. Migration 0002 adds variants, product-media metadata, follows, saves, likes and reviews tables; 0003 adds JSONB attribute definitions and values; 0004 adds core data invariants; 0005 enforces same-vendor store hierarchy; and 0006 adds availability states and an index. Corresponding authenticated/write APIs are not implemented. The frontend whole-price range validator is unit-tested. The designated team tester now owns acceptance review; TODOs remain open until the required test evidence is recorded.
+- **Demo fixtures:** eight synthetic listings, six categories, and disabled demo identities/vendor/store records. Photos remain external sample URLs and are not uploaded to Cloudinary.
+- **Not implemented:** account sign-in/authentication, permission enforcement, vendor onboarding, store/product CRUD, authorized Cloudinary upload, real contact-link configuration, durable social interactions, production analytics, moderation/admin, or production deployment/recovery.
+- **Internal verification:** `npm test` passed 33/33; `npm run build` passed; OpenAPI JSON parsing, documentation-target checks, live local PostgreSQL seed checks, and `git diff --check` passed. These do not replace team acceptance or production readiness.
+
+## 5. Known authority and consistency cautions
+
+1. SRS v0.1 is a working baseline pending stakeholder approval. It is a source, not proof that all stakeholders approved every detail.
+2. `master.prompt.md` and recorded DEC entries identify established project decisions. Keep these separate from proposals, examples, and open decision recommendations.
+3. The SRS uses namespaced requirement identifiers (e.g. `FR-IAM-*`, `FR-CAT-*`, `NFR-PERF-*`); derivative docs also use legacy-style `FR-0001…`, `NFR-0001…`, and gap-analysis proposed IDs. TODO-0002 must reconcile by source/meaning, not merely number.
+4. The SRS has OD-001–OD-020 while the decision register uses ODP-0001–ODP-0010. Match by subject and source; IDs with similar numbers may mean different things.
+5. The product model confirms main store plus sub-stores, while the proposed roadmap puts sub-store features after REL-0001. The Product Owner chose to keep the pilot timing question unresolved; do not close TODO-0005 or infer pilot inclusion/exclusion.
+6. Many derivative documents are dated 2025-01-15 while the current SRS is dated 2026-12-11. Refresh before adopting their coverage counts or status recommendations.
+7. Some source materials have different recommendation levels. Proposed latency/SLA/retention/provider/pricing values are not approved implementation constants.
+
+## 6. Maintenance and verification
+
+- Re-run the recursive inventory when documents are added, moved, renamed, or removed.
+- Update this file only with source-backed changes and record its review date.
+- Keep requirement traceability in `docs/00-governance/traceability.md`; this inventory is not a substitute for the requirement-level matrix.
+- In line with the current verification rule, designated team acceptance may use the frontend preview, Swagger UI, or document viewer according to the task. Record the tester, surface, steps, result, and evidence.
+- Do not mark TODO-0001 complete or add a task-completion changelog entry until the designated team tester reviews this inventory and confirms it is accurate.
