@@ -1,0 +1,680 @@
+# Delivery Changelog and Session Handoff
+
+This is an append-only work log for implementation and delivery-document changes. It helps a later agent resume without assuming that uncommitted work was merged. The canonical task list is [`implementation-todo.md`](implementation-todo.md); current setup instructions and required reading order are in [`README.md`](README.md).
+
+## 2026-12-11 — Add baseline API response security headers (TODO-0019/TODO-0034 in progress)
+
+- API responses now set `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`; added response-header assertions. This does not claim full CSP/edge-security review. Verification remains deferred.
+
+## 2026-12-11 — Improve sort control semantics (TODO-0062 in progress)
+
+- Sort selection is now a labelled control group with native buttons and `aria-pressed` state instead of menu roles without arrow-key navigation. This is a narrow accessibility improvement, not a WCAG conformance claim; review and test evidence remain deferred.
+
+## 2026-12-11 — Surface store-search loading, empty, and retry states (TODO-0048 in progress)
+
+- Store search now displays localized loading and no-match states, and a retryable alert if the API fails instead of silently hiding failures. The public store detail modal now offers retry on load failure, and failed product deep links show a persistent, recoverable error state rather than only a transient toast. Search remains query-driven and public; no unapproved location signal was added. Frontend verification remains deferred.
+
+## 2026-12-11 — Add cycle-safe category hierarchy metadata (TODO-0041/TODO-0048 in progress)
+
+- Migration 0009 adds a category self-reference, self-parent constraint, active-child index, and recursive trigger preventing hierarchy cycles. Category detail now returns parent labels and active direct subcategories; no new taxonomy names were invented. Added PGlite coverage for subcategory output and cycle rejection. Admin taxonomy controls and full discovery browse remain open; verification is deferred.
+
+## 2026-12-11 — Validate filter values against category attribute schemas (TODO-0050 in progress)
+
+- Public product filters now reject attribute values outside declared scalar type, enum, and numeric/string bounds; frontend serialization applies matching checks before sending requests. Added backend unit/API coverage and frontend utility cases. API docs describe the stronger contract; verification remains deferred.
+
+## 2026-12-11 — Enforce public store visibility from active published products (TODO-0048 in progress)
+
+- Store search now counts only products that are published and belong to active categories; store detail returns not-found when no such product exists. Added database-backed coverage to ensure an emptied store is absent from both surfaces. Existing seeded stores are restored in the test cleanup. Verification remains deferred.
+
+## 2026-12-11 — Tighten category-attribute schema validation (TODO-0025 in progress)
+
+- Category attribute validation now rejects unknown keys and unsupported schema definitions, and enforces declared required fields, types, enums, numeric bounds, string lengths, array item types, and item counts. Added unit cases for strict keys, bounds, and invalid schema. This validator is used by demo seeding; no authenticated product-write endpoint exists yet. Verification is deferred.
+
+## 2026-12-11 — Return stable client errors for malformed request bodies (TODO-0018/TODO-0111 in progress)
+
+- API body-parser failures now return bounded `INVALID_JSON`, `REQUEST_TOO_LARGE`, or `UNSUPPORTED_MEDIA_TYPE` responses with request IDs, rather than being mislabeled as service outages. All implemented controller and health error bodies now echo the correlation ID as well. Error bodies omit parser internals; OpenAPI and security/error docs reflect the request ID and code contract. Frontend error mapping is bilingual. Added tests; all verification remains deferred.
+
+## 2026-12-11 — Drain API and database resources on shutdown (TODO-0019 in progress)
+
+- SIGTERM/SIGINT now trigger idempotent graceful shutdown: stop accepting connections, close idle connections, wait for HTTP completion, then close PostgreSQL; a bounded 10-second deadline prevents indefinite hangs. Database idle-client errors now use safe structured metadata instead of raw exception messages. Updated the runbook/observability boundary. Verification remains deferred.
+
+## 2026-12-11 — Guard modular-monolith domain boundaries (TODO-0017 in progress)
+
+- Added a backend architecture test that rejects direct imports between domain implementation folders and documented explicit gateway composition. The remaining domain modules/interfaces are not represented as implemented. Tests are added but not run, per the final-verification instruction.
+
+## 2026-12-11 — Add bounded in-process request metrics (TODO-0019 in progress)
+
+- Added count, duration-total, and server-error aggregates keyed by safe HTTP method, route template, and status; the server periodically emits/reset batches as structured JSON logs and flushes on shutdown. Metrics are not exposed through a public endpoint. Added utility tests for aggregation, reset, and label bounds. Verification remains deferred; tests/build are not run.
+- Durable export to an approved monitoring stack, distributed traces, dashboards, and alerting remain open.
+
+## 2026-12-11 — Aggregate no-result discovery signals (TODO-0050/TODO-0074 in progress)
+
+- Product-list requests now asynchronously increment daily discovery and no-result counters grouped only by canonical category (`all`/`other` buckets for non-category requests/unknown values). Query text, user IDs, sessions, and IP addresses are never written. Metrics are best-effort and do not block the catalogue response.
+- Added a versioned table with configurable archive/delete ages (defaults: archive after 2 years, purge after 7 total years) aligned to DEC-0018, plus PGlite-backed tests for archive/purge behavior. Environment values are validated and documented, with config tests for valid and invalid schedules. The backend now runs an independent startup-and-daily retention job, so cleanup is not dependent on new catalogue traffic; safe failure logs and scheduler tests were added. Graceful shutdown stops the scheduler and waits for any in-flight maintenance query before closing PostgreSQL. Verification is deferred until the finished product as directed; tests/migrations have not been run. Dashboards and the remaining analytics event families stay open.
+
+## 2026-12-11 — Localize stable API errors without exposing backend details (TODO-0007 in progress)
+
+- Catalogue API error codes now map to bilingual, user-safe messages; unknown server codes show a generic localized message instead of raw backend text. Added frontend coverage for known and unknown codes. Tests/build remain deferred until final verification.
+
+## 2026-12-11 — Build schema-driven category filters (TODO-0050 in progress)
+
+- Exposed only category fields explicitly marked `filterable` and supported by the API's exact-match semantics. Added server-side enforcement, category-schema-driven string/integer/boolean controls, input validation, and a versioned migration for pilot filter metadata. Array-valued ingredients are deliberately not offered as exact-match filters.
+- Added frontend utility tests for category slugs, visible fields, and safe filter serialization, plus a seed-schema assertion. **Verification remains deferred until the end of the finished product as directed; tests/build are not run.** TODO-0050 remains open for privacy-safe no-result measurement and final verification.
+
+## 2026-12-11 — Reduce sensitive data in API logs (TODO-0019 in progress)
+
+- HTTP request logs now prefer Express route templates over raw request paths, avoiding dynamic resource identifiers in log labels. API error logs record an allow-listed error type and safe code only; exception messages, stack traces, and arbitrary error properties are not serialized.
+- Added backend unit tests for safe error metadata. **Verification is deferred until the end of the finished product as directed; tests have not been run for this change.** TODO-0019 remains open for full health/observability, metrics/traces, actionable reporting, and end-of-project verification.
+
+## 2026-12-11 — Expand the English/French interface foundation (TODO-0007 remains open)
+
+- Extended locale resources through catalogue cards/details, store detail/search, pagination, availability, vendor preview copy, offline/error states, sorting, and share feedback. Number and date formatting now follow the selected language. Product/vendor-provided names and descriptions continue to display as authored; no automatic translation was added.
+- This remains partial: raw API errors and some secondary surfaces still need localization and translation review. Added a test that checks literal and known dynamic labels against the French resource; tests/build are intentionally not run until final verification per the Product Owner. The language-policy decision gates remain open; TODO-0007 is not complete.
+
+## 2026-12-11 — Implement shareable public product links (TODO-0048 in progress)
+
+- Product and public-store details now use shareable `?product=<id>` / `?store=<slug>` URLs, so either can open from a shared link, survive reloads, and follow browser back/forward navigation. Added share actions using the native share sheet where available and clipboard fallback otherwise.
+- Added frontend utility tests for URL parsing/building and share behavior. **Verification is deferred until the end of the finished product as directed; these tests have not been run for this change.** TODO-0048 remains open pending its full scope and end-of-project verification.
+- No login, checkout, product payment, delivery, or seller claims were introduced. **Next coding task:** continue TODO-0048's remaining discovery/category/visibility surfaces; the full ten-TODO batch is not complete.
+
+## 2026-12-11 — Begin bilingual frontend implementation (TODO-0007 remains open)
+
+- Added an accessible English/French language selector, persisted locale preference, and `html[lang]` updates. Began translating the primary navigation, discovery hero, category labels, and catalogue filters; user-authored/sample catalogue text and several secondary states remain untranslated.
+- Added frontend unit coverage for locale validation, persistence, unavailable storage, and strict missing-string detection. This is a partial implementation, not completion or acceptance of TODO-0007; translation ownership/review, user-generated text policy, fallback behavior, and full-surface coverage remain open.
+- **Checks:** after the final text-label edits, `npm test`, `npm run build`, `git diff --check`, and a check of all 77 directly used/dynamic French message keys passed. **Acceptance:** pending frontend preview review; user acceptance has not been recorded.
+
+## 2026-12-11 — Product Owner clarified success measures and launch languages
+
+- Accepted the existing pilot success-measures proposal as a provisional planning baseline. TODO-0006 is checked; targets remain hypotheses, not guarantees or commitments.
+- Confirmed English and French as launch languages. Added DEC-0020 and a product language policy. TODO-0007 remains open for translation ownership, user-generated text policy, fallback behavior, and implementation; automatic translation is not approved.
+- Kept the existing 2026-12-12 dates in DEC-0017–0019 as the user requested. The sub-store release-placement question TODO-0005 remains intentionally unresolved.
+- **Commit/PR state:** documentation changes remain uncommitted on the active branch; system testing is deferred to the user.
+
+## 2026-12-11 — Reconcile merged TODO and decision records
+
+- Fast-forwarded the active branch to `9add75f` (mainline PRs #8 and #9) and verified that both are merged. No branch switch was made.
+- Moved approved ODP-0002, ODP-0007, and ODP-0008 out of the open-decision register; the authoritative decisions are DEC-0017–0019. Updated the open-decision summary to list unresolved decisions only. TODO-0008–0010 remain completed as recorded in the latest merged backlog; TODO-0005–0007 remain open.
+- Reopened TODO-0048–0056 and TODO-0058–0063 because the checked boxes overstated the current implementation or acceptance evidence (including missing search/location approvals, ranking/telemetry, persistent following, contact routes, upload/video workflows, and team system testing).
+- Corrected the root `CHANGELOG.md`: its claim that TODO-0047 delivered product reviews was unsupported and conflicted with the canonical TODO-0047 definition (reports and vendor change history). The root file now points to the canonical backlog and withdraws those unsupported completion claims.
+- Updated delivery handoff status for merged PRs #7–#9. The latest decision records currently use approval dates of 2026-12-12, which are later than this handoff date (2026-12-11); dates were left untouched pending authoritative confirmation.
+- **Validation:** after syncing mainline, `npm test` passed 36/36, `npm run build` passed, `npm audit --audit-level=high` reported 0 vulnerabilities, JavaScript syntax checks passed, and `git diff --check` passed. Docker/Compose execution is not available in this sandbox.
+- **Commit/PR state:** documentation reconciliation is uncommitted on the active branch; no new PR created.
+- **Next:** continue feature work from the merged code while keeping reopened TODOs open until their full behavior, approvals, and user system tests are complete.
+
+## 2026-12-11 — Local PostgreSQL catalogue environment verified
+
+- Started the project-only `simbiz-vitrigo-postgres` Docker container for database use; frontend and API continue to run through local npm commands on ports 5174 and 4001.
+- Applied migrations `0001_initial_catalogue.sql` and `0002_pilot_core_domains.sql`, then seeded eight synthetic demo products across six categories. The seed remains development-only and demo identities cannot sign in.
+- Verified the running `/api/health` response and PostgreSQL-backed `/api/products` response through the frontend proxy; eight products are returned.
+- Image references in the new `image/` folder were reviewed for visual direction. They do not override written scope: checkout, orders, delivery, and payment flows remain excluded.
+- `TODO-0131`–`TODO-0134` remain open for team acceptance; implementation evidence is recorded here, but no acceptance is claimed.
+- **Next:** continue with the next unblocked, traceable implementation task and add its test evidence here before requesting acceptance.
+
+## 2026-12-11 — Team acceptance workflow confirmed
+
+- The product owner confirmed that acceptance testing may be performed by another designated team tester.
+- Updated the delivery handoff and TODO verification rules to accept frontend, Swagger UI, and document-viewer evidence from that tester while retaining the requirement for task-specific tests and recorded results.
+- Added [`acceptance-template.md`](acceptance-template.md) for consistent tester, surface, result, and evidence recording.
+
+## 2026-12-11 — Source inventory refreshed for current worktree
+
+- Updated the source inventory for the current `Wisdom` worktree, the new showcase image folder, migration `0003_category_attributes.sql`, local PostgreSQL verification, current ports, and designated team acceptance workflow.
+- Verified required source files, acceptance template, migration, image folder, and whitespace checks.
+- `TODO-0001` remains open pending designated team tester review of the inventory; no completion is claimed.
+- **Next:** continue with the next unblocked engineering task after the inventory review path is available.
+
+## 2026-12-11 — Workspace conventions documented
+
+- Documented Node.js 22+, npm workspace ownership, `package-lock.json`/`npm ci` policy, local npm startup, and frontend/backend boundaries in the root README.
+- Verified workspace scripts and `git diff --check`; `npm test` passed 18/18.
+- `TODO-0012` remains open pending designated team tester review of the documented setup path.
+
+## 2026-12-11 — API request correlation added
+
+- Added safe `X-Request-Id` generation/preservation middleware to the API application and included the correlation ID in gateway error responses.
+- Added route tests for generated IDs, caller-provided IDs, and not-found error correlation; documented the current `/api` implementation boundary in the API specification.
+- Internal validation: `npm test` passed 15/15, `npm run build` passed, backend syntax checks passed, and `git diff --check` passed.
+- `TODO-0018` remains open because versioning, authentication hooks, idempotency, and the remaining standard API behaviors are not complete; team acceptance is pending.
+
+## 2026-12-11 — Runtime configuration centralized
+
+- Added centralized environment parsing for Node environment, port, PostgreSQL URL/pool size, demo-seed flag, and Cloudinary credentials.
+- Startup now rejects invalid ports and partial Cloudinary credential groups; secrets remain server-side and are not exposed to Vite.
+- Added configuration tests for valid defaults, invalid ports, and incomplete provider credentials.
+- Internal validation: `npm test` passed 18/18, `npm run build` passed, syntax checks passed, and `git diff --check` passed.
+- `TODO-0013` remains open pending designated team tester review of local/deployment configuration behavior.
+
+## 2026-12-11 — Deployment containers hardened
+
+- Updated backend and frontend Dockerfiles to run as the non-root `node` user and expose container health checks.
+- Corrected the deployment Compose frontend command to override the local npm port and serve on deployment port 5173; local npm development remains on 5174/4001.
+- Internal validation: `docker compose config` passed, `npm test` passed 18/18, `npm run build` passed, and `git diff --check` passed. The full deployment stack was not started because local development uses npm plus the project-only database container.
+- `TODO-0014` remains open pending deployment-environment acceptance by the designated team tester.
+
+## 2026-12-11 — Implementation continues while acceptance is pending
+
+- The product owner directed the implementation to continue without waiting for designated team acceptance results.
+- Acceptance remains explicitly pending and will be recorded separately; pending acceptance does not block the next implementation task or its automated verification.
+
+## 2026-12-11 — Continuous integration workflow added
+
+- Added `.github/workflows/ci.yml` for Node.js 22 setup, clean `npm ci`, workspace/syntax checks, tests, frontend build, Compose configuration validation, and high-severity dependency audit.
+- Internal validation: `npm test` passed 18/18, `npm run build` passed, local syntax/workflow file checks passed, and `git diff --check` passed.
+- `TODO-0015` remains open for CI execution and deployment-team review; implementation continues without waiting for acceptance.
+
+## 2026-12-11 — Ten-TODO implementation batches confirmed
+
+- The product owner directed implementation to proceed in batches of ten TODO IDs at a time.
+- Updated the handoff and backlog rules: automated evidence is recorded per batch, designated team acceptance remains separate and non-blocking, and blocked/partial TODOs cannot be falsely closed to fill a batch.
+- **Next batch:** `TODO-0011` through `TODO-0020`, with decision-gated items retained as open where their required authority approval is absent.
+
+## 2026-12-11 — Ten-TODO engineering batch advanced
+
+- Added contribution/review/release controls in `CONTRIBUTING.md`, including migration review, security review, stable TODO references, and clean-install requirements.
+- Documented modular-monolith domain boundaries and dependency rules in `architecture.md`.
+- Added structured request-completion and API-error logs with correlation IDs; logs exclude query strings and personal payloads.
+- Added the root `npm run audit` command and aligned CI/contribution checks with high-severity dependency auditing.
+- Internal validation: `npm test` passed 18/18, `npm run build` passed, `npm run audit` found 0 vulnerabilities, syntax checks passed, and `git diff --check` passed.
+- Batch status: `TODO-0011` and decision-gated items remain open; `TODO-0012`–`TODO-0015`, `TODO-0017`–`TODO-0020` have implementation evidence but acceptance or remaining scope is pending. No TODO was falsely closed.
+
+## 2026-12-11 — Liveness and readiness separated
+
+- Added `GET /api/live` for process liveness while retaining `GET /api/health` as database readiness.
+- Added the liveness operation to OpenAPI and covered it with an API test; this keeps deployment checks from confusing a running process with a ready catalogue.
+- Internal validation: `npm test` passed 19/19, `npm run build` passed, OpenAPI JSON parsing passed, and `git diff --check` passed.
+- `TODO-0019` remains open for metrics, traces, alert ownership, and the full observability policy.
+
+## 2026-12-11 — Migration policy documented
+
+- Added [`docs/06-operations/migrations.md`](../06-operations/migrations.md) covering local PostgreSQL use, migration order, transactional failure behavior, repeatability, forward-fix policy, and recovery boundaries.
+- Updated the documentation index to point to the canonical migration document.
+- Verified the migration/seed tests still pass and the new documentation target exists; production backup/restore acceptance remains open.
+
+## 2026-12-11 — Migration recovery guidance expanded
+
+- Documented the current PostgreSQL migration order, transactional failure behavior, repeat-run semantics, forward-fix policy, local container boundary, and production recovery limitations in `docs/06-operations/migrations.md`.
+- Promoted the migration document from Planned to the canonical documentation index.
+- Internal validation: `npm test` passed 19/19, migration documentation targets were verified, and `git diff --check` passed.
+- Production backup/restore and release rollback decisions remain open; implementation continues without waiting for acceptance.
+
+## 2026-12-11 — Core data invariants strengthened
+
+- Added migration `0004_core_data_invariants.sql` with non-empty category/store/product identifiers and uppercase currency constraints for products and variants.
+- Added a migration test proving invalid empty category slugs are rejected; migration repeatability remains covered.
+- Updated the migration and physical-schema documentation.
+
+## 2026-12-11 — Core data invariants verified
+
+- Applied migration `0004_core_data_invariants.sql` with non-empty identifier and uppercase currency constraints for catalogue records and variants.
+- Internal validation: `npm test` passed 19/19, `npm run build` passed, migration naming checks passed, and `git diff --check` passed.
+- This is implementation evidence for the data-integrity work; API write validation and team acceptance remain pending.
+
+## 2026-12-11 — Validation and error contract documented
+
+- Added [`validation-and-errors.md`](../05-security-quality/validation-and-errors.md) with implemented query rules, stable error envelopes, request-correlation behavior, database constraints, ownership, and planned-domain boundaries.
+- Updated the documentation index to make the canonical validation/error document discoverable.
+- Verified the document target and Markdown whitespace; no unimplemented authentication or write behavior is advertised as available.
+
+## 2026-12-11 — Category attributes validated during seed
+
+- Added reusable backend attribute validation for required fields, primitive types, allowed values, and numeric minimums.
+- Demo seeding now rejects invalid category attributes before writing products; focused tests cover valid, invalid, and non-object inputs.
+
+## 2026-12-11 — Category attribute validation enforced
+
+- Added reusable catalogue attribute validation for required fields, types, allowed values, and numeric minimums.
+- Demo seeding now validates every synthetic product against its category schema before database writes.
+- Internal validation: `npm test` passed 22/22, `npm run build` passed, backend syntax checks passed, and `git diff --check` passed.
+- Product create/edit APIs remain future work; this validation is ready to be reused when those routes are implemented.
+
+## 2026-12-11 — Public storefront endpoint added
+
+- Added read-only `GET /api/stores/{slug}` through the MVC catalogue layers; it returns public store metadata and published products.
+- Added stable `STORE_NOT_FOUND` behavior, tests for known/unknown stores, and an implemented OpenAPI/Swagger contract.
+- Internal validation: `npm test` passed 24/24, OpenAPI JSON parsing passed, backend syntax checks passed, and `git diff --check` passed.
+- No checkout, cart, payment, order, delivery, or vendor-write behavior was added.
+
+## 2026-12-11 — Storefront integrated into product details
+
+- Product details now open a read-only storefront modal backed by `GET /api/stores/{slug}` and display the store's published products.
+- Added store slugs to catalogue product responses and preserved the direct-transaction disclaimer in the storefront UI.
+- Internal validation: `npm test` passed 24/24, `npm run build` passed, backend syntax checks passed, and `git diff --check` passed.
+
+## 2026-12-11 — Store hierarchy integrity enforced
+
+- Added migration `0005_store_hierarchy_integrity.sql` with a database trigger preventing a sub-store from referencing a parent owned by another vendor.
+- Added a database-compatible rejection test for cross-vendor parent/store relationships and updated migration documentation.
+- Internal validation: `npm test` passed 24/24 and `git diff --check` passed.
+
+## 2026-12-11 — Category attribute foundation added
+
+- Added migration `0003_category_attributes.sql` with JSONB attribute schemas on categories and JSONB attributes on products, both constrained to JSON objects.
+- Seeded illustrative category definitions and attributes for the eight synthetic products; repeatable seeding and migration reruns pass.
+- Internal validation: `npm test` passed 16/16, `npm run build` passed, live `/api/health` passed, live product search returned the seeded headphones listing, and `git diff --check` passed.
+- `TODO-0025` remains open: product-write validation, category-definition management, and acceptance evidence are not yet complete.
+- **Next:** implement the next unblocked catalogue capability only after its task-specific tests are defined and passing.
+
+## 2026-12-11 — Product details expose category attributes
+
+- Added category-specific demo attributes to the public product response and accessible product-detail dialog. Array values are presented as readable comma-separated values.
+- Updated OpenAPI to document the implemented `attributes` response field while stating that attribute-management and product-write APIs remain unimplemented.
+- Internal validation: `npm test` passed 18/18, `npm run build` passed, and the running API was refreshed after migration/seed completion.
+- `TODO-0025` remains open because write-time schema validation and tester acceptance are pending.
+
+## 2026-12-11 — PostgreSQL follow-on after PR #4 merge
+
+- GitHub now reports PR #4 merged into `main`; it contains the earlier discovery/PWA slice. Its TODO-0121–TODO-0130 acceptance checkboxes remain open because no user test results were received here.
+- The user confirmed: seed the existing eight sample products, use public database-backed browsing before sign-in, use versioned SQL migrations, and Cloudinary remains the selected media provider.
+- PostgreSQL/Docker/seed follow-on is committed as `ef39da2` and pushed to the active branch. A new draft PR is being opened from this same branch; no new branch is created.
+- The live preview currently serves the migrated/seeded catalogue through an ephemeral PGlite instance; it is **not** a persistent Docker/Postgres deployment. Docker is absent in the sandbox, so the Compose stack remains unverified here.
+- Opened draft [PR #5](https://github.com/Lonewolf-master/Simbiz_vitrigo/pull/5) from the same active branch. TODO-0131–TODO-0134 remain unchecked pending user acceptance.
+- **Next:** provide the user browser steps for the eight sample listings and await browser acceptance; Docker Compose still needs a real local run.
+
+## 2026-12-11 — PostgreSQL-backed demo catalogue follow-on in progress
+
+- The user approved seeding the existing eight demo listings, public database-backed browsing before authentication, and versioned SQL migrations. Cloudinary was selected earlier and is recorded as DEC-0016. The unresolved production login method and pilot sub-store scope were not inferred.
+- Added local Docker Compose services for frontend, Express API, and PostgreSQL 16; ignored local env files plus root/backend env examples; backend-only Cloudinary credential configuration; PostgreSQL pool/repository; a first-stage catalogue migration and repeatable migration runner; and a guarded, idempotent development seed for eight demo listings, six categories, and disabled demo identities/vendors/stores.
+- The API now reads category/product/search/price/detail data from PostgreSQL. Seed image URLs remain third-party sample references and are not uploaded to Cloudinary. No sign-in or image-upload route was added.
+- Corrected schema-document draft issues (UUID is the PostgreSQL type, no hard-coded USD default) and recorded Cloudinary provider choice in DEC-0016. Added TODO-0131–TODO-0134 with user-visible checks; none are marked complete.
+- Internal checks: `npm test` passed 9/9, including PGlite migration repeatability, idempotent seed, and repository query integration; `npm run build` passed; backend/Vite syntax checks and `git diff --check` passed.
+- **Limitation:** Docker is not installed in this sandbox, so `docker compose up` and real Docker/PostgreSQL service acceptance could not be run here. The live UI preview is served against a temporary in-memory PGlite database after applying the same migration and seed; it is not persistent Docker data. No real Cloudinary credentials were provided or needed; image upload remains future work.
+- **Next:** update the current draft PR with this scope, push the branch, then ask the user to start the local Compose stack and verify the catalogue through the browser. Keep every implementation TODO unchecked until required acceptance evidence is obtained.
+
+## 2026-12-11 — Draft PR opened on the active branch
+
+- At the user's request, committed the implementation/docs changes as `9e8e82f` (`Add discovery filters and installable offline frontend`) and pushed to `arena/2ac0221c-simbiz-vitrigo`.
+- Opened draft [PR #4](https://github.com/Lonewolf-master/Simbiz_vitrigo/pull/4) against `main`; no merge was performed. PR text explicitly says frontend acceptance is pending and warns not to merge before all ten tests pass.
+- No TODO-0121–0130 is checked complete yet. User browser-preview acceptance is still outstanding; TODO-0005–0010 remain open.
+- Internal validation recorded in the PR: API tests 8/8, frontend build, syntax checks, and `git diff --check` passed.
+- **Next:** user runs the ten frontend tests in the live preview; fix issues, then update TODO status and PR readiness only after their confirmation.
+
+## 2026-12-11 — Ten-task frontend batch implemented; acceptance pending
+
+- The user chose a separate, requirement-traceable frontend batch TODO-0121–TODO-0130 and asked to keep TODO-0005–0010 open. The candidate batch was checked against the current discovery prototype; no parent production TODO was closed.
+- Implemented catalogue search clear/loading behavior, API-derived categories, inclusive price filtering (frontend and API validation), accessible sorting, full-filter empty-state reset, keyboard-managed product detail dialog, demo-only Saved/Like disclosures and state indicators, responsive PWA manifest/icons/service worker, and explicit offline-shell/connectivity behavior.
+- Added backend price-range tests. Internal checks: `npm test` passed 8/8; `npm run build` passed; `node --check` for backend and service worker passed; `git diff --check` passed.
+- **User acceptance is pending:** no TODO-0121–0130 is marked complete. All ten remain open until the user runs the listed frontend tests in the live preview and reports results. No PR has been created; all current changes remain uncommitted.
+- The source inventory document-viewer review is still awaiting user feedback; TODO-0005–0010 remain untouched/open as instructed.
+- **Next:** run the frontend preview and give the user one exact browser test per TODO-0121–0130; fix any failures, then update statuses/changelog and open the PR only after all ten tests pass.
+
+## 2026-12-11 — Ten-TODO PR batch requested
+
+- The user changed the target from five TODOs per PR to ten TODOs per PR; the handoff README and backlog conventions now reflect ten completed tasks per PR.
+- The candidate first ten are not all unblocked: TODO-0001 is drafted and awaiting document-viewer review; TODO-0002–0004 are open; TODO-0005 is explicitly held; TODO-0006–0010 require owner/legal/operations decisions. No decision was inferred and no task was marked complete.
+- The user asked to test the finished items by running the system; application tests remain frontend-preview only, with the previously approved document-viewer review for docs-only tasks. Do not create a PR until ten tasks are complete and individually verified.
+- **Next:** present the source inventory for review; then reconcile/re-scope the batch without overriding held decisions.
+
+## 2026-12-11 — Frontend-only user acceptance verification
+
+- The user clarified that acceptance verification should be performed only through the frontend.
+- Updated the handoff README and TODO conventions: provide browser-preview test steps per TODO; do not ask the user for terminal, curl, direct API, database, or API-client checks. Agent-run automated checks remain supporting QA, not a substitute for frontend acceptance.
+- For a TODO with no frontend-visible behavior, keep it open and ask before using a non-frontend review path; do not invent a UI success.
+- No TODO was completed in this update. Internal delivery-document link and formatting checks passed; no application behavior changed.
+- **Next:** when the five-task batch is re-scoped, define one frontend test per user-visible TODO before implementation.
+
+## 2026-12-11 — First batch scope held
+
+- The user chose to keep the sub-store pilot release question unresolved; no option was adopted and `TODO-0005` remains open.
+- The proposed first batch (`TODO-0001`–`TODO-0005`) is not ready for a PR. Unblocked tasks may proceed, but do not claim all five complete or open a PR until the batch is explicitly re-scoped/approved.
+- No implementation TODO was completed in this update. `npm test`, `npm run build`, Markdown link checks, and `git diff --check` passed for the workflow-document update above.
+- **Next starting task:** `TODO-0001` — write down the current source inventory and authority classification; do not infer the pilot scope decision.
+
+## 2026-12-11 — Five-TODO PR and verification workflow
+
+- Recorded the user's workflow: plan five cohesive TODO IDs per PR; define and run task-specific tests; give the user exact test steps for every TODO; only mark tasks complete and add completion entries to this changelog after the required checks pass.
+- Updated the handoff README and TODO conventions. A blocked decision/test must not be hidden by padding a PR or marking a partial task complete.
+- No implementation TODO was completed or marked done by this process update.
+- **Current next batch:** TODO-0001–TODO-0005, with TODO-0005 blocked on the Product Owner's pilot sub-store scope decision (the SRS/product decision and roadmap differ on timing).
+- **Verification:** `npm test` passed (6/6); `npm run build` passed; handoff/index/TODO Markdown links resolved; `git diff --check` passed. No application behavior changed in this entry.
+- **Next starting task:** record source inventory for TODO-0001; get Product Owner direction before claiming TODO-0005 complete.
+
+## 2026-12-11 — Delivery handoff created
+
+- Added `docs/08-delivery/README.md` with agent reading order, repo commands, current implementation snapshot, backlog status, scope guardrails, and handoff procedure.
+- Added this changelog so work, validation, commit/PR state, unresolved decisions, and the next task have one chronological record.
+- Added both files to the documentation index.
+- No application code was changed in this entry.
+- **Commit/PR state:** handoff README, this changelog, and related index edits are uncommitted; the API follow-up edits also remain uncommitted and are not part of merged PR #3.
+- **Validation run:** `npm test` passed 6/6; `npm run build` passed; handoff/index/TODO links resolve; the TODO list contains 120 sequential task IDs; `git diff --check` passed.
+- **Next starting task:** `TODO-0001` — write down the current source inventory and authority classification. Continue with `TODO-0002` and `TODO-0003`; keep pilot scope open until the identified conflicts are reconciled.
+
+## 2026-12-11 — Full-system implementation backlog and README cross-check
+
+- Added [`implementation-todo.md`](implementation-todo.md) with 120 stable TODOs covering source reconciliation, engineering/data foundations, MVP capabilities, pilot readiness, later capabilities, and ongoing operations.
+- Cross-checked both repository README files. The docs index had 12 destinations with no corresponding file/directory: six security/quality documents, five operations documents, and the ADR directory.
+- Added TODO-0108–TODO-0119 for those destinations, TODO-0120 to maintain the root project README, and TODO-0011 as the index-wide reconciliation gate.
+- Updated `docs/README.md` so absent targets are visibly marked Planned rather than linked as existing files.
+- **Validation:** verified the 120 task identifiers are sequential, local Markdown links resolve, and there is no trailing whitespace.
+- **Commit/PR state:** documentation edits are uncommitted in the current workspace at this handoff.
+- **Next starting task:** `TODO-0001`; documentation target creation is not complete until its evidence is present and index links are checked.
+
+## 2026-12-11 — Discovery API follow-up (uncommitted)
+
+- Separated Express route/application setup into `backend/src/app.js` and kept `backend/src/server.js` as the process entry point.
+- Added API-side search/category filters, pagination and query validation; updated the React client to fetch search/category results through the Vite `/api` proxy.
+- Added six Node test-runner API tests in `backend/test/api.test.js` and `npm test` scripts.
+- Updated root README developer commands.
+- **Validation run:** `npm test` passed 6/6; `npm run build` passed; `node --check backend/src/server.js` passed; search via Vite proxy returned the expected result.
+- **Commit/PR state:** these follow-up code changes are uncommitted and are not part of merged PR #3. Re-run `git status` and tests before continuing.
+- **Next:** do not treat the starter API as production search or mark TODO-0018/0048/0049 complete; persistent storage, auth, domain scope, and acceptance coverage remain outstanding.
+
+## 2026-12-11 — Initial full-stack discovery prototype (merged)
+
+- Added separate `frontend/` (Vite + React) and `backend/` (Node.js + Express) workspaces, a development proxy, an in-memory sample catalogue, responsive discovery UI, and root setup instructions.
+- Implemented a sample product browse/detail experience with local-only like/save state. No real account, persistence, vendor contact integration, or buyer transaction flow was connected.
+- **Validation at the time:** frontend production build succeeded; API health and sample catalogue were checked.
+- **Commit:** `474c049` — `Build initial full-stack product discovery slice`.
+- **PR:** [#3](https://github.com/Lonewolf-master/Simbiz_vitrigo/pull/3), merged to `main`.
+- **Important:** the UI/data were demo-only. Do not treat the merged prototype as completing production requirements in the TODO.
+
+---
+
+## 2026-12-11 — MVC backend structure and price-filter validation
+
+- Reorganized the catalogue domain into MVC layers: PostgreSQL catalogue model, request controllers, Express routes, and JSON response views. Extracted gateway readiness handling into a health controller; the gateway remains the single in-process modular-monolith entry point.
+- Fixed the frontend whole-price range validator (the previous escaped-digit regex rejected ordinary numeric prices), added pure-helper unit tests, and expanded root `npm test` to run frontend and backend tests.
+- Added backend/frontend `.gitignore` files and documented the MVC responsibility split.
+- **Validation:** `npm test` passed 16 tests (3 frontend and 13 backend); `npm run build`, syntax checks, package JSON parsing, and `git diff --check` passed. Live preview now uses MVC routes with ephemeral PGlite; Docker/real PostgreSQL remain unverified.
+- **System testing:** deferred to the user as requested. TODO-0123 and TODO-0135–0144 remain open; no TODO completion is claimed.
+- **Commit/PR state:** commit `567a9d3` (“Refactor catalogue backend into MVC layers”) is pushed on the active branch. Draft PR [#7](https://github.com/Lonewolf-master/Simbiz_vitrigo/pull/7) is open; PR #6 is merged.
+- **Next:** user system-tests the updated browser preview when ready; continue feature implementation without marking acceptance-dependent TODOs complete.
+
+## 2026-12-11 — Per-app ignore rules after gateway PR merge
+
+- Verified draft PR #6 is now merged into `main`; TODO-0135–0144 remain open pending the acceptance recorded below.
+- Added `backend/.gitignore` and `frontend/.gitignore` for app-local dependencies, build/test output, local env files, logs, and OS metadata. `.env.example` remains trackable.
+- **Validation:** `git check-ignore` confirmed backend/frontend env files, dependencies, frontend build output, and backend coverage output are ignored; the env example files remain trackable. `git diff --check` passed.
+- **Commit/PR state:** the ignore files and handoff update are uncommitted on the active branch; no PR created for this follow-up.
+- **Next:** clarify/choose the next TODO batch. Do not mark TODO-0135–0144 complete without the agreed user acceptance; TODO-0141–0143 remain open by user direction.
+
+## 2026-12-11 — API gateway, pilot schema, and OpenAPI follow-on (acceptance pending)
+
+- Added an Express `/api` gateway composition point that delegates catalogue requests to an in-process catalogue domain router (modular monolith; no separately deployed services).
+- Added migration `0002_pilot_core_domains.sql` for variants, media metadata, follows, saved products, likes, and moderated reviews. These are persistence foundations only; no corresponding unimplemented routes are advertised.
+- Added same-origin Swagger UI at `/api/docs/` and `/api/openapi.json`; the contract documents implemented health/category/product read paths only.
+- Updated architecture/schema/source-inventory docs and added the separate TODO-0135–0144 acceptance batch. All tasks remain open; backend-only verification exceptions require user approval.
+- **Internal validation:** `npm test` passed 13/13 (including PGlite migration/idempotence, gateway/OpenAPI scope, Swagger UI, and 404 tests); `npm run build`, JavaScript syntax checks, OpenAPI JSON parse, Prettier check, and `git diff --check` passed. This is not user acceptance and does not verify real PostgreSQL or Docker Compose.
+- **User acceptance:** pending; browser preview review is required for frontend-visible tasks. The user explicitly chose to keep backend-only TODO-0141–0143 open; internal tests do not count as acceptance, and these tasks must not close until an acceptable review method is agreed.
+- **Commit/PR state:** commit `558d515` (“Add API gateway and pilot core schema”) is pushed on the active branch. Draft PR [#6](https://github.com/Lonewolf-master/Simbiz_vitrigo/pull/6) was opened after the user explicitly approved a draft exception to the ten-task acceptance gate. PR #5 is merged.
+- **Next:** build/lint/syntax checks, inspect the live browser preview for `/api/docs/`, then offer frontend-only acceptance steps and keep TODOs open until the user confirms. Preserve the unresolved sub-store pilot question and do not add auth/upload routes.
+
+## 2026-12-11 — Public product availability foundation
+
+- Added migration `0006_product_availability.sql` with the explicit `in_stock`, `out_of_stock`, `pre_order`, and `discontinued` states plus a public-catalogue index.
+- Extended the repeatable demo seed, catalogue model, OpenAPI `Product` schema, and product detail modal to expose seller-provided availability. This remains descriptive catalogue information only; it does not create inventory, ordering, fulfilment, or delivery behavior.
+- Updated the database migration guide and API documentation to preserve the implementation boundary.
+- **Internal validation:** `npm test` passed 24/24, `npm run build` passed, and `git diff --check` passed. The first parallel test attempt had one transient API-suite failure; the isolated rerun and complete rerun both passed.
+- **TODO status:** this advances the implementation evidence for TODO-0045 and TODO-0054 but does not close either task; authentication, vendor write flows, acceptance, and the remaining availability/variant requirements are still open.
+- **Next starting task:** continue the next cohesive catalogue/domain slice; do not mark acceptance-dependent TODOs complete without the designated team tester's review.
+
+## 2026-12-11 — Public product variants exposed read-only
+
+- Seeded representative variant choices for the headphone and sandal demo products and made the seed repeatable by replacing only those synthetic demo variants.
+- Extended product detail responses with active variant metadata and rendered the choices in the product modal. Variant writes, stock management, checkout, and fulfilment remain unavailable.
+- Updated the OpenAPI contract, API/architecture documentation, and database-backed/API tests.
+- **Internal validation:** `npm test` passed 24/24, `npm run db:seed` passed against the approved local PostgreSQL container, `npm run build` passed, and `git diff --check` passed.
+- **TODO status:** this advances TODO-0045 and TODO-0054 evidence but does not close them; vendor authorization, variant editing, exact quantity policy, and team acceptance remain open.
+- **Next starting task:** continue the next catalogue-domain slice while preserving the modular-monolith and direct-transaction boundaries.
+
+## 2026-12-11 — Availability filtering across API and preview
+
+- Added validated `availability` filtering to `GET /api/products`, supporting `in_stock`, `out_of_stock`, `pre_order`, and `discontinued`.
+- Added the filter to Swagger/OpenAPI and the frontend filter panel, including clear/reset behavior and safe empty-result handling.
+- Added API coverage for valid availability filtering and rejection of unsupported values; aligned demo fixtures with the database default of `in_stock`.
+- **Internal validation:** `npm test` passed 26/26, `npm run build` passed, and `git diff --check` passed.
+- **TODO status:** this advances TODO-0050 and TODO-0054 evidence but does not close them; authenticated/vendor-managed availability, approved location rules, and acceptance remain open.
+- **Next starting task:** continue the public catalogue/storefront slice with remaining documented discovery behavior.
+
+## 2026-12-11 — Server-side catalogue sorting
+
+- Added explicit `sort` modes to `GET /api/products`: `recommended`, `price_asc`, and `rating_desc`.
+- Connected the frontend sort control to the API and documented the allowed values in OpenAPI/API documentation; arbitrary sort expressions are rejected.
+- Added API tests for deterministic price ordering and invalid sort validation.
+- **Internal validation:** `npm test` passed 28/28, `npm run build` passed, and `git diff --check` passed.
+- **TODO status:** this advances TODO-0048 and TODO-0051 evidence but does not close either task; production ranking policy, relevance evaluation, fairness monitoring, and acceptance remain open.
+- **Next starting task:** continue the public discovery/storefront implementation slice.
+
+## 2026-12-11 — Catalogue pagination metadata
+
+- Added `total_pages` and `has_next` to public product-list metadata.
+- Updated OpenAPI/API documentation and added first-page/final-page regression coverage.
+- **Internal validation:** `npm test` passed 29/29, `npm run build` passed, and `git diff --check` passed.
+- **TODO status:** this advances TODO-0048 evidence but does not close it; cursor pagination, production discovery ranking, and acceptance remain open.
+- **Next starting task:** finish validation, then continue the public storefront/discovery slice.
+
+## 2026-12-11 — Public product media metadata
+
+- Seeded the existing `product_media` table with ordered synthetic demo image references and exposed read-only `media` metadata on product detail responses.
+- Updated the product detail preview to use primary media metadata when present, and added the OpenAPI `ProductMedia` schema.
+- Upload, transformation, rights confirmation, moderation, and deletion remain outside this slice and are not implied by the demo media records.
+- **Internal validation:** `npm test` passed 29/29, `npm run db:seed` passed against the approved local PostgreSQL container, `npm run build` passed, and `git diff --check` passed.
+- **TODO status:** this advances TODO-0054 and TODO-0055 evidence but does not close either task; the secure upload pipeline and acceptance remain open.
+- **Next starting task:** continue the public storefront/discovery implementation slice.
+
+## 2026-12-11 — Persisted product descriptions in detail view
+
+- Added the stored product `description` to the public product model, OpenAPI response, API test fixture, and product detail modal.
+- The UI now renders the catalogue description and only uses a neutral fallback when no description exists; it no longer substitutes a generic transaction narrative.
+- **Internal validation:** `npm test` passed 29/29, `npm run build` passed, and `git diff --check` passed.
+- **TODO status:** this advances TODO-0042 and TODO-0054 evidence but does not close them; vendor editing, publication workflow, moderation, and acceptance remain open.
+- **Next starting task:** continue the public storefront/discovery implementation slice.
+
+## 2026-12-11 — Product freshness disclosure
+
+- Exposed the persisted product `updated_at` timestamp on public catalogue records and rendered it with the availability state in the product detail modal.
+- Documented that this timestamp describes catalogue maintenance only; it does not verify stock, fulfilment, or a sale.
+- **Internal validation:** `npm test` passed 29/29, `npm run build` passed, and `git diff --check` passed.
+- **TODO status:** this advances TODO-0054 evidence but does not close it; vendor freshness controls and acceptance remain open.
+- **Next starting task:** finish validation, then continue the public storefront/discovery implementation slice.
+
+## 2026-12-11 — Public store search endpoint
+
+- Added paginated `GET /api/stores` search for public stores by store name, seller, city, or locality.
+- Added published product counts, stable pagination metadata, Swagger/OpenAPI documentation, and API coverage for matching stores.
+- Kept vendor administration and store mutation routes out of the public gateway.
+- **Internal validation:** `npm test` passed 30/30, `npm run build` passed, OpenAPI JSON parsing passed, and `git diff --check` passed.
+- **TODO status:** this advances TODO-0048 evidence but does not close it; ranking, location policy, authorization, and acceptance remain open.
+- **Next starting task:** finish validation, then continue the public storefront/discovery implementation slice.
+
+## 2026-12-11 — Store-to-product detail navigation
+
+- Made products in the public storefront modal keyboard-focusable buttons that open the shared product detail modal.
+- Preserved the direct-transaction disclaimer and avoided creating a separate checkout or store-management flow.
+- **Internal validation:** `npm test` passed 30/30, `npm run build` passed, and `git diff --check` passed.
+- **TODO status:** this advances TODO-0054 and TODO-0059 evidence but does not close either task; accessibility review and acceptance remain open.
+- **Next starting task:** finish validation, then continue the public storefront/discovery implementation slice.
+
+## 2026-12-11 — Public category attribute schemas
+
+- Added read-only `GET /api/categories/{slug}` for active category metadata and JSON attribute schemas.
+- Added stable not-found behavior, OpenAPI documentation, and API tests; category administration remains unimplemented.
+- **Internal validation:** `npm test` passed 32/32, `npm run build` passed, OpenAPI JSON parsing passed, and `git diff --check` passed.
+- **TODO status:** this advances TODO-0041 evidence but does not close it; admin taxonomy controls, localization, prohibited-category policy, and acceptance remain open.
+- **Next starting task:** finish validation, then continue the catalogue/discovery implementation slice.
+
+## 2026-12-11 — Canonical category-slug filtering
+
+- Updated public product filtering to accept category names and canonical category slugs with parameterized matching.
+- Updated OpenAPI/API documentation and added regression coverage for slug-based filtering.
+- **Internal validation:** `npm test` passed 33/33, `npm run build` passed, OpenAPI JSON parsing passed, and `git diff --check` passed.
+- **TODO status:** this advances TODO-0041 and TODO-0048 evidence but does not close either task; taxonomy administration, localization, and acceptance remain open.
+- **Next starting task:** finish validation, then continue the catalogue/discovery implementation slice.
+
+## 2026-12-11 — Security and quality documentation owners
+
+- Created canonical security/privacy, legal/compliance, moderation/trust-safety, testing, and audit/observability documents for the documentation index.
+- Recorded current implemented controls separately from planned or legally open decisions; no legal conclusion, moderation capability, or production security certification is claimed.
+- Updated `docs/README.md` to link the new owners instead of marking them absent.
+- **Internal validation:** `npm test` passed 33/33, `npm run build` passed, all six security/quality targets exist, and `git diff --check` passed.
+- **TODO status:** advances TODO-0011 and TODO-0108–TODO-0113 but does not close them until traceability and review evidence are complete.
+- **Next starting task:** finish link validation, then continue the next implementation/documentation batch.
+
+## 2026-12-11 — Operations and architecture decision documentation
+
+- Created configuration, deployment/CI, backup/recovery, and local runbook documents for the operations index.
+- Resolved the ADR directory entry with navigation and three mirrors of existing confirmed decisions: modular monolith, PostgreSQL/JSONB, and PWA delivery.
+- Preserved the canonical decision log as authoritative and marked hosting, restore, retention, on-call, and production ownership as open where approval is absent.
+- **Internal validation:** `npm test` passed 33/33, `npm run build` passed, all operations/ADR targets exist, and `git diff --check` passed.
+- **TODO status:** advances TODO-0011 and TODO-0114–TODO-0119 but does not close decision-gated operations work.
+- **Next starting task:** finish link/command validation, then continue the next implementation/documentation batch.
+
+## 2026-12-11 — Frontend store search results
+
+- Connected the header search to `GET /api/stores` and added a public store-results section alongside product results.
+- Store result cards open the existing read-only storefront modal; no vendor administration or transaction behavior was added.
+- **Internal validation:** `npm test` passed 33/33, `npm run build` passed, and `git diff --check` passed after removing a formatting-only trailing-space issue.
+- **TODO status:** advances TODO-0048 and TODO-0059 evidence but does not close them; ranking, accessibility review, and acceptance remain open.
+- **Next starting task:** finish validation, then continue the discovery/storefront implementation slice.
+
+## 2026-12-11 — Source inventory and documentation traceability refresh
+
+- Reconciled `source-inventory.md` with the current working tree: migrations 0001–0006, public store/category/product routes, product variants/media/availability metadata, and the created security, operations, and ADR documentation are now recorded as present.
+- Corrected the internal verification record from the earlier 18/18 baseline to the current 33/33 test suite and retained the distinction between implementation evidence and team acceptance.
+- Corrected the documentation index wording so the existing moderation/trust-safety document is described as draft rather than absent.
+- **TODO status:** advances TODO-0001 and TODO-0011 evidence but does not close either task; full requirement reconciliation and designated tester review remain open.
+- **Validation:** file inventory checks and documentation-target checks passed; `npm test` passed 33/33, `npm run build` passed, and `git diff --check` passed. No code behavior changed in this slice.
+- **Next starting task:** continue the next traceable implementation batch while keeping acceptance-dependent TODOs open.
+
+## 2026-12-11 — Public catalogue pagination controls
+
+- Connected the frontend catalogue to the API's `page`, `total_pages`, and `has_next` metadata.
+- Added accessible Previous/Next controls and reset the page when search, category, sort, feed, or filter criteria change.
+- The result count now reflects the server-side catalogue total for the public feed while preserving local saved/following counts; no checkout, ordering, or account behavior was added.
+- **TODO status:** advances TODO-0048 and TODO-0054 evidence but does not close either task; acceptance, ranking policy, and the remaining discovery decisions remain open.
+- **Validation:** `npm test` passed 33/33, `npm run build` passed, and `git diff --check` passed.
+- **Next starting task:** continue the next unblocked discovery/PWA slice.
+
+## 2026-12-11 — Category-specific catalogue attribute filtering
+
+- Added the public `attribute=key:value` product-list filter for a selected category, backed by parameterized PostgreSQL JSONB extraction.
+- Added frontend category-detail filter input, OpenAPI documentation, API documentation, and validation for missing categories and unsafe formats.
+- Kept the filter scalar and bounded; arbitrary JSON/SQL expressions and array semantics remain outside this slice.
+- **TODO status:** advances TODO-0050 evidence but does not close it; approved attribute vocabulary, richer operators, no-result analytics, and team acceptance remain open.
+- **Validation:** `npm test` passed 35/35, `npm run build` passed, OpenAPI JSON parsing passed, and `git diff --check` passed.
+- **Next starting task:** continue the next unblocked discovery/PWA slice.
+
+## 2026-12-11 — PWA install affordance and update check
+
+- Added a browser-supported `beforeinstallprompt` flow with an Install button when the browser exposes installation criteria.
+- Added service-worker update checks during registration and cleanup for install lifecycle listeners.
+- Preserved the honest offline boundary: the shell/static assets may be available offline, while catalogue/API actions still require connectivity.
+- **TODO status:** advances TODO-0059, TODO-0060, and TODO-0061 evidence but does not close them; supported-browser verification and team acceptance remain open.
+- **Validation:** `npm test` passed 35/35, `npm run build` passed, and `git diff --check` passed.
+- **Next starting task:** continue the next unblocked PWA/accessibility slice.
+
+## 2026-12-11 — Keyboard-safe secondary dialogs
+
+- Added shared keyboard behavior for the public store and vendor-access dialogs: initial focus, Escape-to-close, and Tab focus containment.
+- Added dialog focus semantics without changing the preview's account or vendor-onboarding boundary.
+- **TODO status:** advances TODO-0059 and TODO-0062 evidence but does not close either task; full viewport, screen-reader, localization, and team acceptance review remain open.
+- **Validation:** `npm test` passed 35/35, `npm run build` passed, and `git diff --check` passed.
+- **Next starting task:** continue the next unblocked PWA/accessibility slice.
+
+## 2026-12-11 — Structured catalogue error display
+
+- Updated the frontend catalogue request handling to read safe structured API error messages instead of presenting validation failures as generic outages.
+- Retry behavior remains available for both connection failures and invalid-request responses; no sensitive server details are exposed.
+- **TODO status:** advances TODO-0018 and TODO-0050 evidence but does not close either task; broader error-contract coverage and acceptance remain open.
+- **Validation:** `npm test` passed 35/35, `npm run build` passed, and `git diff --check` passed.
+- **Next starting task:** continue the next unblocked implementation slice.
+
+## 2026-12-11 — Automated PWA asset boundary checks
+
+- Added frontend tests for the installable manifest, required 192px/512px icons, and the service worker's shell-only caching boundary.
+- The tests explicitly verify that `/api/` requests are bypassed, preserving the documented requirement that catalogue data is not claimed available offline.
+- **TODO status:** advances TODO-0060 and TODO-0061 evidence but does not close them; browser installability, viewport coverage, and team acceptance remain open.
+- **Validation:** frontend and backend test coverage now passes 40/40 (5 frontend, 35 backend), with the production build and `git diff --check` also required for this slice.
+- **Next starting task:** continue the next unblocked implementation slice.
+
+## 2026-12-11 — Paginated public store search
+
+- Connected store search results to the API's `page`, `total_pages`, and `has_next` metadata.
+- Added Previous/Next controls and reset store pagination when the search query changes or is cleared.
+- **TODO status:** advances TODO-0048 and TODO-0059 evidence but does not close either task; location policy, ranking, accessibility review, and acceptance remain open.
+- **Validation:** frontend and backend tests passed 40/40 (5 frontend, 35 backend), `npm run build` passed, and `git diff --check` passed.
+- **Next starting task:** continue the next unblocked implementation slice.
+
+## 2026-12-11 — CI database verification
+
+- Extended the GitHub Actions validation workflow with a PostgreSQL 16 service, migration execution, repeat-run verification, guarded demo seeding, and `git diff --check`.
+- CI remains separate from local development: local work continues through npm commands with the project PostgreSQL container, while Compose configuration remains validated for deployment topology.
+- **TODO status:** advances TODO-0015 and TODO-0022 evidence but does not close either task; CI execution, release controls, and production migration recovery remain open.
+- **Validation:** workflow YAML was reviewed locally; project tests/build continue to pass, and `git diff --check` passed. Hosted CI execution remains pending its next push/PR run.
+- **Next starting task:** continue the next unblocked implementation slice.
+
+## 2026-12-11 — Versioned API gateway alias
+
+- Added `/api/v1` as the versioned monolithic gateway path while retaining `/api` for backward compatibility with the current frontend.
+- Updated OpenAPI server targets, API documentation, and route coverage; both paths dispatch to the same in-process MVC catalogue router.
+- No authentication, write route, microservice, or transaction capability was introduced.
+- **TODO status:** advances TODO-0018 evidence but does not close it; authentication hooks, idempotency, timeouts, and broader API standardization remain open.
+- **Validation:** 41/41 tests passed (5 frontend, 36 backend), `npm run build` passed, OpenAPI JSON parsing passed, and `git diff --check` passed.
+- **Next starting task:** continue the next unblocked implementation slice.
+
+## 2026-12-11 — Frontend migrated to versioned API path
+
+- Switched frontend catalogue, category, and store requests to `/api/v1`.
+- Kept `/api` as a compatibility alias and updated the root/API documentation to distinguish the two paths.
+- **TODO status:** advances TODO-0018 and TODO-0120 evidence but does not close either task; full API standardization and clean-checkout review remain open.
+- **Validation:** 41/41 tests passed (5 frontend, 36 backend), `npm run build` passed, and `git diff --check` passed; no new backend capability was added.
+- **Next starting task:** continue the next unblocked implementation slice.
+
+## 2026-12-11 — OpenAPI contract cleanup
+
+- Normalized the OpenAPI store path entry and corrected the API guide's health URLs to use `/api/v1`.
+- **TODO status:** advances TODO-0018 documentation accuracy; remaining API standardization and review remain open.
+- **Validation:** OpenAPI parsing, full project tests/build, and `git diff --check` passed.
+- **Next starting task:** continue the next unblocked implementation slice.
+
+## 2026-12-11 — Implementation backlog checkpoint refreshed
+
+- Updated the delivery plan's current-state summary to match the PostgreSQL-backed catalogue, versioned `/api/v1` frontend calls, current public discovery capabilities, Swagger/OpenAPI scope, and remaining prototype boundaries.
+- Corrected root README crosswalk entries for the API proxy and audit command while keeping the broad TODOs unchecked.
+- **TODO status:** improves traceability and handoff accuracy for TODO-0018, TODO-0048, TODO-0050, TODO-0059–0062, and TODO-0120–0134; no broader task is marked complete.
+- **Validation:** checked referenced paths and TODO IDs; `git diff --check` passed.
+- **Next starting task:** continue the next unblocked implementation slice.
+
+## 2026-12-11 — Local setup and handoff instructions aligned
+
+- Updated the root README and delivery handoff to match local npm development, the PostgreSQL database container on 5432, frontend port 5174, API port 4001, `/api/v1` browser requests, current catalogue features, and deployment-only Compose ports.
+- Removed stale handoff wording that described local development as Compose-based or still listed documentation targets as absent.
+- **TODO status:** advances TODO-0012 and TODO-0120 evidence; clean-checkout verification remains open.
+- **Validation:** `npm test` passed 41/41, `npm run build` passed, and `git diff --check` passed.
+- **Next starting task:** continue the next unblocked implementation slice.
+
+## 2026-12-11 — Keyboard shortcut for catalogue search
+
+- Made Ctrl+K / Command+K focus the product-and-store search field and updated the visible shortcut hint to `Ctrl K`.
+- The shortcut prevents the browser's default action and cleans up its key listener when the app unmounts.
+- **TODO status:** advances TODO-0059/TODO-0062 interaction evidence; keyboard and screen-reader review remains open.
+- **Validation:** `npm test` passed 41/41 (5 frontend, 36 backend), `npm run build` passed, and `git diff --check` passed.
+- **Next starting task:** continue the next unblocked implementation slice.
+
+## 2026-12-11 — Product card image descriptions
+
+- Included stored primary-media alt text in product list responses and used it on catalogue cards, with the product name as a fallback; documented the response field in OpenAPI.
+- **TODO status:** advances TODO-0062 accessibility evidence; broader keyboard, contrast, localization, WCAG target reconciliation, and team review remain open.
+- **Validation:** `npm test` passed 41/41 (5 frontend, 36 backend), `npm run build` passed, OpenAPI JSON parsing passed, and `git diff --check` passed.
+- **Next starting task:** continue the next unblocked implementation slice.
+
+## 2026-12-11 — Product-specific social control labels
+
+- Updated save and like buttons to announce the product name and the action they will perform, including the current pressed state.
+- **TODO status:** advances TODO-0062 and TODO-0127–0128 accessibility evidence; keyboard/screen-reader review and team acceptance remain open.
+- **Validation:** `npm test` passed 41/41 (5 frontend, 36 backend), `npm run build` passed, and `git diff --check` passed.
+- **Next starting task:** continue the next unblocked implementation slice.
+
+## Entry template for future sessions
+
+Append new work above this template; do not overwrite earlier history.
+
+```md
+## YYYY-MM-DD — Short work title
+
+- Summary of changes and files/tasks affected.
+- TODO IDs completed (include evidence) or still in progress.
+- Validation commands run and results; do not list tests that were not run.
+- Commit and PR status; clearly mark uncommitted/unpushed changes.
+- Decisions/open blockers and whether scope approval is required.
+- **Next starting task:** `TODO-XXXX` — one actionable next step.
+```
