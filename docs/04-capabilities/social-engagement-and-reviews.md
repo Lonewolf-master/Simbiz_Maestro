@@ -5,6 +5,30 @@
 - **SRS Version**: v0.1
 - **Last Updated**: 2025-01-15
 
+> **Implementation status (task T8, backend slice):** The `social` module
+> (`backend/src/modules/social/`) implements store follows
+> (`PUT|DELETE /stores/{id}/follow`, `GET /users/me/following`), product
+> likes/saves (`POST|DELETE /likes`, `PUT|DELETE /saves`,
+> `GET /users/me/saved` — the `post` target type is schema-reserved but
+> unsupported), product comments (`GET|POST /products/{id}/comments`,
+> `PATCH|DELETE /comments/{id}` — `visible` by default for the pilot;
+> moderation status changes require `moderation.review`), and product/store
+> reviews as fully separate tables (`GET|POST /products|stores/{id}/reviews`,
+> `PUT|DELETE .../reviews/{review_id}` — FR-SOC-007). Rating aggregates
+> follow FR-SOC-009: `review_count` is always shown but `review_average`
+> stays hidden until `social.min_reviews_for_rating` (platform_config,
+> default 3) visible reviews exist; the same rule feeds
+> `GET /products|stores/{id}/engagement`. BR-0017 is enforced: a vendor
+> cannot review their own store/products (`REVIEW_NOT_ALLOWED`).
+> **Verified-purchase labels are NOT implemented** — no approved
+> verification method exists (SRS: WhatsApp contact is not proof of
+> purchase), so review payloads carry no `is_verified_purchase` flag and
+> no verified badge is ever emitted. Deferred: review helpful/report
+> endpoints, vendor review replies (§7), review sorting beyond newest,
+> photo reviews, notification-preference checks (no
+> `notification_preferences` table yet — basic follower/review/comment
+> notifications to the vendor owner are emitted, deduped per day).
+
 ---
 
 ## 1. Overview

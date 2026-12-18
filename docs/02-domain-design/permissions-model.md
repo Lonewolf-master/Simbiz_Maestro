@@ -22,6 +22,16 @@ This document defines the authorization and permissions model for the Local Good
 | **[Role]** | Assigned role |
 | **[Feature Flag]** | Configurable via feature flag |
 
+> **Implementation note (task T9):** the enforced permission catalog lives in
+> `backend/src/platform/authz/permissions.ts` and the seeded `permissions` /
+> `role_permissions` tables. Analytics keys: `analytics.own_view` (vendor-scoped
+> analytics — granted to `vendor`, `admin`, `super_admin`) and
+> `admin.analytics_view` (aggregate-only platform analytics — granted to
+> `admin`, `super_admin`; added by migration `0013`). Media moderation key:
+> `media.moderate` (approve/reject `media_assets`; granted to `moderator`,
+> `admin`, `super_admin`; added by migration `0015`, task T10). The capability
+> matrix below remains the draft target; current grants are authoritative.
+
 ---
 
 ## 2. User Roles

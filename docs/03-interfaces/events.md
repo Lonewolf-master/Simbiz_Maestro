@@ -58,6 +58,82 @@ All events share a common envelope structure:
 | **Database Outbox** | Transactional event emission (CDC fallback) | Exactly-once within transaction |
 | **Webhooks** | External integrations (WhatsApp, AI providers) | At-least-once with retry |
 
+> **Implementation note (task T9, 2026-12-19):** the transport-level domain-event
+> design above (Kafka, Avro, outbox, webhook catalog) remains **draft target
+> design**. What IS implemented today is the SRS §13 analytics event pipeline
+> described in §1.3 below — a single PostgreSQL `events` table with a versioned
+> envelope, a canonical registry, one validated writer
+> (`backend/src/platform/events.ts`), a public ingest endpoint, fire-and-forget
+> module emitters, tenant-scoped vendor analytics, aggregate-only admin
+> reporting, and DEC-0018 retention jobs. The §2 domain-event catalog is NOT
+> implemented as transport events.
+
+---
+
+## 1.3 Implemented analytics event contract (T9)
+
+### Envelope (as implemented)
+
+`POST /api/v1/events/ingest` accepts and the internal emitter writes:
+
+```json
+{
+  "event_name": "USER_VIEWED_PRODUCT",
+  "event_version": 1,
+  "occurred_at": "2026-12-19T10:30:00.000Z",
+  "anonymous_session_id": "client-session-id",
+  "target_type": "product",
+  "target_id": "uuid",
+  "store_id": "uuid",
+  "vendor_id": "uuid",
+  "source_surface": "web",
+  "properties": { "result_count": 3, "search_type": "products" }
+}
+```
+
+- `event_name` — required; must be a key of `EVENT_REGISTRY` (SRS §13.2 names, see below). Unknown → `400 UNKNOWN_EVENT`.
+- `event_version` — optional positive integer; defaults to the registry version (1). Invalid → `400 INVALID_VERSION`.
+- `occurred_at` — optional ISO-8601; defaults to server time. Invalid → `400 INVALID_OCCURRED_AT`.
+- `actor_user_id` — **server-set only** from a verified Bearer token; never trusted from the body.
+- `anonymous_session_id` — optional (body field or `x-anonymous-session-id` header, ≤128 safe chars); kept strictly separate from verified identity (DEC-0011). When neither actor nor session is present, a random per-event `evt-<uuid>` is generated to satisfy the actor-or-session invariant without linkable identity.
+- `target_type`/`target_id` — optional; `product`/`store` targets get `store_id`+`vendor_id` resolved server-side (client values ignored/nulled when unresolvable).
+- `source_surface` — optional label, default `api` (emitters use `web`/`vendor_portal`).
+- `properties` — optional constrained object (≤4 KB, depth ≤4). Keys matching the PII denylist (email, phone, message, body, query, password, token, secret, ip, address, etc., case-insensitive, recursive) → `400 PII_PROPERTY_REJECTED`. **Query text and message bodies are never stored.**
+
+Response: `202 { "accepted": true, "event_id": "..." }`. Rate-limited: 120 req/min per client.
+
+### Registry (`EVENT_REGISTRY` in `backend/src/platform/events.ts`)
+
+All SRS §13.2 examples are registered; `emitted` marks which a module produces today:
+
+| Event | Emitted by (T9) |
+|-------|-----------------|
+| `USER_VIEWED_PRODUCT` | discovery product detail |
+| `USER_VIEWED_STORE` | vendor public store profile |
+| `USER_SEARCHED_PRODUCT` | discovery search + `?q=` browse (counts only) |
+| `SEARCH_RETURNED_NO_RESULTS` | same, when result count is 0 |
+| `USER_FOLLOWED_STORE` | social follow create |
+| `USER_LIKED_PRODUCT` | social like create |
+| `USER_COMMENTED` | social comment create |
+| `USER_SAVED_PRODUCT` | social save create |
+| `USER_SUBMITTED_REVIEW` | social product/store review create |
+| `USER_CLICKED_WHATSAPP` | contact click (created only; click ≠ inquiry/sale) |
+| `VENDOR_CREATED_PRODUCT` | catalogue product create |
+| `VENDOR_PUBLISHED_PRODUCT` | catalogue publish → `published` |
+| `VENDOR_UPDATED_AVAILABILITY` | catalogue availability change |
+| `VENDOR_CONFIRMED_SALE` | inquiry → `confirmed_sale` (vendor-attested) |
+| `VENDOR_COMPLETED_TRAINING` | registered, not yet emitted (education wave) |
+| `VENDOR_PURCHASED_SUBSCRIPTION` | registered, not yet emitted (billing wave) |
+| `AI_GENERATION_REQUESTED` / `AI_GENERATION_COMPLETED` | registered, not yet emitted (AI wave) |
+| `MODERATION_ACTION_TAKEN` | registered, not yet emitted (moderation wave) |
+
+### Consumers
+
+- Vendor analytics: `GET /api/v1/vendor/analytics/{overview,products,stores}` — tenant-scoped via `vendors.user_id`; see `docs/04-capabilities/analytics-intelligence.md` metric dictionary.
+- Admin analytics: `GET /api/v1/admin/analytics/platform` — aggregates only (`admin.analytics_view`).
+- Daily discovery aggregates: `daily_discovery_metrics` (date + category + counters; written fire-and-forget by discovery).
+- Retention: `backend/src/platform/jobs/retention.ts` — anonymize at `analytics.events_anonymize_days` (365), purge at `analytics.events_retention_days` (730), `contact_clicks` at `retention.contact_clicks_days` (730), read notifications at `retention.notifications_read_days` (180); all `platform_config` keys per DEC-0018.
+
 ---
 
 ## 2. Domain Events

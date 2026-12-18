@@ -5,6 +5,27 @@
 - **SRS Version**: v0.1
 - **Last Updated**: 2025-01-15
 
+> **Implementation status (task T8, backend slice):** The `contact` module
+> (`backend/src/modules/contact/`) implements the pilot slice of this
+> capability: store-level contact config (`PUT /vendor/contact`, strict
+> E.164, ownership-enforced, audited), anonymous-capable click tracking
+> (`POST /contact/click` → records `contact_clicks` and returns a
+> server-computed `https://wa.me/<e164>?text=<context>` URL the client
+> opens itself), vendor-recorded inquiries (`GET|POST /vendor/inquiries`,
+> `PATCH /vendor/inquiries/{id}` with the pilot status machine
+> `new → in_discussion → confirmed_sale|not_sold|unknown`), and own-store
+> aggregates (`GET /vendor/analytics/contact`).
+>
+> **Hard rules honoured:** a WhatsApp click is an analytics event ONLY —
+> it never creates an `inquiries` row, never implies a conversation, and
+> is never evidence of a sale or verified purchase (DEC-0005). There is
+> **no WhatsApp Business API integration** in the pilot: the platform
+> cannot see message content, so §3 webhooks, §4 templates, and the
+> customer inquiry inbox remain unimplemented. `confirmed_sale` is a
+> vendor-attested status label, not platform verification. Clicks accept
+> an optional `client_event_id` dedupe key and record `user_id` or
+> `anonymous_session_id` (privacy-minimal, no IP/message storage).
+
 ---
 
 ## 1. Overview

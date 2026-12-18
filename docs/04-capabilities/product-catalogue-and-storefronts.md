@@ -5,6 +5,8 @@
 - **SRS Version**: v0.1
 - **Last Updated**: 2025-01-15
 
+> **Implementation status (tasks T6+T7, backend slices):** The physical-goods catalogue backend is implemented in `backend/src/modules/catalogue/` and the anonymous public read surface (product browse/detail, store catalogue, search, collections) in `backend/src/modules/discovery/` — see those modules' READMEs for the authoritative contracts. Implemented: category attribute engine (DEC-0013), public taxonomy reads (`GET /categories`, `/categories/{slug}`, `/categories/{slug}/attributes`), admin taxonomy seed endpoints (`admin.catalogue_manage`), vendor product CRUD with ownership, category attribute validation, physical-goods enforcement (`CATEGORY_NOT_ALLOWED`), configurable listing limits, variants, approved-media linking, product reporting intake, publication state machine with audit history, a seeded demo taxonomy (migration `0011`), and public discovery endpoints (`GET /products`, `GET /products/{slug-or-id}`, `GET /search`, `GET /stores/{slug}/products`, `GET /collections/{new,trending}`) restricted to `published` products of active stores/vendors in active physical categories. Deliberately deferred: media upload pipeline (T10), moderator approval of `pending_review` (Wave K), stock quantities/fulfilment (out of scope, DEC-0002), tags/featuring/bulk import, real trending ranking (TODO-0051), reviews (T8). The JSON shapes in §2 are design intent; the implemented API uses snake_case fields (`price_minor_units`, `category_id`, etc.) per `docs/03-interfaces/api.md` §4.3/§4.4 notes.
+
 ---
 
 ## 1. Overview

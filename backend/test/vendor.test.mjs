@@ -1,0 +1,434 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import test, { after, before } from 'node:test'
+import { createApp } from '../dist/app.js'
+import { loadConfig } from '../dist/platform/config/config.js'
+import { createDatabasePool } from '../dist/platform/database/pool.js'
+
+const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const FALLBACK_DATABASE_URL = 'postgresql://simbiz_dev:local-development-only@127.0.0.1:5433/simbiz_maestro_dev'
+const TEST_JWT_SECRET = 'vendor-test-jwt-secret'
+
+function resolveDatabaseUrl() {
+  if (process.env.DATABASE_URL) return process.env.DATABASE_URL
+  try {
+    const content = readFileSync(path.join(backendRoot, '.env'), 'utf8')
+    const match = /^DATABASE_URL=(.+)$/m.exec(content)
+    if (match?.[1] !== undefined) return match[1].trim()
+  } catch {
+    // fall through
+  }
+  return FALLBACK_DATABASE_URL
+}
+
+let pool
+let server
+let baseUrl
+let seq = 0
+let categoryId
+
+function uniqueEmail() {
+  seq += 1
+  return `t5-user-${Date.now()}-${seq}@example.test`
+}
+
+async function api(method, urlPath, { token, body } = {}) {
+  const headers = { 'content-type': 'application/json' }
+  if (token !== undefined) headers.authorization = `Bearer ${token}`
+  const response = await fetch(`${baseUrl}${urlPath}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  const text = await response.text()
+  let json = null
+  try { json = JSON.parse(text) } catch { /* non-json */ }
+  return { status: response.status, body: json, headers: response.headers }
+}
+
+async function registerAndLogin(overrides = {}) {
+  const email = uniqueEmail()
+  const registered = await api('POST', '/api/v1/auth/register', {
+    body: {
+      email,
+      password: 'Str0ngPassw0rd!',
+      display_name: `T5 User ${seq}`,
+      locale: 'en',
+      ...overrides,
+    },
+  })
+  assert.equal(registered.status, 201, JSON.stringify(registered.body))
+  return { user: registered.body.user, tokens: registered.body.tokens }
+}
+
+async function onboard(token, overrides = {}) {
+  return api('POST', '/api/v1/vendor/onboarding', {
+    token,
+    body: {
+      business_name: `T5 Biz ${seq}`,
+      business_description: 'Test vendor business',
+      consents: { terms_accepted: true },
+      contact: { whatsapp_e164: '+237600000001' },
+      ...overrides,
+    },
+  })
+}
+
+async function setVendorStatus(vendorId, status) {
+  await pool.query('UPDATE vendors SET status = $2 WHERE id = $1', [vendorId, status])
+}
+
+async function setSubstoresFlag(enabled) {
+  await pool.query(
+    `INSERT INTO platform_config (key, value) VALUES ('feature.substores', $1::jsonb)
+     ON CONFLICT (key) DO UPDATE SET value = $1::jsonb`,
+    [enabled ? 'true' : 'false'],
+  )
+}
+
+before(async () => {
+  pool = createDatabasePool(resolveDatabaseUrl())
+  try {
+    await pool.query('SELECT 1')
+  } catch {
+    await pool.end()
+    return
+  }
+  const config = loadConfig({
+    DATABASE_URL: resolveDatabaseUrl(),
+    JWT_SECRET: TEST_JWT_SECRET,
+    NODE_ENV: 'test',
+  })
+  const app = createApp({ async checkDatabase() {} }, { pool, config })
+  server = app.listen(0)
+  await once(server, 'listening')
+  const address = server.address()
+  baseUrl = `http://127.0.0.1:${address.port}`
+
+  const cat = await pool.query(
+    `INSERT INTO categories (slug, names) VALUES ($1, $2) RETURNING id`,
+    [`t5-cat-${Date.now()}`, JSON.stringify({ en: 'T5 Category', fr: 'Catégorie T5' })],
+  )
+  categoryId = cat.rows[0].id
+})
+
+after(async () => {
+  if (server !== undefined) {
+    server.close()
+    await once(server, 'close')
+  }
+  if (pool !== undefined) {
+    await setSubstoresFlag(false).catch(() => {})
+    // Hard DELETE is impossible by design (append-only audit_log); soft-delete
+    // test users instead. Vendors/stores remain but are keyed to unique users.
+    await pool.query(
+      `UPDATE users SET status = 'deleted', deleted_at = now()
+       WHERE email LIKE 't5-user-%@example.test' AND deleted_at IS NULL`,
+    )
+    await pool.end()
+  }
+})
+
+function dbTest(name, fn) {
+  test(name, async (t) => {
+    if (baseUrl === undefined) {
+      t.skip('development database is not reachable')
+      return
+    }
+    await fn(t)
+  })
+}
+
+dbTest('onboarding creates pending vendor + draft main store; duplicate rejected', async () => {
+  const { tokens } = await registerAndLogin()
+
+  const missingConsent = await onboard(tokens.access_token, { consents: {} })
+  assert.equal(missingConsent.status, 400)
+  assert.equal(missingConsent.body.error.code, 'CONSENT_REQUIRED')
+
+  const created = await onboard(tokens.access_token, { category_id: categoryId })
+  assert.equal(created.status, 201, JSON.stringify(created.body))
+  assert.equal(created.body.vendor.status, 'pending')
+  assert.equal(created.body.main_store.is_main, true)
+  assert.equal(created.body.main_store.status, 'draft')
+  assert.equal(created.body.main_store.category_id, categoryId)
+  assert.ok(created.body.main_store.slug.length > 0)
+
+  const status = await api('GET', '/api/v1/vendor/onboarding/status', { token: tokens.access_token })
+  assert.equal(status.status, 200)
+  assert.equal(status.body.status, 'pending')
+  assert.equal(status.body.vendor_id, created.body.vendor.id)
+
+  const me = await api('GET', '/api/v1/vendor/me', { token: tokens.access_token })
+  assert.equal(me.status, 200)
+  assert.equal(me.body.id, created.body.vendor.id)
+  assert.equal(me.body.stores.length, 1)
+
+  const duplicate = await onboard(tokens.access_token)
+  assert.equal(duplicate.status, 409)
+  assert.equal(duplicate.body.error.code, 'VENDOR_ALREADY_EXISTS')
+})
+
+dbTest('PATCH /vendor/me updates allowed fields only while not suspended', async () => {
+  const { tokens } = await registerAndLogin()
+  const created = await onboard(tokens.access_token)
+  assert.equal(created.status, 201)
+
+  const patched = await api('PATCH', '/api/v1/vendor/me', {
+    token: tokens.access_token,
+    body: { business_name: 'Renamed Biz', business_description: 'Updated desc' },
+  })
+  assert.equal(patched.status, 200)
+  assert.equal(patched.body.business_name, 'Renamed Biz')
+
+  const empty = await api('PATCH', '/api/v1/vendor/me', {
+    token: tokens.access_token,
+    body: {},
+  })
+  assert.equal(empty.status, 400)
+})
+
+dbTest('store rules: main-store uniqueness, sub-store flag, slug, ownership', async () => {
+  await setSubstoresFlag(false)
+  const { tokens: tokenA } = await registerAndLogin()
+  const vendorA = await onboard(tokenA.access_token, { business_name: 'Alpha Store' })
+  assert.equal(vendorA.status, 201)
+  const mainA = vendorA.body.main_store
+
+  // Second main store rejected (application-level; DB unique index backs it).
+  const secondMain = await api('POST', '/api/v1/vendor/stores', {
+    token: tokenA.access_token,
+    body: { name: 'Another Main' },
+  })
+  assert.equal(secondMain.status, 409)
+  assert.equal(secondMain.body.error.code, 'MAIN_STORE_EXISTS')
+
+  // Sub-store blocked while feature.substores is disabled (default).
+  const blockedSub = await api('POST', '/api/v1/vendor/stores', {
+    token: tokenA.access_token,
+    body: { name: 'Sub A', parent_id: mainA.id },
+  })
+  assert.equal(blockedSub.status, 403)
+  assert.equal(blockedSub.body.error.code, 'FEATURE_DISABLED')
+
+  await setSubstoresFlag(true)
+  try {
+    const sub = await api('POST', '/api/v1/vendor/stores', {
+      token: tokenA.access_token,
+      body: {
+        name: 'Alpha Sub',
+        parent_id: mainA.id,
+        whatsapp_e164: '+237600000002',
+        slug: `alpha-sub-${Date.now()}`,
+      },
+    })
+    assert.equal(sub.status, 201, JSON.stringify(sub.body))
+    assert.equal(sub.body.is_main, false)
+    assert.equal(sub.body.parent_store_id, mainA.id)
+    assert.equal(sub.body.status, 'draft')
+
+    // Same-vendor parent enforced; cross-vendor parent rejected with 404.
+    const { tokens: tokenB } = await registerAndLogin()
+    const vendorB = await onboard(tokenB.access_token, { business_name: 'Beta Store' })
+    assert.equal(vendorB.status, 201)
+
+    const crossVendor = await api('POST', '/api/v1/vendor/stores', {
+      token: tokenB.access_token,
+      body: { name: 'Sneaky Sub', parent_id: mainA.id },
+    })
+    assert.equal(crossVendor.status, 404)
+
+    // Slug uniqueness: reuse the sub-store slug.
+    const dupSlug = await api('POST', '/api/v1/vendor/stores', {
+      token: tokenB.access_token,
+      body: { name: 'Beta Sub', parent_id: vendorB.body.main_store.id, slug: sub.body.slug },
+    })
+    assert.equal(dupSlug.status, 409)
+    assert.equal(dupSlug.body.error.code, 'SLUG_TAKEN')
+
+    // PATCH ownership: vendor B cannot touch vendor A's store.
+    const foreignPatch = await api('PATCH', `/api/v1/vendor/stores/${mainA.id}`, {
+      token: tokenB.access_token,
+      body: { name: 'Hijacked' },
+    })
+    assert.equal(foreignPatch.status, 404)
+
+    const foreignGet = await api('GET', `/api/v1/vendor/stores/${mainA.id}`, {
+      token: tokenB.access_token,
+    })
+    assert.equal(foreignGet.status, 404)
+
+    // Vendor B hierarchy lists only its own stores.
+    const listB = await api('GET', '/api/v1/vendor/stores', { token: tokenB.access_token })
+    assert.equal(listB.status, 200)
+    assert.equal(listB.body.items.length, 1)
+    assert.equal(listB.body.items[0].is_main, true)
+
+    // Invalid whatsapp rejected.
+    const badWhatsapp = await api('POST', '/api/v1/vendor/stores', {
+      token: tokenB.access_token,
+      body: { name: 'Bad Contact', parent_id: vendorB.body.main_store.id, whatsapp_e164: 'not-e164' },
+    })
+    assert.equal(badWhatsapp.status, 400)
+  } finally {
+    await setSubstoresFlag(false)
+  }
+})
+
+dbTest('store status transitions and public visibility rules', async () => {
+  const { tokens } = await registerAndLogin()
+  const created = await onboard(tokens.access_token, { business_name: 'Gamma Goods' })
+  assert.equal(created.status, 201)
+  const main = created.body.main_store
+
+  // Pending vendor cannot publish.
+  const earlyPublish = await api('PATCH', `/api/v1/vendor/stores/${main.id}`, {
+    token: tokens.access_token,
+    body: { status: 'active' },
+  })
+  assert.equal(earlyPublish.status, 403)
+  assert.equal(earlyPublish.body.error.code, 'VENDOR_NOT_ACTIVE')
+
+  // Illegal transition draft -> suspended.
+  const illegal = await api('PATCH', `/api/v1/vendor/stores/${main.id}`, {
+    token: tokens.access_token,
+    body: { status: 'suspended' },
+  })
+  assert.equal(illegal.status, 409)
+  assert.equal(illegal.body.error.code, 'INVALID_STATUS_TRANSITION')
+
+  // Activate vendor (admin path is a later task; simulate directly).
+  await setVendorStatus(created.body.vendor.id, 'active')
+
+  const published = await api('PATCH', `/api/v1/vendor/stores/${main.id}`, {
+    token: tokens.access_token,
+    body: { status: 'active', city: 'Douala' },
+  })
+  assert.equal(published.status, 200, JSON.stringify(published.body))
+  assert.equal(published.body.status, 'active')
+  assert.equal(published.body.city, 'Douala')
+
+  // Public projection visible now.
+  const publicStore = await api('GET', `/api/v1/stores/${main.slug}`)
+  assert.equal(publicStore.status, 200)
+  assert.equal(publicStore.body.slug, main.slug)
+  assert.equal(publicStore.body.is_main, true)
+  assert.equal(publicStore.body.published_product_count, 0)
+  assert.equal(publicStore.body.vendor_id, undefined)
+  assert.equal(publicStore.body.contact.whatsapp_e164, '+237600000001')
+
+  const publicProducts = await api('GET', `/api/v1/stores/${main.slug}/products?page=1&limit=10`)
+  assert.equal(publicProducts.status, 200)
+  assert.deepEqual(publicProducts.body.items, [])
+  assert.equal(publicProducts.body.total, 0)
+  assert.equal(publicProducts.body.has_next, false)
+
+  // Suspend -> public 404; reactivate -> 200; close -> 404.
+  const suspended = await api('PATCH', `/api/v1/vendor/stores/${main.id}`, {
+    token: tokens.access_token,
+    body: { status: 'suspended' },
+  })
+  assert.equal(suspended.status, 200)
+  assert.equal((await api('GET', `/api/v1/stores/${main.slug}`)).status, 404)
+
+  const reactivated = await api('PATCH', `/api/v1/vendor/stores/${main.id}`, {
+    token: tokens.access_token,
+    body: { status: 'active' },
+  })
+  assert.equal(reactivated.status, 200)
+  assert.equal((await api('GET', `/api/v1/stores/${main.slug}`)).status, 200)
+
+  const closed = await api('PATCH', `/api/v1/vendor/stores/${main.id}`, {
+    token: tokens.access_token,
+    body: { status: 'closed' },
+  })
+  assert.equal(closed.status, 200)
+  assert.equal((await api('GET', `/api/v1/stores/${main.slug}`)).status, 404)
+
+  // Closed is terminal for vendor transitions.
+  const reopen = await api('PATCH', `/api/v1/vendor/stores/${main.id}`, {
+    token: tokens.access_token,
+    body: { status: 'active' },
+  })
+  assert.equal(reopen.status, 409)
+})
+
+dbTest('sub-store public URL gated by feature flag; dashboard shape', async () => {
+  await setSubstoresFlag(true)
+  const { tokens } = await registerAndLogin()
+  const created = await onboard(tokens.access_token, { business_name: 'Delta Dept' })
+  assert.equal(created.status, 201)
+  await setVendorStatus(created.body.vendor.id, 'active')
+  const main = created.body.main_store
+
+  const published = await api('PATCH', `/api/v1/vendor/stores/${main.id}`, {
+    token: tokens.access_token,
+    body: { status: 'active' },
+  })
+  assert.equal(published.status, 200)
+
+  const sub = await api('POST', '/api/v1/vendor/stores', {
+    token: tokens.access_token,
+    body: { name: 'Delta Sub', parent_id: main.id },
+  })
+  assert.equal(sub.status, 201, JSON.stringify(sub.body))
+
+  // Draft sub-store is not public regardless of flag.
+  assert.equal((await api('GET', `/api/v1/stores/${sub.body.slug}`)).status, 404)
+
+  await api('PATCH', `/api/v1/vendor/stores/${sub.body.id}`, {
+    token: tokens.access_token,
+    body: { status: 'active' },
+  })
+  assert.equal((await api('GET', `/api/v1/stores/${sub.body.slug}`)).status, 200)
+
+  // Flag off -> sub-store public URL disappears, main store unaffected.
+  await setSubstoresFlag(false)
+  assert.equal((await api('GET', `/api/v1/stores/${sub.body.slug}`)).status, 404)
+  assert.equal((await api('GET', `/api/v1/stores/${main.slug}`)).status, 200)
+
+  const dashboard = await api('GET', '/api/v1/vendor/dashboard', { token: tokens.access_token })
+  assert.equal(dashboard.status, 200)
+  assert.equal(dashboard.body.vendor.id, created.body.vendor.id)
+  assert.equal(dashboard.body.totals.stores, 2)
+  assert.equal(dashboard.body.totals.main_stores, 1)
+  assert.equal(dashboard.body.totals.sub_stores, 1)
+  assert.equal(dashboard.body.totals.published_products, 0)
+  assert.equal(dashboard.body.stores.length, 2)
+})
+
+dbTest('store delete rules and unauthenticated access', async () => {
+  await setSubstoresFlag(true)
+  const { tokens } = await registerAndLogin()
+  const created = await onboard(tokens.access_token, { business_name: 'Epsilon Mart' })
+  assert.equal(created.status, 201)
+  const main = created.body.main_store
+
+  const sub = await api('POST', '/api/v1/vendor/stores', {
+    token: tokens.access_token,
+    body: { name: 'Epsilon Sub', parent_id: main.id },
+  })
+  assert.equal(sub.status, 201)
+
+  // Main store with a live sub-store cannot be deleted.
+  const deleteMain = await api('DELETE', `/api/v1/vendor/stores/${main.id}`, { token: tokens.access_token })
+  assert.equal(deleteMain.status, 409)
+  assert.equal(deleteMain.body.error.code, 'STORE_HAS_CHILDREN')
+
+  // Sub-store deletes cleanly.
+  const deleteSub = await api('DELETE', `/api/v1/vendor/stores/${sub.body.id}`, { token: tokens.access_token })
+  assert.equal(deleteSub.status, 200)
+  assert.equal(deleteSub.body.deleted, true)
+
+  // Main store now has no children/products -> soft delete allowed.
+  const deleteMain2 = await api('DELETE', `/api/v1/vendor/stores/${main.id}`, { token: tokens.access_token })
+  assert.equal(deleteMain2.status, 200)
+
+  // Unauthenticated vendor routes rejected.
+  assert.equal((await api('GET', '/api/v1/vendor/me')).status, 401)
+  assert.equal((await api('POST', '/api/v1/vendor/onboarding', { body: {} })).status, 401)
+  assert.equal((await api('GET', '/api/v1/vendor/dashboard')).status, 401)
+})
