@@ -736,7 +736,106 @@ WHERE r.media_id IS NULL
 
 ---
 
-## 11. Cross-References
+## 11. Implementation Status — Backend (Task T10)
+
+> **Status: implemented (backend).** The sections above remain the draft target
+> design (S3 + self-managed pipeline). The shipped pilot implementation uses
+> **Cloudinary** per DEC-0016 and lives in `backend/src/modules/media/`
+> (see its README for the authoritative endpoint list). Deviations from the
+> draft above are noted inline below.
+
+### 11.1 Implemented flow
+
+1. `POST /api/v1/media/upload-url` (authenticated, 30/min **per user**) —
+   body `{kind:'image', filename, content_type, bytes, rights_confirmed:true}`.
+   `rights_confirmed` is mandatory (SRS FR-MEDIA-005); `kind` accepts only
+   `'image'` (video deferred); `content_type` limited to
+   `image/jpeg|png|webp|gif`; `bytes` capped by `MEDIA_MAX_UPLOAD_BYTES`
+   (default 10 MiB). Returns `{provider, public_id, upload_url, params,
+   expires_at}` where `params` are the Cloudinary signed-upload fields
+   (`timestamp`, `public_id`, `api_key`, `signature`, `cloud_name`).
+   **The API secret is never sent to clients.**
+2. Client POSTs the binary **directly to Cloudinary**
+   (`https://api.cloudinary.com/v1_1/{cloud}/image/upload`) as
+   `multipart/form-data` with `file` + the returned `params`. No binary ever
+   touches this API or PostgreSQL.
+3. `POST /api/v1/media/confirm` — body `{public_id, store_id?}`. The server
+   verifies the asset exists via the Cloudinary Admin API (signed GET on
+   `resources/image/upload`), then inserts `media_assets` with
+   `status='pending'` (or `'approved'` when `MEDIA_AUTO_APPROVE=true`, a
+   dev/test flag — production default is moderation-gated),
+   `rights_attested=true`, and provider `secure_url`/dimensions/size.
+   Duplicate `public_id` → `409 MEDIA_ALREADY_REGISTERED`.
+4. Moderation: `GET /api/v1/admin/media?status=pending` and
+   `PATCH /api/v1/admin/media/:id` `{action:'approve'|'reject', reason?}`
+   guarded by the new **`media.moderate`** permission (migration `0015`,
+   granted to `moderator`/`admin`/`super_admin`). Rejections require `reason`.
+5. Owner management: `GET /api/v1/media/mine` (any status incl. `removed`),
+   `DELETE /api/v1/media/:id` (owner soft-delete → `status='removed'` +
+   `deleted_at`, best-effort provider `destroy`; `media.moderate` may delete
+   others' assets).
+6. Public read: `GET /api/v1/media/:id` returns delivery metadata for
+   **approved** assets only (404 otherwise); no owner/moderation internals.
+
+### 11.2 Provider adapters
+
+`createMediaProvider(config)` in `media.provider.ts` selects at startup:
+
+- All `CLOUDINARY_*` credentials present (or `MEDIA_PROVIDER=cloudinary`) →
+  `CloudinaryProvider`: zero-dependency signed uploads using `node:crypto`
+  SHA-1 (`SHA1(sorted key=value params + api_secret)` — Cloudinary's
+  documented signature scheme). The `cloudinary` npm SDK was deliberately not
+  added; signed params + Admin API lookup + destroy cover the flow.
+- Credentials absent → `MockMediaProvider` (**non-production only**;
+  `NODE_ENV=production` refuses it). The mock issues tickets and fabricates
+  metadata in memory — no binaries, no network. Its rows are labeled
+  `provider='mock'` (migration `0015` widened the CHECK constraint) and its
+  URLs use the reserved `.invalid` TLD. In mock mode `upload_url` is `null`:
+  there is nothing to upload to, so `confirm` accepts the issued `public_id`
+  directly. This keeps the entire flow testable end-to-end locally.
+
+### 11.3 Attach gate
+
+`PUT /api/v1/vendor/products/:id/media` (catalogue module, T6) already
+enforces **approved + vendor-owned** (`owner_user_id` or one of the vendor's
+stores) before linking — verified in `catalogue.controller.ts`
+(`MEDIA_NOT_ELIGIBLE`). Discovery/storefront queries filter
+`media_assets.status='approved'`, so pending/rejected/removed assets never
+reach public surfaces.
+
+### 11.4 Recommended Cloudinary delivery transformations
+
+The backend stores only the original `secure_url`. The frontend composes
+transformation URLs by inserting `/upload/` segments — recommended patterns:
+
+| Use | Transformation |
+|-----|----------------|
+| Thumbnail / feed card | `w_400,h_400,c_fill,f_auto,q_auto` |
+| Product detail | `w_800,c_limit,f_auto,q_auto` |
+| Hero / large display | `w_1600,c_limit,f_auto,q_auto` |
+| Avatar-sized | `w_200,h_200,c_fill,f_auto,q_auto` |
+
+Example: `https://res.cloudinary.com/{cloud}/image/upload/w_800,c_limit,f_auto,q_auto/simbiz/{id}.jpg`
+
+`f_auto` serves WebP/AVIF where supported; `q_auto` applies Cloudinary's
+adaptive quality. These replace the draft multi-size derivative pipeline in
+§4 — Cloudinary generates variants on delivery, so no server-side resize
+jobs exist in the pilot.
+
+### 11.5 Deferred / not yet implemented
+
+- **Video** (`kind='video'`) and `kind='other'` — rejected at upload-url;
+  pipeline in §5 remains future work.
+- Automatic content moderation (CSAM/hash checks in §7) — the pilot gate is
+  manual `media.moderate` review only.
+- AI-generated content labeling (§6), C2PA, orphan-media GC job (§10),
+  presigned-S3 flow — all superseded by the Cloudinary decision for the
+  pilot or deferred.
+- Media analytics events (no event-registry entries yet).
+- Verifying declared `bytes`/dimensions for mock-provider uploads
+  (fabricated metadata by design).
+
+## 12. Cross-References
 
 | Document | Purpose |
 |----------|---------|

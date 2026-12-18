@@ -7,9 +7,34 @@
 
 ---
 
-## Current implementation boundary (2026-12-11)
+## Current implementation boundary (updated 2026-12-19, task T9)
 
-The current pilot implementation records only asynchronous daily counts of public catalogue requests and no-result requests, grouped by canonical category. It does not retain query strings, user IDs, session IDs, client IP addresses, or filter values. These aggregate counts are stored in PostgreSQL; two-year archiving and seven-year deletion follow DEC-0018. No Kafka/ClickHouse/BigQuery pipeline, search-term analytics, dashboard, vendor reporting, or A/B testing is implemented by this slice. The architecture and detailed dashboards below are draft target design, not deployed capabilities or new approvals.
+The pilot now implements a privacy-bounded analytics slice in `backend/src/modules/analytics/` plus `backend/src/platform/events.ts`:
+
+- **Event ingestion:** `POST /api/v1/events/ingest` accepts the SRS §13.1 versioned envelope, validated against a canonical registry (`EVENT_REGISTRY`, SRS §13.2 names). Properties containing PII/free-text keys (email, phone, message, body, query, password, token, etc.) are rejected with `400 PII_PROPERTY_REJECTED`. Auth is optional; `actor_user_id` comes only from a verified Bearer token and `anonymous_session_id` stays separate (DEC-0011).
+- **Emitters:** fire-and-forget emissions are wired for product/store views, search + no-result (result counts only — never query text), follow/like/save/comment/review creates, WhatsApp contact clicks, vendor product create/publish/availability, and vendor-confirmed sale outcomes.
+- **Vendor analytics:** `GET /api/v1/vendor/analytics/{overview,products,stores}` returns tenant-scoped metrics (views, contact clicks, inquiries by status, vendor-attested confirmed sales, followers, review counts/averages) scoped via `vendors.user_id` — cross-vendor isolation is enforced in SQL and covered by tests.
+- **Admin analytics:** `GET /api/v1/admin/analytics/platform` (permission `admin.analytics_view`, migration 0013) returns aggregates only — entity totals, daily event counts by name, top categories, no-result search trend from `daily_discovery_metrics`, moderation queue depth. No raw event rows or per-user data.
+- **Notifications:** `GET /api/v1/notifications`, `POST /api/v1/notifications/:id/read`, `POST /api/v1/notifications/read-all`, and `GET/PUT /api/v1/users/me/notification-preferences` are implemented; producers (social module) dedupe via `notifications.dedupe_key` and honor `user_profiles.notification_preferences` (migration 0014).
+- **Retention:** `src/platform/jobs/retention.ts` runs daily (unref'd, started in `server.ts`): anonymize event actor/session ids after `analytics.events_anonymize_days` (365), purge raw events after `analytics.events_retention_days` (730), purge `contact_clicks` after `retention.contact_clicks_days` (730), purge read notifications after `retention.notifications_read_days` (180). All windows are `platform_config` keys per DEC-0018.
+
+Still NOT implemented (draft target design below remains aspirational): Kafka/ClickHouse/BigQuery pipelines, feed/search ranking analytics, traffic-source funnels, audience demographics, inquiry conversion funnels, analytics export, A/B testing, push/email notification channels, and the remaining SRS §13.2 events (`VENDOR_COMPLETED_TRAINING`, `VENDOR_PURCHASED_SUBSCRIPTION`, `AI_*`, `MODERATION_ACTION_TAKEN` — registered but not yet emitted).
+
+### Implemented metric dictionary (T9)
+
+| Metric | Definition | Source |
+|--------|-----------|--------|
+| Product views | `USER_VIEWED_PRODUCT` events for the product within `days` (default 30) | `events` |
+| Store views | `USER_VIEWED_STORE` events for the store within `days` | `events` |
+| Contact clicks | `contact_clicks` rows for owned stores — WhatsApp click-to-chat only; never an inquiry or sale (DEC-0005) | `contact_clicks` |
+| Inquiries | `inquiries` rows (not deleted) grouped by pilot status; all-time | `inquiries` |
+| Confirmed sales | Inquiries with `status='confirmed_sale'` — vendor-attested, not platform-verified | `inquiries` |
+| Followers | Active `follows` on owned stores | `follows` |
+| Reviews | Visible product+store reviews on owned stores; raw count/average (public min-review threshold does not apply to own data) | review tables |
+| Daily activity | `events` count grouped by day + `event_name` (admin, aggregates) | `events` |
+| No-result search trend | `daily_discovery_metrics.no_result`/`requests` per day (admin) | `daily_discovery_metrics` |
+
+---
 
 ## 1. Overview
 

@@ -3,7 +3,7 @@
 ## Document Information
 - **Status**: Draft
 - **SRS Version**: v0.1
-- **Last Updated**: 2025-01-15
+- **Last Updated**: 2026-12-18
 
 ---
 
@@ -11,11 +11,13 @@
 
 This document describes the system architecture for the Local Goods Discovery & Vendor Commerce Platform. It reflects the approved architectural decisions recorded in [decision-log.md](../00-governance/decision-log.md) and the constraints in [constraints.md](../01-product/constraints.md).
 
-### 1.1 Current Pilot Implementation (2026-12-11)
+### 1.1 Current Workspace Snapshot (2026-12-18)
 
-The running backend is a single Node.js/Express modular monolith using MVC layers inside its bounded domains. The `/api` gateway is the only frontend-facing backend entry point. Catalogue routes map HTTP operations to controllers; controllers validate requests and coordinate the catalogue model/repository; JSON view helpers shape public responses. PostgreSQL access remains in the catalogue model. In this JSON API, the view layer serializes response representations rather than rendering server-side HTML templates. These are in-process module boundaries, not network hops or separately deployable microservices. The implemented public route contract is published at `/api/openapi.json` and rendered by Swagger UI at `/api/docs/`.
+The current checkout contains an initial TypeScript/Node.js/Express backend workspace, a React/Vite frontend shell, and a local-only PostgreSQL Compose service. The API composition layer exposes `GET /api/v1/live` and `GET /api/v1/health`. Liveness does not depend on PostgreSQL; readiness checks the database. The frontend proxies relative `/api` requests to the local API.
 
-Only implemented operations are included in OpenAPI: `GET /api/health`, `GET /api/categories`, `GET /api/products`, `GET /api/products/{id}`, and `GET /api/stores/{slug}`. Product detail may include active read-only variant metadata; variant writes, identity/authentication, vendor administration, product write/media upload, follows, likes, saves, reviews, moderation, analytics, checkout and payments are not exposed by this gateway. Migration 0002 establishes some pilot persistence tables without implying those write operations exist. Do not add frontend dependencies on undocumented routes.
+The backend uses API-first JSON MVC: routes dispatch to controllers, response-view helpers shape JSON, and a PostgreSQL repository adapter is injected at the application composition boundary. The `health` module is infrastructure only. Catalogue has a boundary note but no code, routes, schema, or product behavior. No other business-domain code, migrations, sample data, authentication, catalogue operations, or production hosting are present in this checkout.
+
+The Vite PWA plugin precaches static application assets. API responses and catalogue data are not cached; offline product browsing and browser installation criteria have not been verified. This is scaffold evidence only, not pilot acceptance or a claim that the SRS has been fully implemented.
 
 ### 1.2 Architectural Principles
 
@@ -45,7 +47,23 @@ The following bounded domains are in-process modules. They communicate through e
 | Analytics & Intelligence | Events, aggregates, vendor/platform reports | Versioned event interfaces only |
 | Administration & Support | Reports, moderation, support cases, audit review | All domains through explicit interfaces |
 
-New code must preserve these boundaries even while the modules remain deployed as one process. A backend architecture test scans domain JavaScript imports and rejects direct imports from one domain implementation into another; cross-domain calls must be introduced through explicit interfaces/composition rather than reaching into another domain's persistence. The gateway is the composition point. At present, only Catalogue is implemented as a business domain; the remaining domain rows are target boundaries, not claims that those modules exist.
+New code must preserve these boundaries even while the modules remain deployed as one process. A boundary-check script scans TypeScript/JavaScript module source for relative imports across module folders. The API composition layer may depend on module interfaces; business modules must not reach into one another's implementation or persistence. At present, no business domain is implemented: Catalogue is a documentation-only first boundary, while health is technical infrastructure. All other domain rows are target boundaries, not claims that those modules exist.
+
+### 1.4 Approved Workspace Baseline
+
+The user-approved implementation choices are recorded in [DEC-0021–DEC-0023](../00-governance/decision-log.md):
+
+- TypeScript on Node.js LTS with Express for the backend JSON API; React/Vite for the PWA client.
+- The workspace manifests currently require Node.js `>=24.0.0`, and validation used Node `24.15.0`. As of
+  2026-12-18, the official Node.js release page lists v22, v24, and v26 as LTS. The engine floor is a current
+  implementation compatibility setting, not a decision to support every later Node.js release; review it against
+  the supported LTS lines before release. See the [Node.js release schedule](https://nodejs.org/en/about/previous-releases).
+- API-first MVC, with JSON response views and module-owned application/domain/persistence responsibilities.
+- npm workspaces for `backend/` and `frontend/`.
+- Docker Compose PostgreSQL for local development only. The local image currently uses PostgreSQL 16; this does not select a production version or hosting provider.
+- Catalogue-first implementation planning. Future bounded contexts remain documented, without empty code modules.
+
+No production hosting, deployment topology, external provider, or full feature scope is approved by these workspace choices.
 
 ---
 
@@ -316,6 +334,8 @@ New code must preserve these boundaries even while the modules remain deployed a
 ---
 
 ## 7. Deployment Architecture
+
+> **Status boundary:** This section contains target-state deployment proposals from the draft architecture. DEC-0008 does not approve Kubernetes, production hosting, or the topology below. Production deployment remains open; the only current Compose service is local PostgreSQL for development.
 
 ### 7.1 Environments
 

@@ -5,7 +5,7 @@ This README is the agent handoff for implementation work. Read it at the beginni
 ## Required reading order for the next agent
 
 1. [`../../AGENTS.md`](../../AGENTS.md) — mandatory traceability, authority, and decision-status rules.
-2. [`../../master.prompt.md`](../../master.prompt.md) — project discovery and documentation-engineering instructions.
+2. `master.prompt.md` — referenced project instructions; **missing from this checkout**. Do not infer its contents.
 3. [`../../Local_Goods_Platform_SRS_v0.1.docx`](../../Local_Goods_Platform_SRS_v0.1.docx) — full-system source baseline; it is a working draft pending stakeholder approval.
 4. [`../README.md`](../README.md) — current docs index and planned documentation areas.
 5. [`source-inventory.md`](source-inventory.md) — source files, authority classification, current implementation evidence, and known coverage gaps.
@@ -15,42 +15,37 @@ This README is the agent handoff for implementation work. Read it at the beginni
 
 Do not rely on this README or changelog instead of the SRS, decision log, canonical requirements, or current implementation. Re-check them when a task depends on a product or architecture decision.
 
+The documentation index also references `doc_structure.md` and `CONTRIBUTING.md`; both are missing from this checkout. Their contents remain unresolved under TODO-0001/TODO-0011.
+
 ## Current handoff snapshot
 
 | Snapshot field | Current value |
 |---|---|
-| Date | 2026-12-11 (UTC) |
-| Branch | `arena/2ac0221c-simbiz-vitrigo` (active) |
-| Latest committed implementation | `9add75f` — Merge PR #9, including the latest governance and implementation updates |
-| PR #3 | Merged into `main` |
-| PR #4 | Merged into `main`; frontend acceptance checkboxes remain open until the designated team tester reports test results |
-| PR #5 | Merged into `main` — PostgreSQL/Docker/seed follow-on |
-| PR #6 | Merged into `main`; acceptance TODOs remain open |
-| PR #7 | Merged into `main`; MVC and price-filter update |
-| PR #8 | Merged into `main`; API, schema, CI, and operations follow-on |
-| PR #9 | Merged into `main`; decision-register and pilot-measures follow-on |
-| Current PR | None; this active branch is synced to `main` |
-| Local worktree | Latest pushed head is `9add75f`. Reconciliation edits to the backlog, decision register, root CHANGELOG, and handoff are uncommitted. Docker is unavailable in this sandbox; PGlite preview/test data is ephemeral. |
+| Date | 2026-12-18 (local workspace inventory) |
+| Branch | `secondary/test-branch` |
+| Baseline commit | `2fab9e5` |
+| PR state | Not checked during this workspace task |
+| Local worktree | Contains pre-existing untracked documentation/SRS/mockup work and deleted mockup images, plus the current uncommitted workspace scaffold. Preserve unrelated work. |
 
-### Prototype already present
+Historical PR and prototype references in older changelog entries belong to other repository snapshots; they are not evidence that associated files or behavior exist on this branch.
 
-- `frontend/`: Vite + React responsive PWA; relative `/api/v1` calls are proxied to Express. `/api` remains a compatibility alias. Docker Compose directs the proxy to the `backend` service.
-- `backend/`: Node.js + Express, PostgreSQL `pg` pool/repository, versioned SQL migration runner, and idempotent development-only demo seed.
-- `docker-compose.yml` defines frontend, backend, and PostgreSQL 16 services. `.env.example` and `backend/.env.example` contain local placeholders; actual `.env` files are gitignored.
-- Eight synthetic catalogue products, six categories, and disabled demo identities/vendors/stores are seeded by the local development setup. Public catalogue reads are database-backed and include pagination, sorting, price/availability/category-attribute filters, product details, and store search.
-- Cloudinary SDK configuration and backend-only credential slots are present. Signed image uploads are not implemented; existing third-party sample photos are not copied to Cloudinary.
-- Likes/saves remain local preview state. Authentication, vendor onboarding, authorization, product/media CRUD, real vendor contact, analytics pipelines, and admin moderation remain unimplemented.
-- Product/store data and ratings in the prototype are illustrative and must never be represented as verified businesses, real inventory, or confirmed sales.
+### Current scaffold
+
+- `frontend/`: React/Vite shell, same-origin `/api` development proxy, and static-asset PWA setup.
+- `backend/`: TypeScript/Express JSON API with `GET /api/v1/live` and `GET /api/v1/health`, a PostgreSQL readiness adapter, and an API composition layer.
+- `compose.dev.yaml`: local PostgreSQL only, bound to loopback. Production hosting and container topology are not selected.
+- Catalogue is documented as the first planned business module but has no implementation, routes, schema, migrations, or sample records. No other business-domain code exists.
+- No catalogue API, login, vendor administration, product CRUD, media upload, analytics, or moderation functionality exists.
+- The PWA setup precaches static assets only; it does not cache API responses or provide offline catalogue browsing. PWA installability/browser acceptance is not yet verified.
 
 **Do not mark an implementation TODO complete merely because a UI or sample API exists.** Close a TODO only when its full acceptance evidence is met, tests pass, required documentation is updated, and the relevant authority-approved behavior is implemented.
 
 ## Backlog status and where to resume
 
-- The end-to-end backlog is [`implementation-todo.md`](implementation-todo.md), with stable IDs currently through `TODO-0144`; the gateway/schema batch is defined and remains pending acceptance.
-- Implementation status was reconciled against code and decisions: TODO-0008–0010 remain complete based on DEC-0017–0019; TODO-0048–0056, TODO-0058–0063 were reopened because their full scopes, approval gates, or acceptance evidence are not present. Checklist completion does not follow from a merged PR alone.
-- `TODO-0121`–`TODO-0130` cover the discovery/PWA frontend slice from merged PR #4; leave their completion checkboxes open until acceptance by the designated team tester is recorded. `TODO-0131`–`TODO-0134` cover the PostgreSQL/Docker/Cloudinary demo catalogue in merged PR #5; implementation merge does not replace the required acceptance. The new API gateway/pilot schema follow-on also remains unaccepted and must not close broader production parent TODOs.
-- TODO-0005 remains open by explicit direction (sub-store pilot placement unresolved). TODO-0006 is accepted as a provisional pilot-measures baseline; TODO-0007 is partially resolved (English and French at launch) but translation ownership, user-generated text handling, fallback, and implementation remain open. DEC-0017–0019 resolve TODO-0008–0010. TODO-0001 source inventory is drafted and awaiting document-viewer review; TODO-0002–0004 remain open. Do not silently skip or close those governance tasks.
-- Create the requested PR only after all ten active tasks have working frontend behavior and the user has received one browser-preview test per task.
+- The end-to-end backlog is [`implementation-todo.md`](implementation-todo.md), with stable IDs through `TODO-0144`. Phase 1 items are open or reopened where the current checkout lacks implementation or acceptance evidence.
+- The previous handoff's feature status cannot be assumed on this branch. `TODO-0121` onward are not implemented here unless confirmed by current source files and tests.
+- TODO-0005 remains open (sub-store pilot placement); TODO-0006 remains a provisional planning baseline; TODO-0007 is partially resolved by DEC-0020; TODO-0008–0010 refer to decisions recorded in DEC-0017–0019, but their acceptance state must be verified against backlog evidence.
+- Preserve the ten-TODO batch and designated tester process; infrastructure-only and documentation-only work must use an appropriate review surface rather than an invented frontend success.
 - The plan records known blockers, including the SRS/documentation open-decision numbering mismatch and the pilot timing conflict for sub-stores. Documentation targets once marked Planned are now present, but related review/traceability tasks remain open.
 - Work not dependent on an open decision may continue, consistent with `AGENTS.md` and `master.prompt.md`.
 
@@ -66,19 +61,21 @@ Do not rely on this README or changelog instead of the SRS, decision log, canoni
 
 ## Developer commands
 
-From the repository root, start PostgreSQL separately for local development, then use npm:
+From the repository root, use PowerShell:
 
-```sh
-cp backend/.env.example backend/.env
-# Set DATABASE_URL to localhost:5432 for the local PostgreSQL container.
-npm run db:migrate
-npm run db:seed
+```powershell
+Copy-Item .env.example .env
+Copy-Item backend/.env.example backend/.env
+npm ci
+npm run db:up
 npm run dev
-npm test                  # frontend and backend tests
-npm run build             # frontend production build
+npm test
+npm run build
 ```
 
-Docker Compose is reserved for server deployment and serves Vite on port 5173, Express on port 4000, and PostgreSQL on port 5432. The browser uses relative `/api/v1` URLs. Database migrations run before the development-only idempotent seed. The application containers run as the non-root `node` user and expose health checks. Cloudinary credentials are optional for catalogue browsing; the upload route is not implemented.
+Compose starts PostgreSQL only and binds it to `127.0.0.1`. Vite normally serves on port 5173 and Express on
+`127.0.0.1:4001`. There is no migration runner, seed, application container, Cloudinary configuration, or production
+topology in this checkout.
 
 ## Handoff maintenance rules
 

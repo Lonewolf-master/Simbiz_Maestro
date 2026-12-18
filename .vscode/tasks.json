@@ -1,0 +1,34 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Start Codex CLI",
+			"type": "shell",
+			"command": "codex",
+			"args": [
+				"-C",
+				"F:\\Simbiz_Maestro",
+				"--sandbox",
+				"workspace-write",
+				"--no-alt-screen"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "none"
+		},
+		{
+			"label": "Start Devin CLI",
+			"type": "shell",
+			"command": "devin",
+			"args": [
+				"--permission-mode",
+				"normal",
+				"--respect-workspace-trust",
+				"true"
+			],
+			"isBackground": true,
+			"problemMatcher": [],
+			"group": "none"
+		}
+	]
+}

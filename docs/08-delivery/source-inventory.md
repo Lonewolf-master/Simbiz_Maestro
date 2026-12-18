@@ -5,9 +5,9 @@
 | Field | Value |
 |---|---|
 | Status | Working inventory for implementation planning; source approval remains governed by the source itself |
-| Inventory date | 2026-12-11 |
-| Repository branch | `Wisdom` |
-| Snapshot commit | Current working tree after public catalogue, security/operations documentation, and ADR follow-on work; no new commit created |
+| Inventory date | 2026-12-18 |
+| Repository branch | `secondary/test-branch` |
+| Baseline commit | `2fab9e5` (before the current uncommitted workspace scaffold) |
 | Purpose | Record current source files, authority, scope, version/status, and implementation evidence for handoff and traceability |
 | Next review | Before starting any task that depends on a changed/new source, and at each material release |
 
@@ -18,18 +18,18 @@
 | Source | Type and authority | Version/status/date | How to use it |
 |---|---|---|---|
 | [`Local_Goods_Platform_SRS_v0.1.docx`](../../Local_Goods_Platform_SRS_v0.1.docx) | Consolidated Software Requirements Specification; primary written product/system baseline | v0.1, “Working baseline for stakeholder review”; prepared 2026-12-11; approval pending | Read the complete file, including tables and appendices. Distinguish MUST/SHOULD/COULD/TBD and MVP/Later Release. It is not a baselined/approved release contract yet. |
-| [`master.prompt.md`](../../master.prompt.md) | Project documentation-engineering instructions and established founder/product decisions | Current root file; no version/date metadata | Follow its authority rules and scope guardrails. The prompt explicitly prohibits inventing decisions and states which previously agreed decisions take precedence. |
+| `master.prompt.md` | Referenced project documentation-engineering instructions | **Missing from this checkout; content unavailable** | Do not infer or reconstruct its contents. Resolve whether an authoritative copy should be restored under TODO-0001/TODO-0011. |
 | [`AGENTS.md`](../../AGENTS.md) | Mandatory contributor/agent integrity rules | Current root file; no version/date metadata | Enforce complete traceability, approved-versus-proposed statuses, written decision authority, and mockup boundaries on all analysis and implementation. |
-| [`docs/00-governance/decision-log.md`](../00-governance/decision-log.md) | Project-recorded confirmed product/architecture decisions | Draft document metadata; contains DEC-0001–DEC-0016 | Treat decisions explicitly recorded as Confirmed as governing design, subject to checking current approval history. Do not infer approval from examples or other docs. |
+| [`docs/00-governance/decision-log.md`](../00-governance/decision-log.md) | Project-recorded confirmed product/architecture decisions | Draft document metadata; contains DEC-0001–DEC-0023 | Treat decisions explicitly recorded as Confirmed as governing design, subject to checking current approval history. Do not infer approval from examples or other docs. |
 | [`docs/07-decisions/open-decisions.md`](../07-decisions/open-decisions.md) | Unresolved decision register; recommendations are not approvals | Open items ODP-0001–ODP-0010 | Use as a list of open questions and recommendations only. Obtain the named authority’s answer and record an approved resolution before hard-coding it. |
 | [`docs/00-governance/traceability.md`](../00-governance/traceability.md) | Existing source-to-document mapping | Working document; coverage/status figures need revalidation | Use as a starting point, not proof of full coverage. It currently reports incomplete categories and requires the TODO-0002 audit. |
 | [`docs/00-governance/gap-analysis.md`](../00-governance/gap-analysis.md) | Historical/derivative SRS comparison | Draft; analysis date 2025-01-15 | Revalidate all counts, mappings, and proposed status corrections against current SRS v0.1 before applying them. Its older date predates the current SRS. |
 | Product, domain, interface, and capability specifications under `docs/01-product/`–`docs/04-capabilities/` | Derivative and elaborated project documentation | Mostly marked Draft; most document metadata says SRS v0.1 / Last Updated 2025-01-15 | Use for canonical destinations, supporting detail, and acceptance/workflow design. Where they conflict with current SRS or recorded decisions, flag and reconcile; do not silently select one. |
-| [`docs/README.md`](../README.md) | Documentation navigation/index, not product authority | Current index; absent destinations are marked Planned | Use to discover files and expected documentation coverage. Planned entries describe backlog targets, not existing approved documents. |
-| [`doc_structure.md`](../../doc_structure.md) | Proposed/target documentation organization | Root document; no product approval metadata | Use as organizational guidance; adapt to current repository and avoid creating files without a documented need. |
+| [`docs/README.md`](../README.md) | Documentation navigation/index, not product authority | Current index; verify every target against this checkout | Use to discover files and expected documentation coverage. Index entries do not approve requirements or prove implementation. |
+| `doc_structure.md` | Referenced proposed/target documentation organization | **Missing from this checkout; content unavailable** | Do not infer or reconstruct its contents. Resolve whether an authoritative copy should be restored under TODO-0001/TODO-0011. |
 | Root [`README.md`](../../README.md) | Developer setup and current implementation-boundary guide | Current working-tree version may be uncommitted | Use for local commands, stack, and prototype caveats; it is implementation guidance, not an authoritative product decision. Re-check against package scripts. |
-| `frontend/`, `backend/`, package manifests, lockfile, and tests | Existing implementation evidence | Working-tree implementation plus local PostgreSQL verification at this snapshot | Code proves only what the current implementation does. It does not authorize or supersede a product requirement. Inspect `git status` and run tests before relying on uncommitted code. |
-| GitHub PR #3 | Review/merge history for the initial prototype | PR #3 merged to `main`; commit `474c049` | Establishes that the first prototype is merged. Do not treat later uncommitted work as part of that PR. |
+| `frontend/`, `backend/`, package manifests, and tests | Current implementation evidence | Initial workspace scaffold is uncommitted on `secondary/test-branch`; see the current implementation checkpoint below | Code proves only what the current implementation does. It does not authorize or supersede a product requirement. Inspect `git status` and run tests before relying on uncommitted code. |
+| Historical GitHub PR references | Historical review/merge history | Recorded in prior delivery notes; correspondence to this branch's source files has not been re-established | Do not treat historical PR summaries as evidence that those files or behaviors exist in the current checkout. |
 
 ## 2. Current file inventory
 
@@ -39,11 +39,11 @@
 |---|---|
 | `AGENTS.md` | Mandatory documentation integrity and traceability rules |
 | `Local_Goods_Platform_SRS_v0.1.docx` | Primary consolidated SRS, working draft pending approval |
-| `master.prompt.md` | Project documentation-engineering instructions and established product decisions |
-| `doc_structure.md` | Documentation structure proposal |
-| `README.md` | Developer quick start and prototype scope notes; currently has uncommitted edits |
-| `.gitignore`, `.dockerignore`, `package.json`, `package-lock.json`, `docker-compose.yml`, root `.env.example` | Node workspace, Docker Compose services, ignore rules, and local environment templates |
-| `backend/.env.example`, `backend/Dockerfile`, `frontend/Dockerfile` | Backend-only runtime variables and container build definitions; examples contain placeholders, not live secrets |
+| `master.prompt.md`, `doc_structure.md`, `CONTRIBUTING.md` | Referenced by the documentation index/handoff but absent from this checkout; authoritative contents remain unresolved |
+| `README.md`, `CHANGELOG.md` | Current workspace setup/scope and summary changelog |
+| `.gitignore`, `.editorconfig`, `package.json`, `compose.dev.yaml`, root `.env.example` | npm workspace, local PostgreSQL Compose service, ignore rules, and local environment template |
+| `backend/.env.example` | Local API environment template; no live secrets |
+| `frontend/`, `backend/`, `scripts/` | Current application scaffold and module-boundary check; no business-domain implementation |
 
 ### 2.2 Governance (`docs/00-governance/`)
 
@@ -114,13 +114,20 @@ Use these as capability detail and trace each item to canonical requirements. Ca
 - `docs/07-decisions/architecture-decision-records/ADR-0008-modular-monolith-first.md` — mirror of the confirmed modular-monolith direction.
 - `docs/07-decisions/architecture-decision-records/ADR-0009-postgresql-jsonb.md` — mirror of the confirmed PostgreSQL/JSONB direction.
 - `docs/07-decisions/architecture-decision-records/ADR-0010-pwa-primary-delivery.md` — mirror of the confirmed PWA delivery direction.
-- `docs/08-delivery/implementation-todo.md` — 134-task full-system backlog and source crosswalk.
+- `docs/08-delivery/implementation-todo.md` — 144-task full-system backlog and source crosswalk.
 - `docs/08-delivery/README.md` — agent handoff and workflow.
 - `docs/08-delivery/CHANGELOG.md` — work history and next-task handoff.
 - `docs/08-delivery/acceptance-template.md` — designated team tester acceptance record.
-- This `source-inventory.md` — source authority and file inventory.
 
-### 2.8 Missing/planned documentation targets
+### 2.8 Current implementation evidence (2026-12-18)
+
+- Backend: TypeScript/Express API composition, health MVC, and PostgreSQL pool; the only endpoints are `/api/v1/live` and `/api/v1/health`.
+- Frontend: React/Vite neutral shell, relative `/api` proxy, and static-asset PWA configuration. API responses are not cached.
+- Local services: `compose.dev.yaml` contains PostgreSQL only and binds its port to loopback.
+- Catalogue: documentation-only first business boundary; no Catalogue routes, persistence schema, migrations, or sample data exist.
+- Internal validation on 2026-12-18: `npm test` passed 4/4; workspace lint and typecheck passed; frontend/backend build passed; module-boundary check passed; Docker Compose configuration parsed successfully. Production dependency audit reported zero vulnerabilities; the full tree reported four moderate build-tool advisories. `npm ci` failed on Windows with `EPERM` while unlinking a locked Rolldown native module; `npm install` restored the dependency tree and `npm ls --depth=0` passed. Clean-install verification remains open. The Compose service was not started, so a live database connection was not verified. These checks are not pilot acceptance or complete SRS traceability.
+
+### 2.9 Missing/planned documentation targets
 
 The previously missing documentation targets below now exist in the current source tree. They remain draft, open, or implementation-planning material where their own status says so; existence is not completion:
 
@@ -141,19 +148,23 @@ See the implementation TODO cross-check and TODO-0011/TODO-0108–TODO-0119 for 
 
 ## 3. Other formats and non-Markdown artifacts
 
-- The repository has one source specification in DOCX: `Local_Goods_Platform_SRS_v0.1.docx`.
-- Reference showcase images are present under `image/`; they communicate visual direction only and do not authorize functionality that conflicts with written scope.
-- No database dump or production dataset was found. Synthetic development fixtures now live in `backend/src/demo/catalogue.js` and are loaded into local PostgreSQL only by the guarded development seed. Do not infer that they represent real vendors or inventory.
+- The source SRS exists as `Local_Goods_Platform_SRS_v0.1.docx`; a derived Markdown copy is also present in the current worktree.
+- User-provided materials under `UI_mockup/` are visual references only and do not authorize functionality that conflicts with approved written scope.
+- The current scaffold contains no application migrations, demo seed, or production dataset. Do not rely on historical fixture claims without verifying files on the current branch.
 - The three README files present are root `README.md`, `docs/README.md`, and `docs/08-delivery/README.md` (the agent handoff).
 
-## 4. Implementation evidence at this snapshot
+## 4. Historical delivery notes (not current-checkout evidence)
 
-- **Branch:** `arena/2ac0221c-simbiz-vitrigo`; latest pushed commit before this inventory update `ef39da2`; PR #3 and PR #4 are merged; PostgreSQL follow-on is draft PR #5.
-- **Existing frontend/backend:** Vite + React responsive PWA and Node.js + Express API, with a relative `/api` proxy.
-- **Current implementation evidence (system acceptance deferred):** PostgreSQL pool, MVC-organized catalogue model/controllers/routes/JSON views, versioned migrations `0001_initial_catalogue.sql` through `0006_product_availability.sql`, repeatable local seed, PostgreSQL-backed browse/search/categories/price/detail/store routes, category-specific product attributes, public product variants/media/description/freshness/availability data, Dockerfiles, root/backend `.env.example`, and backend-only Cloudinary SDK configuration. The Express `/api` gateway composes the domain routes; Swagger UI is at `/api/docs/` and its OpenAPI JSON covers only the implemented operation paths. Migration 0002 adds variants, product-media metadata, follows, saves, likes and reviews tables; 0003 adds JSONB attribute definitions and values; 0004 adds core data invariants; 0005 enforces same-vendor store hierarchy; and 0006 adds availability states and an index. Corresponding authenticated/write APIs are not implemented. The frontend whole-price range validator is unit-tested. The designated team tester now owns acceptance review; TODOs remain open until the required test evidence is recorded.
-- **Demo fixtures:** eight synthetic listings, six categories, and disabled demo identities/vendor/store records. Photos remain external sample URLs and are not uploaded to Cloudinary.
-- **Not implemented:** account sign-in/authentication, permission enforcement, vendor onboarding, store/product CRUD, authorized Cloudinary upload, real contact-link configuration, durable social interactions, production analytics, moderation/admin, or production deployment/recovery.
-- **Internal verification:** `npm test` passed 33/33; `npm run build` passed; OpenAPI JSON parsing, documentation-target checks, live local PostgreSQL seed checks, and `git diff --check` passed. These do not replace team acceptance or production readiness.
+> The following details are retained from an earlier delivery snapshot for audit context. They refer to a different
+> branch and are not evidence that the files, implementation, or validation results exist in this checkout. Section
+> 2.8 is the current-checkout inventory; the historical source/commit relationship has not been re-established.
+
+- **Reported historical branch:** `arena/2ac0221c-simbiz-vitrigo`; latest pushed commit before that inventory update `ef39da2`; PR #3 and PR #4 were reported merged; PostgreSQL follow-on was reported as draft PR #5.
+- **Prior frontend/backend description:** Vite + React responsive PWA and Node.js + Express API, with a relative `/api` proxy.
+- **Prior implementation description (system acceptance deferred):** PostgreSQL pool, MVC-organized catalogue model/controllers/routes/JSON views, versioned migrations `0001_initial_catalogue.sql` through `0006_product_availability.sql`, repeatable local seed, PostgreSQL-backed browse/search/categories/price/detail/store routes, category-specific product attributes, public product variants/media/description/freshness/availability data, Dockerfiles, root/backend `.env.example`, and backend-only Cloudinary SDK configuration. The Express `/api` gateway was described as composing the domain routes; Swagger UI was reported at `/api/docs/` and its OpenAPI JSON covered only the implemented operation paths. Migration 0002 was described as adding variants, product-media metadata, follows, saves, likes and reviews tables; 0003 added JSONB attribute definitions and values; 0004 added core data invariants; 0005 enforced same-vendor store hierarchy; and 0006 added availability states and an index. Corresponding authenticated/write APIs were reported as unimplemented. The frontend whole-price range validator was reported as unit-tested. The designated team tester was reported as owning acceptance review; TODOs remained open pending test evidence.
+- **Prior demo fixtures:** eight synthetic listings, six categories, and disabled demo identities/vendor/store records. Photos were described as external sample URLs, not uploaded to Cloudinary.
+- **Prior reported omissions:** account sign-in/authentication, permission enforcement, vendor onboarding, store/product CRUD, authorized Cloudinary upload, real contact-link configuration, durable social interactions, production analytics, moderation/admin, and production deployment/recovery.
+- **Prior reported verification:** `npm test` passed 33/33; `npm run build` passed; OpenAPI JSON parsing, documentation-target checks, live local PostgreSQL seed checks, and `git diff --check` passed. These results have not been independently reproduced on this checkout and do not replace team acceptance or production readiness.
 
 ## 5. Known authority and consistency cautions
 

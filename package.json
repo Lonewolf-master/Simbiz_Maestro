@@ -1,0 +1,31 @@
+{
+  "name": "simbiz-maestro",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "packageManager": "npm@11.12.1",
+  "workspaces": [
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "dev": "concurrently --kill-others-on-fail --names api,web \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm run dev --workspace @simbiz/backend",
+    "dev:web": "npm run dev --workspace @simbiz/frontend",
+    "start:api": "npm run start --workspace @simbiz/backend",
+    "build": "npm run build --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present",
+    "lint": "npm run lint --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "check:boundaries": "node scripts/check-module-boundaries.mjs",
+    "db:up": "docker compose -f compose.dev.yaml up -d",
+    "db:down": "docker compose -f compose.dev.yaml down",
+    "db:logs": "docker compose -f compose.dev.yaml logs -f postgres"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
+  }
+}

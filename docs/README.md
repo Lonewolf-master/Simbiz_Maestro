@@ -73,7 +73,7 @@ This directory indexes the current technical documentation and planned documenta
 - [architecture-decision-records/](07-decisions/architecture-decision-records/) — Architecture ADR navigation linked to the canonical decision log
 
 ### 08-delivery — End-to-End Implementation Planning
-- [../CONTRIBUTING.md](../CONTRIBUTING.md) — contribution, review, migration, and release controls
+- `../CONTRIBUTING.md` — **Missing from this checkout**; contribution and review guidance has not been verified from this source.
 - [README.md](08-delivery/README.md) — Agent handoff: required reading order, current status, commands, scope guardrails, and where to resume
 - [acceptance-template.md](08-delivery/acceptance-template.md) — Team acceptance record template for implementation TODOs
 - [source-inventory.md](08-delivery/source-inventory.md) — Source authority, current file inventory, implementation evidence, and known documentation gaps
@@ -81,13 +81,14 @@ This directory indexes the current technical documentation and planned documenta
 - [implementation-todo.md](08-delivery/implementation-todo.md) — Sequenced full-system TODO from specification reconciliation and foundation through pilot, later releases, and operations; includes dependencies, decision gates, acceptance evidence, and traceability pointers
 
 ## Source Documents
-- [SRS v0.1](../Local_Goods_Platform_SRS_v0.1.docx) — Authoritative Software Requirements Specification
-- [master.prompt.md](../master.prompt.md) — Documentation engineering instructions
+- [SRS v0.1](../Local_Goods_Platform_SRS_v0.1.docx) — Working Software Requirements Specification; formal approval is pending
+- `master.prompt.md` — **Missing from this checkout**; referenced documentation-engineering instructions are unavailable.
 - [AGENTS.md](../AGENTS.md) — Documentation integrity rules
-- [doc_structure.md](../doc_structure.md) — Target documentation structure
+- `doc_structure.md` — **Missing from this checkout**; the referenced target-structure proposal is unavailable.
 
 ## Navigation Notes
 - Requirement IDs use prefixes: FR (functional), NFR (non-functional), BR (business rule), CON (constraint), US (user story), AC (acceptance criteria), UC (use case), API (API), EVT (event), DB (database), SEC (security), OPS (operational), ADR (architecture decision)
 - Cross-references use relative Markdown links
 - Each document should be readable independently but linked for traceability
 - Open decisions are marked with status: **Open**, **Proposed**, **Confirmed**, **Deferred**, **Rejected**, **Superseded**, **Out of scope**
+- Missing source files are recorded explicitly; do not infer their contents or claim full documentation coverage.

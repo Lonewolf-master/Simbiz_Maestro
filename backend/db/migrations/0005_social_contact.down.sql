@@ -1,0 +1,12 @@
+DROP TABLE IF EXISTS support_tickets;
+DROP TABLE IF EXISTS notifications;
+DROP TABLE IF EXISTS moderation_cases;
+DROP TABLE IF EXISTS reports;
+DROP TABLE IF EXISTS inquiries;
+DROP TABLE IF EXISTS contact_clicks;
+DROP TABLE IF EXISTS store_reviews;
+DROP TABLE IF EXISTS product_reviews;
+DROP TABLE IF EXISTS comments;
+DROP TABLE IF EXISTS saves;
+DROP TABLE IF EXISTS likes;
+DROP TABLE IF EXISTS follows;

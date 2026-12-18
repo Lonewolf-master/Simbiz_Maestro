@@ -37,6 +37,8 @@ This document defines the discovery and feed ranking capability for the Local Go
 | **FR-0074** | Search autocomplete & suggestions |
 | **FR-0075** | Trending/popular searches |
 
+> **Implementation status (task T7, public read slice):** Anonymous product browse, product detail, store-catalogue listing, text search, and `new`/`trending` collection endpoints are implemented in `backend/src/modules/discovery/` — contract in that module's README and `docs/03-interfaces/api.md` §4.4. Honest deltas vs. this document's design: (a) search runs on **PostgreSQL FTS (`tsvector`/`ts_rank`, 'simple' config) + pg_trgm** name matching — the ODP-0010 proposal, **not yet an approved decision**; BM25-style field weighting, synonyms, facets, autocomplete, spell-check, and typo-tolerance beyond trigram are deferred; (b) ranking is **recency + text relevance only** — the weighted factors in §4/§5 (popularity, verification, freshness injection, diversity) await engagement signals and config (TODO-0051); `trending` collection and `popular_placeholder` sort are documented placeholders that currently alias `newest`; (c) `rating` aggregates are structural nulls until reviews (T8); (d) daily no-result/request counters feed `daily_discovery_metrics` (date + category only — no query text, per DEC-0011). For You / Following feeds, sponsored placements, and location discovery remain unimplemented/gated as before.
+
 ---
 
 ## 2. Feed Architecture

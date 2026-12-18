@@ -11,7 +11,7 @@
 
 This document defines the REST API contracts for the Local Goods Discovery & Vendor Commerce Platform. The API follows RESTful principles with JSON request/response bodies, standard HTTP status codes, and OAuth 2.0 / JWT-based authentication.
 
-> **Current implementation note (2026-12-11):** The running pilot exposes anonymous catalogue and health operations through the same-origin `/api/v1` gateway, with `/api` retained as a backward-compatible alias for the existing frontend. Implemented responses include an `X-Request-Id` response header; a valid caller-supplied value is preserved, otherwise the gateway generates a safe correlation ID. Planned authentication, write, social, and integration routes remain undocumented as implemented until their tasks and decisions are complete.
+> **Current implementation note (2026-12-19, updated for T9):** The running pilot exposes anonymous catalogue, health, identity, vendor/store, public discovery, social engagement, contact/inquiry, analytics, and notification operations through the same-origin `/api/v1` gateway. Implemented: `/live`, `/health`, the authentication & identity endpoints in §4.1, the vendor onboarding/profile/dashboard and store management endpoints plus the anonymous public storefront routes in §4.2, the catalogue endpoints in §4.3, the public discovery endpoints in §4.4, the social engagement endpoints in §4.5, the contact/WhatsApp endpoints in §4.6, and the analytics + notification endpoints in §4.10/§4.12 (`POST /events/ingest`, `GET /vendor/analytics/{overview,products,stores}`, `GET /admin/analytics/platform`, `GET /notifications`, `POST /notifications/{id}/read`, `POST /notifications/read-all`, `GET/PUT /users/me/notification-preferences`). Implemented responses include an `X-Request-Id` response header; a valid caller-supplied value is preserved, otherwise the gateway generates a safe correlation ID. Errors use the envelope `{ "error": { "code", "message", "requestId"? } }`. Planned write, moderation, subscription, AI, and integration routes remain undocumented as implemented until their tasks and decisions are complete.
 
 `GET /api/v1/categories/{slug}` returns active category metadata, its active parent (if any), and active direct subcategories; the database supports recursive category hierarchy while product managers have not supplied additional taxonomy labels. The implemented gateway separates `GET /api/v1/live` process liveness from `GET /api/v1/health` database readiness. A live process may respond successfully while the database is unavailable; readiness is the deployment signal for serving catalogue traffic. Implemented JSON errors use `{ error: { code, message, request_id? } }`; the response header always carries a request ID. Malformed JSON returns `400 INVALID_JSON`, oversized bodies return `413 REQUEST_TOO_LARGE`, unsupported body encoding returns `415 UNSUPPORTED_MEDIA_TYPE`, and unexpected service failures return a generic `503 SERVICE_UNAVAILABLE`. Messages never include parser/database exception details.
 
@@ -170,203 +170,267 @@ GET /api/v1/admin/users?page=2&per_page=50
 
 ### 4.1 Authentication & Identity
 
-#### POST `/api/v1/auth/register`
-Register a new user account.
+> **Implemented (task T4).** Field names below reflect the shipped contract:
+> `display_name`/`locale` on users (the legacy `full_name`/`preferred_language`
+> aliases are still accepted on register for compatibility), `PATCH /users/me`
+> (not `/auth/me`) for profile updates, and an additional
+> `GET /users/:id/public` plus lifecycle endpoints. See
+> `backend/src/modules/identity/README.md` for token design and decisions.
+
+#### POST `/api/v1/auth/register` — implemented
+Register a new user account. Public, rate-limited (20 req/min/IP).
 
 **Request:**
 ```json
 {
   "email": "user@example.com",
-  "phone": "+2376XXXXXXXX",
+  "phone": "+237600000000",
   "password": "securePassword123",
-  "full_name": "John Doe",
-  "preferred_language": "en"
+  "display_name": "John Doe",
+  "locale": "en"
 }
 ```
+
+`email` (required, format-validated, case-insensitive unique), `password`
+(required, min 10 chars with ≥1 letter and ≥1 digit), `display_name` (required),
+`phone`/`locale` (`en`|`fr`) optional. `409 EMAIL_ALREADY_REGISTERED` /
+`409 PHONE_ALREADY_REGISTERED` on conflicts; `400 VALIDATION_ERROR` otherwise.
 
 **Response (201):**
 ```json
 {
   "user": {
-    "id": "usr_abc123",
+    "id": "9f1c2a4e-...",
     "email": "user@example.com",
-    "phone": "+2376XXXXXXXX",
-    "full_name": "John Doe",
-    "preferred_language": "en",
-    "is_vendor": false,
+    "phone": "+237600000000",
+    "display_name": "John Doe",
+    "avatar_media_id": null,
+    "status": "active",
+    "locale": "en",
     "email_verified": false,
     "phone_verified": false,
-    "created_at": "2025-01-15T10:30:00Z"
+    "preferred_currency": "XAF",
+    "privacy": {},
+    "created_at": "2025-01-15T10:30:00Z",
+    "last_login_at": null
   },
   "tokens": {
     "access_token": "eyJ...",
-    "refresh_token": "eyJ...",
-    "expires_in": 900,
-    "token_type": "Bearer"
+    "refresh_token": "base64url-opaque",
+    "token_type": "Bearer",
+    "expires_in": 900
   }
 }
 ```
 
-#### POST `/api/v1/auth/login`
-Authenticate user and return tokens.
+#### POST `/api/v1/auth/login` — implemented
+Authenticate with `identifier` (email **or** phone) + `password`. Public,
+rate-limited. Unknown account and wrong password return the same
+`401 INVALID_CREDENTIALS`; 5 consecutive failures lock the credential for
+15 minutes (`429 ACCOUNT_LOCKED`); non-active accounts get `403 ACCOUNT_INACTIVE`.
 
 **Request:**
 ```json
 {
   "identifier": "user@example.com",
-  "password": "securePassword123",
-  "remember_me": true
+  "password": "securePassword123"
 }
 ```
 
-#### POST `/api/v1/auth/refresh`
-Refresh access token using refresh token.
+**Response (200):** same `{ user, tokens }` shape as register.
+
+#### POST `/api/v1/auth/refresh` — implemented
+Rotate the refresh token (opaque, SHA-256-hashed at rest, 30-day TTL).
+Replaying a replaced/revoked token is treated as reuse: the whole session
+family is revoked (`401 INVALID_REFRESH_TOKEN`).
 
 **Request:**
 ```json
 {
-  "refresh_token": "eyJ..."
+  "refresh_token": "base64url-opaque"
 }
 ```
 
-#### POST `/api/v1/auth/logout`
-Revoke refresh token (optional: revoke all user sessions).
+**Response (200):** `{ "access_token", "refresh_token", "token_type": "Bearer", "expires_in" }`
+
+#### POST `/api/v1/auth/logout` — implemented
+Revoke a refresh session. Idempotent: unknown/revoked tokens still return 200.
 
 **Request:**
 ```json
 {
-  "revoke_all": false
+  "refresh_token": "base64url-opaque"
 }
 ```
 
-#### POST `/api/v1/auth/forgot-password`
-Request password reset email/SMS.
+#### POST `/api/v1/auth/forgot-password` — implemented
+Always returns `200 { "status": "ok" }` (no account enumeration). Issues a
+single-use reset token (30-minute TTL, hash stored in `password_reset_tokens`).
+No email/SMS provider is approved yet; in non-production the token is logged
+under `password_reset_token_dev_only` for local development only.
 
-#### POST `/api/v1/auth/reset-password`
-Reset password with token from email/SMS.
-
-#### GET `/api/v1/auth/me`
-Get current authenticated user profile.
-
-**Response (200):**
-```json
-{
-  "id": "usr_abc123",
-  "email": "user@example.com",
-  "phone": "+2376XXXXXXXX",
-  "full_name": "John Doe",
-  "avatar_url": "https://cdn.simbiz-vitrigo.com/avatars/abc123.jpg",
-  "preferred_language": "en",
-  "currency": "XAF",
-  "is_vendor": true,
-  "vendor_profile": {
-    "vendor_id": "ven_xyz789",
-    "business_name": "John's Electronics",
-    "verification_status": "verified",
-    "certification_status": "certified"
-  },
-  "created_at": "2025-01-15T10:30:00Z",
-  "updated_at": "2025-01-20T14:22:00Z"
-}
-```
-
-#### PATCH `/api/v1/auth/me`
-Update current user profile.
+#### POST `/api/v1/auth/reset-password` — implemented
+Consume a reset token and set a new password (same policy as register).
+Bumps the account auth epoch (kills outstanding access tokens) and revokes all
+refresh sessions. `400 INVALID_RESET_TOKEN` when invalid/expired/used.
 
 **Request:**
 ```json
 {
-  "full_name": "John Doe Updated",
-  "avatar_url": "https://cdn.simbiz-vitrigo.com/avatars/new.jpg",
-  "preferred_language": "fr",
-  "currency": "XAF"
+  "token": "base64url-opaque",
+  "password": "newSecurePassword1"
 }
 ```
+
+#### GET `/api/v1/auth/me` — implemented
+Returns the current user public view plus `permissions` (fresh effective grant
+list) and vendor summary (`is_vendor`, `vendor_status` — read-only existence
+check against the vendors table until the vendor module lands).
+
+#### PATCH `/api/v1/users/me` — implemented
+Update own profile. Accepts `display_name`, `locale` (`en`|`fr`),
+`preferred_currency` (ISO-4217 uppercase), and `privacy` (jsonb object,
+shallow-merged; `public_profile: false` hides the public profile). Returns the
+same shape as `GET /auth/me`.
+
+#### POST `/api/v1/users/me/deactivate` — implemented
+Sets `status='deactivated'` and revokes all sessions. The account can no longer
+log in (`403 ACCOUNT_INACTIVE`) or use existing tokens.
+
+#### POST `/api/v1/users/me/delete-request` — implemented
+User-initiated account closure: `status='deleted'` + `deleted_at` (soft delete
+per the user state machine; physical purge/anonymization deferred to retention
+jobs) and revokes all sessions.
+
+#### GET `/api/v1/users/:id/public` — implemented
+Public profile: `id`, `display_name`, `avatar_url`, `locale`, `is_vendor` only.
+Returns 404 for unknown, inactive, deleted, or `privacy.public_profile=false`
+accounts.
 
 ---
 
-### 4.2 Vendor Onboarding & Store Management
-
-#### POST `/api/v1/vendor/onboarding`
-Initiate vendor onboarding for current user.
-
-**Request:**
-```json
-{
-  "business_name": "John's Electronics",
-  "business_type": "sole_proprietorship",
-  "registration_number": "RC-DLA-2024-12345",
-  "tax_id": "P123456789",
-  "address": {
-    "street": "123 Commercial Ave",
-    "city": "Douala",
-    "region": "Littoral",
-    "country": "CM",
-    "postal_code": "12345"
-  },
-  "contact_phone": "+2376XXXXXXXX",
-  "contact_email": "business@johnselectronics.cm",
-  "description": "Premium electronics retailer",
-  "categories": ["electronics", "phones", "accessories"]
-}
-```
-
-**Response (201):**
-```json
-{
-  "vendor_id": "ven_xyz789",
-  "status": "pending_verification",
-  "main_store": {
-    "store_id": "sto_abc123",
-    "name": "John's Electronics",
-    "slug": "johns-electronics",
-    "is_main": true
-  },
-  "verification": {
-    "status": "pending",
-    "submitted_at": "2025-01-15T10:30:00Z",
-    "required_documents": ["trade_register", "tax_certificate", "id_card"]
-  }
-}
-```
-
-#### GET `/api/v1/vendor/me`
-Get current vendor's profile and stores.
-
-#### PATCH `/api/v1/vendor/me`
-Update vendor profile.
-
-#### POST `/api/v1/vendor/stores`
-Create a sub-store/department.
-
-**Request:**
-```json
-{
-  "name": "Phone Accessories",
-  "description": "Cases, chargers, screen protectors",
-  "categories": ["accessories"],
-  "address": { ... }
-}
-```
-
-#### GET `/api/v1/vendor/stores`
-List vendor's stores (main + sub-stores).
-
-#### GET `/api/v1/vendor/stores/{store_id}`
-Get store details.
-
-#### PATCH `/api/v1/vendor/stores/{store_id}`
-Update store.
-
-#### DELETE `/api/v1/vendor/stores/{store_id}`
-Archive sub-store (main store cannot be deleted).
-
-#### GET `/api/v1/vendor/stores/{store_id}/analytics`
-Get store analytics (requires vendor ownership).
-
----
-
+### 4.2 Vendor Onboarding & Store Management
+
+> **Implementation note (task T5):** The vendor onboarding, vendor profile, store management, dashboard, and public storefront endpoints below are implemented in `backend/src/modules/vendor/`. The earlier draft shapes (e.g. `business_type`, `registration_number`, address block, `verification.required_documents`, `stores/{id}/analytics`, and vendor-side `stores/{id}/products`) are superseded by the implemented contract; admin review endpoints and product writes remain planned for later tasks. See `backend/src/modules/vendor/README.md` for state rules and the `feature.substores` flag.
+
+All `/vendor/*` routes require a Bearer access token. Store management requires the `store.manage` permission (granted via the `vendor` role); publishing a store to `active` additionally requires `store.publish`. Onboarding requires `vendor.onboard`; profile read/update requires `vendor.manage`; the dashboard requires `analytics.own_view`.
+
+#### POST `/api/v1/vendor/onboarding`
+Submit a vendor onboarding application for the current user (one per account; `409 VENDOR_ALREADY_EXISTS` on repeat). Creates the vendor row and the main-store `draft` in one transaction and grants the `vendor` role. Status is `pending` unless `VENDOR_AUTO_ACTIVATE=true` (development only).
+
+**Request:**
+```json
+{
+  "business_name": "John's Electronics",
+  "business_description": "Premium electronics retailer",
+  "category_id": "uuid-or-null",
+  "contact": {
+    "whatsapp_e164": "+237600000000",
+    "phone": "+237600000000",
+    "email": "business@example.cm",
+    "website": "https://example.cm"
+  },
+  "location": {
+    "country": "CM",
+    "city": "Douala",
+    "area": "Akwa",
+    "latitude": 4.0511,
+    "longitude": 9.7679
+  },
+  "consents": { "terms_accepted": true }
+}
+```
+
+`consents.terms_accepted` must be `true` (`400 CONSENT_REQUIRED` otherwise). `whatsapp_e164` must be strict E.164. `latitude`/`longitude` must be supplied together. The self-declared payload is retained in `vendors.application` for later admin review (verification-evidence policy is Open — ODP-0005).
+
+**Response (201):**
+```json
+{
+  "vendor": {
+    "id": "uuid",
+    "status": "pending",
+    "business_name": "John's Electronics",
+    "business_description": "Premium electronics retailer",
+    "verification_status": "unverified",
+    "certification_status": "none",
+    "created_at": "2025-01-15T10:30:00Z",
+    "updated_at": "2025-01-15T10:30:00Z"
+  },
+  "main_store": {
+    "id": "uuid",
+    "name": "John's Electronics",
+    "slug": "john-s-electronics",
+    "is_main": true,
+    "status": "draft",
+    "parent_store_id": null,
+    "category_id": "uuid-or-null",
+    "whatsapp_e164": "+237600000000",
+    "created_at": "2025-01-15T10:30:00Z",
+    "updated_at": "2025-01-15T10:30:00Z"
+  }
+}
+```
+
+#### GET `/api/v1/vendor/onboarding/status`
+Returns `{ "vendor_id", "status", "verification_status", "certification_status", "submitted_at" }` for the caller's vendor (`404` when none).
+
+#### GET `/api/v1/vendor/me`
+Returns the caller's vendor profile plus `stores` (own hierarchy with per-store `published_product_count` and `child_store_count`).
+
+#### PATCH `/api/v1/vendor/me`
+Updates `business_name` and/or `business_description`/`description`. Allowed while the vendor is `pending`, `active`, or `rejected` (rejected vendors may resubmit); `403 VENDOR_SUSPENDED` when suspended.
+
+#### GET `/api/v1/vendor/dashboard`
+Returns `{ "vendor", "stores", "totals" }` where `totals` aggregates store counts and published product counts (products land in a later task; counts are live queries and return `0` until then).
+
+#### POST `/api/v1/vendor/stores`
+Creates a store for the caller's vendor. Without `parent_id` it creates the **main** store (`409 MAIN_STORE_EXISTS` if one already exists). With `parent_id` it creates a **sub-store**, which requires the `feature.substores` platform flag (`403 FEATURE_DISABLED` while disabled — pilot gate TODO-0005). New stores are always `draft`.
+
+**Request:**
+```json
+{
+  "name": "Phone Accessories",
+  "description": "Cases, chargers, screen protectors",
+  "category_id": "uuid-or-null",
+  "slug": "optional-custom-slug",
+  "parent_id": "uuid-of-own-store-or-null",
+  "whatsapp_e164": "+237600000000",
+  "phone": "...", "email": "...", "website": "https://...",
+  "country": "CM", "city": "Douala", "area": "Akwa",
+  "latitude": 4.0511, "longitude": 9.7679,
+  "logo_media_id": "uuid-or-null", "banner_media_id": "uuid-or-null",
+  "opening_hours": "Mon-Sat 08:00-18:00"
+}
+```
+
+`slug` is optional: auto-generated from `name` with a numeric uniqueness suffix; custom slugs must match `^[a-z0-9]+(-[a-z0-9]+)*$` (2–80 chars) and be unique among live stores (`409 SLUG_TAKEN`). `parent_id` must reference a non-deleted store owned by the same vendor (`404` otherwise).
+
+#### GET `/api/v1/vendor/stores`
+Lists the caller's stores (main first, then by creation) as `{ "items": [...] }` with profile fields plus `published_product_count` and `child_store_count`.
+
+#### GET `/api/v1/vendor/stores/{store_id}`
+Returns one owned store. Foreign or missing stores return `404` (existence is not leaked across vendors).
+
+#### PATCH `/api/v1/vendor/stores/{store_id}`
+Updates profile fields (`name`, `description`, `category_id`, `slug`, contact fields, location, `logo_media_id`, `banner_media_id`, `opening_hours`); `null` clears nullable fields. `status` transitions follow the vendor-initiated state machine: `draft→{active,closed}`, `active→{suspended,closed}`, `suspended→{active,closed}`, `closed` is terminal (`409 INVALID_STATUS_TRANSITION` otherwise). Transitioning to `active` requires vendor status `active` (`403 VENDOR_NOT_ACTIVE`) and the `store.publish` permission. Store create/update/delete additionally requires the vendor to be `pending` or `active` (`403 VENDOR_NOT_ELIGIBLE` for `rejected`/`suspended`).
+
+#### DELETE `/api/v1/vendor/stores/{store_id}`
+Soft-deletes a store (sets `deleted_at`, `status='closed'`). Blocked with `409 STORE_HAS_CHILDREN` while live sub-stores exist and `409 STORE_HAS_PRODUCTS` while published products exist — the safe rule chosen for T5 (no silent reparenting). The main store follows the same rules; the one-main-per-vendor constraint frees on soft-delete.
+
+#### GET `/api/v1/stores/{slug}` (public, anonymous)
+Public storefront projection, visible only when `store.status='active'` **and** the owning vendor is `active`; otherwise `404`. Sub-stores additionally require `feature.substores` enabled. Returns name, slug, description, `is_main`, category (`id`, `slug`, `names`), location, branding URLs, WhatsApp contact, vendor business name, and `published_product_count`.
+
+#### GET `/api/v1/stores/{slug}/products` (public, anonymous)
+Same visibility gate as the store endpoint. **Implemented (task T7)** in the discovery module — see §4.4 for the full filter/sort/pagination contract; returns the public product projection, never draft/pending/hidden products.
+
+#### GET `/api/v1/vendor/stores/{store_id}/analytics`
+Superseded by the T9 analytics endpoints — per-store metrics are in `GET /api/v1/vendor/analytics/stores` (§4.12).
+
+---
+
 ### 4.3 Product Catalogue
+
+> **Implementation note (task T6):** The vendor-facing catalogue write API and public taxonomy reads are implemented in `backend/src/modules/catalogue/` (physical goods only; no checkout/orders/inventory). Implemented paths differ from the earlier draft shapes below: product writes live under `/api/v1/vendor/stores/{storeId}/products` and `/api/v1/vendor/products/{id}` (not `/api/v1/stores/{store_id}/products`); fields use `name`, `description`, `price_minor_units`, `currency`, `category_id`, `attributes`, `availability`; statuses are `draft|pending_review|published|rejected|archived|removed|suspended`. The draft request/response examples in this section are retained as design intent, not the implemented contract. See `backend/src/modules/catalogue/README.md` for the authoritative endpoint list, state machine, and attribute rules. Public product discovery/search/detail are implemented (task T7) in `backend/src/modules/discovery/` — see §4.4 for the authoritative contract; media upload remains planned (Wave G/T10) — `PUT /vendor/products/{id}/media` links already-approved `media_assets` only.
 
 #### POST `/api/v1/stores/{store_id}/products`
 Create a new product.
@@ -436,7 +500,7 @@ Paginated product responses include `total`, `page`, `limit`, `total_pages`, and
 
 The implemented `GET /api/v1/stores` endpoint searches public stores by name, seller, city, or locality and returns the same pagination metadata plus a published product count. It is read-only and does not expose vendor administration.
 
-The implemented `GET /api/v1/categories/{slug}` endpoint exposes active category metadata and its public attribute schema. Category creation, editing, deactivation, and product-write validation APIs remain unimplemented.
+The implemented `GET /api/v1/categories/{slug}` endpoint (task T6) exposes active category metadata, its attribute definitions (with an `is_filterable` subset for future public filtering), active children, and i18n names; `GET /api/v1/categories` returns the active product-eligible tree and `GET /api/v1/categories/{slug}/attributes` returns the definition list. Admin category/attribute writes exist under `/api/v1/admin/categories` guarded by `admin.catalogue_manage`; the full admin portal remains Wave K.
 
 Product filtering accepts either the category display name or the canonical category slug returned by category metadata.
 Category-specific scalar attribute filtering is available with `attribute=key:value` when a category is selected, for example `GET /api/v1/products?category=Fashion&attribute=color:blue`. The public read contract rejects attribute filters without a category, rejects schema properties not explicitly marked `filterable`, excludes array-valued fields from exact-match filtering, and does not expose arbitrary SQL/JSON expressions.
@@ -520,6 +584,27 @@ Get dynamic attribute schema for category (for product creation forms).
 
 ### 4.4 Discovery & Search
 
+> **Implementation note (task T7):** The anonymous public read surface is implemented in `backend/src/modules/discovery/` — authoritative contract in that module's README. Implemented: `GET /products` (browse), `GET /products/{slugOrId}` (detail by slug or UUID), `GET /search` (subset below), `GET /stores/{slug}/products`, and `GET /collections/{new,trending}`. All are anonymous; only `published` products of `active` stores + `active` vendors in active physical-goods categories are ever returned (non-public resolves to 404/empty). Responses use `{items,total,page,limit,total_pages,has_next}`; search is PostgreSQL FTS + pg_trgm (ODP-0010 proposal, pending decision) and rate-limited 30 req/min/IP; query text is never logged or stored. `trending` collection and `popular_placeholder` sort are honest placeholders aliasing recency until engagement signals exist (TODO-0051); `rating` is `{average:null,review_count:0}` until reviews (T8); `sponsored:false` flags reserve Wave N ad slots. The feed endpoints, facets, suggestions, trending-searches, and the richer draft shapes below remain planned.
+
+#### GET `/api/v1/products` (implemented, anonymous)
+Public product browse. Only `published` products of `active` stores + `active` vendors in active physical-goods (non-services) categories.
+
+**Query params:** `category` (slug), `include_subcategories=true`, `store` (slug), `min_price`/`max_price` (minor units), `currency` (ISO 4217; default `platform.default_currency` = XAF), `availability` (`available|out_of_stock|temporarily_unavailable|discontinued|made_to_order`), `q` (≤200 chars; FTS+trigram, relevance-then-recency ordering), `sort` (`newest` default | `price_asc` | `price_desc` | `popular_placeholder`), `page`, `limit` (max 50).
+
+**Response (200):** `{items,total,page,limit,total_pages,has_next}` where items are the public projection: `id, slug, name, description_excerpt, price{amount_minor,currency}, currency, availability, image_url, category{slug,names}, store{slug,name,logo_url}, rating{average:null,review_count:0}, sponsored:false, share_url:"/product/{slug}", published_at, created_at`. Unresolvable category/store slugs return an empty page.
+
+#### GET `/api/v1/products/{slug-or-id}` (implemented, anonymous)
+Full public detail by slug or UUID; 404 for anything not publicly visible. Adds `description`, `attributes` (rendered against effective category attribute definitions — inherited defs, enum `value_label`), `variants` (public fields), all `approved` `media` (primary first), `freshness{published_at,updated_at}`, `store` summary (`slug,name,logo_url,whatsapp_e164,location,share_url`), `rating` placeholder, `share_url`.
+
+#### GET `/api/v1/stores/{slug}/products` (implemented, anonymous)
+Same filters as `/products` minus `store`; same visibility gate as `GET /stores/{slug}` (sub-stores require `feature.substores`).
+
+#### GET `/api/v1/search` (implemented subset, anonymous)
+`q` (required) + `type=products|stores|all` (default `all`) + `page`/`limit`. `type=products|stores` returns the standard envelope; `type=all` returns `{products:{...}, stores:{...}}`. Rate-limited 30 req/min/IP; query text never stored.
+
+#### GET `/api/v1/collections/{kind}` (implemented, anonymous)
+`kind` = `new` (`published_at` desc) or `trending` (placeholder — same ordering until engagement signals exist, TODO-0051). Returns `{collection, rule, sponsored_slots_reserved, items[]}` with `sponsored:false` per item; `limit` max 50, default 12.
+
 #### GET `/api/v1/feed/for-you`
 Get personalized For You feed (authenticated).
 
@@ -588,111 +673,201 @@ Get autocomplete suggestions.
 
 ### 4.5 Social Engagement
 
-#### POST `/api/v1/products/{product_id}/like`
-Like a product.
+> **Implementation status (task T8, backend slice):** The `social` module
+> (`backend/src/modules/social/`) implements follows, likes, saves,
+> product comments, product/store reviews, and public engagement summaries.
+> Reads of comments/reviews/engagement are anonymous; all mutations require
+> auth + permission keys (`social.engage`, `review.create`,
+> `moderation.review`) and are rate-limited. Deviations from the design
+> stubs below: likes/saves use `POST/PUT` + `DELETE` on the collection
+> (`/likes`, `/saves`) with a JSON body rather than per-product paths;
+> comments exist for products only (the `post` target is schema-reserved
+> but unsupported — 400 `TARGET_UNSUPPORTED`); reviews carry **no**
+> `is_verified_purchase`/`media_ids` fields (no approved verification
+> method — SRS reviews guidance); review edits use
+> `PUT /products|stores/{id}/reviews/{review_id}`; aggregates expose
+> `review_count` + `review_average` + `rating_visible` and hide the
+> average until `social.min_reviews_for_rating` (platform_config, default
+> 3) visible reviews exist (FR-SOC-009). `helpful`/`report` review
+> endpoints and user-facing review reports remain unimplemented (Wave K).
 
-#### DELETE `/api/v1/products/{product_id}/like`
-Unlike a product.
+#### PUT `/api/v1/stores/{store_id}/follow` — implemented
+Follow a publicly visible store (auth + `social.engage`, rate-limited).
+Idempotent: re-follow returns 200. Notifies the vendor owner
+(`store.followed`, deduped per day).
 
-#### POST `/api/v1/stores/{store_id}/follow`
-Follow a store.
+#### DELETE `/api/v1/stores/{store_id}/follow` — implemented
+Unfollow (soft-delete). 404 when no active follow exists.
 
-#### DELETE `/api/v1/stores/{store_id}/follow`
-Unfollow a store.
+#### GET `/api/v1/users/me/following` — implemented
+List followed stores (auth; `page`, `limit` ≤ 100).
 
-#### GET `/api/v1/users/me/following`
-List followed stores (paginated).
+#### POST `/api/v1/likes` — implemented
+Body `{ "target_type": "product", "target_id": "<uuid>" }` → 201
+`{ liked, target_type, target_id, like_count }`; duplicate → 200.
+`target_type: "post"` → 400 `TARGET_UNSUPPORTED` (no post entity yet).
+Target must be a publicly visible product (else 404).
 
-#### POST `/api/v1/products/{product_id}/save`
-Save product to collections.
+#### DELETE `/api/v1/likes` — implemented
+Same body; soft-deletes the like → `{ liked: false }`.
 
-#### DELETE `/api/v1/products/{product_id}/save`
-Unsave product.
+#### PUT `/api/v1/saves` — implemented
+Body `{ "target_type": "product", "target_id": "<uuid>", "folder": "optional" }`
+→ 201 `{ saved, target_type, target_id, folder }`; private to the owner.
 
-#### GET `/api/v1/users/me/saved`
-List saved products (paginated, with collections).
+#### DELETE `/api/v1/saves` — implemented
+Same body (no folder needed) → `{ saved: false }`.
 
-#### POST `/api/v1/products/{product_id}/reviews`
-Create product review.
+#### GET `/api/v1/users/me/saved` — implemented
+Private saved list (auth; `page`, `limit`) with product/store summary
+when the target is a product.
 
-**Request:**
-```json
-{
-  "rating": 5,
-  "title": "Excellent phone!",
-  "content": "Fast delivery, genuine product, great communication.",
-  "media_ids": ["med_review1"],
-  "is_verified_purchase": false
-}
-```
+#### GET `/api/v1/products/{product_id}/comments` — implemented (anonymous)
+Visible, non-deleted comments only (`page`, `limit`).
 
-#### GET `/api/v1/products/{product_id}/reviews`
-List product reviews (paginated, filterable by rating).
+#### POST `/api/v1/products/{product_id}/comments` — implemented
+Body `{ "body": "..." }` (≤ 2000 chars) → 201 comment with
+`status: "visible"` (pilot default; reports/moderation hide later).
+Notifies the vendor owner (`product.comment_created`, deduped per day).
 
-#### POST `/api/v1/stores/{store_id}/reviews`
-Create store review.
+#### PATCH `/api/v1/comments/{comment_id}` — implemented
+Author may edit `body`; holders of `moderation.review` may additionally
+set `status` ∈ `visible|hidden|removed`. Foreign users → 404.
 
-#### GET `/api/v1/stores/{store_id}/reviews`
-List store reviews.
+#### DELETE `/api/v1/comments/{comment_id}` — implemented
+Author or moderator → soft delete → `{ deleted: true }`.
 
-#### POST `/api/v1/reviews/{review_id}/helpful`
-Mark review as helpful.
+#### GET `/api/v1/products/{product_id}/reviews` — implemented (anonymous)
+`{ items, aggregate, pagination }`. `aggregate` =
+`{ review_count, review_average, rating_visible }` over `visible`
+reviews; `review_average` is `null` and `rating_visible` false until the
+count reaches `social.min_reviews_for_rating` (default 3). Query
+`min_rating` (1–5), `page`, `limit`.
 
-#### POST `/api/v1/reviews/{review_id}/report`
-Report review.
+#### POST `/api/v1/products/{product_id}/reviews` — implemented
+Body `{ "rating": 1-5, "title"?, "body"? }` (`content` accepted as body
+alias). One active review per user/product — duplicate → 409
+`REVIEW_EXISTS`. Vendors cannot review their own products → 403
+`REVIEW_NOT_ALLOWED` (BR-0017). Notifies the vendor owner
+(`product.review_created`).
+
+#### PUT `/api/v1/products/{product_id}/reviews/{review_id}` — implemented
+Author-only full edit (`rating` required; `edited_at` set). Removed
+reviews → 409 `REVIEW_REMOVED`.
+
+#### DELETE `/api/v1/products/{product_id}/reviews/{review_id}` — implemented
+Author-only soft delete.
+
+#### GET `/api/v1/stores/{store_id}/reviews` — implemented (anonymous)
+Same shape as product reviews, over `store_reviews` (FR-SOC-007: the two
+review tables are fully separate).
+
+#### POST `/api/v1/stores/{store_id}/reviews` — implemented
+Same rules as product reviews against the store (BR-0017 self-review
+block). Notifies `store.review_created`.
+
+#### PUT|DELETE `/api/v1/stores/{store_id}/reviews/{review_id}` — implemented
+Author-only edit/delete, mirroring the product routes.
+
+#### GET `/api/v1/products/{product_id}/engagement` — implemented (anonymous)
+`{ kind, id, like_count, save_count, comment_count, review_count,
+review_average, rating_visible }` (`follower_count` is 0 — follows are
+store-scoped). 404 for non-public products.
+
+#### GET `/api/v1/stores/{store_id}/engagement` — implemented (anonymous)
+`{ kind, id, follower_count, review_count, review_average,
+rating_visible, like_count: 0, save_count: 0, comment_count: 0 }`.
+
+#### POST `/api/v1/reviews/{review_id}/helpful` — not implemented
+Deferred (no schema support; engagement signals TODO).
+
+#### POST `/api/v1/reviews/{review_id}/report` — not implemented
+Product reporting exists at `POST /products/{id}/report` (catalogue);
+review-level reports feed `reports`/`moderation_cases` in Wave K.
 
 ---
 
 ### 4.6 WhatsApp Contact & Inquiries
 
-#### POST `/api/v1/products/{product_id}/inquire`
-Initiate WhatsApp inquiry for a product.
+> **Implementation status (task T8, backend slice):** The `contact`
+> module (`backend/src/modules/contact/`) implements store-level contact
+> config, anonymous-capable click-to-chat tracking, vendor-recorded
+> inquiries, and own-store contact analytics. **A WhatsApp click is an
+> analytics event only** — it never creates an inquiry, never implies a
+> conversation, and is never evidence of a sale or verified purchase
+> (DEC-0005). There is no WhatsApp Business API integration in the pilot;
+> the server returns a `wa.me` URL the client opens itself. The design
+> stubs below (`/inquire`, customer inquiry views, `reply`, sale amounts)
+> are NOT implemented — see the implemented routes that follow.
 
-**Request:**
-```json
-{
-  "message": "Hi, is this still available? What's the condition?",
-  "contact_method": "whatsapp",
-  "user_phone": "+2376XXXXXXXX"
-}
-```
+#### PUT `/api/v1/vendor/contact` — implemented
+Store-level contact config (auth + `store.manage`, ownership enforced —
+foreign stores → 404). Body `{ "store_id": "<uuid>", "whatsapp_e164":
+"+237...", "phone"?, "email"?, "website"? }`; `null`/"" clears a field,
+absent keys are untouched. `whatsapp_e164` must match strict E.164.
+Audited as `vendor.contact_updated`.
 
-**Response (201):**
-```json
-{
-  "inquiry_id": "inq_abc123",
-  "whatsapp_url": "https://wa.me/2376XXXXXXXX?text=Hi%2C%20is%20this%20still%20available%3F%20What%27s%20the%20condition%3F%20%28via%20Simbiz%20Vitrigo%29",
-  "deep_link": "simbiz://inbox/inq_abc123",
-  "expires_at": "2025-01-16T10:30:00Z"
-}
-```
+#### POST `/api/v1/contact/click` — implemented
+Body `{ "target_type": "product"|"store", "target_id": "<uuid>",
+"anonymous_session_id"?, "client_event_id"? }` → 201
+`{ click_id, deduplicated, contact_url, store }`.
 
-#### POST `/api/v1/stores/{store_id}/inquire`
-Initiate WhatsApp inquiry for a store (general).
+- Auth optional: authenticated callers are recorded by `user_id`;
+  anonymous callers MUST supply `anonymous_session_id` (else 400
+  `ANONYMOUS_SESSION_REQUIRED`).
+- Target must be publicly visible (else 404); the store must have
+  `whatsapp_e164` configured (else 409 `CONTACT_NOT_CONFIGURED`).
+- `contact_url` = `https://wa.me/<digits>?text=<urlencoded context>` —
+  the client opens it; the platform never sees the conversation.
+- `client_event_id` is an optional dedupe key (`evt:<id>` unique);
+  retries return 200 with `deduplicated: true`.
+- Rate-limited (30 req/min/IP). **No inquiry is created.**
 
-#### GET `/api/v1/users/me/inquiries`
-List user's inquiries (customer view).
+#### GET `/api/v1/vendor/inquiries` — implemented
+Vendor's own inquiries (auth + `store.manage`). Query `store_id`
+(must be owned, else 404), `status` ∈ `new|in_discussion|confirmed_sale|
+not_sold|unknown`, `page`, `limit`. Items include store/product names,
+`customer_user_id`, `source_contact_click_id`, `notes`, timestamps.
 
-#### GET `/api/v1/vendor/inquiries`
-List inquiries for vendor's products/stores (vendor view).
+#### POST `/api/v1/vendor/inquiries` — implemented
+Vendor manually records an inquiry (auth + `store.manage`, ownership
+enforced). Body `{ "store_id", "product_id"?, "customer_user_id"?,
+"source_contact_click_id"?, "notes"? }`; always created with
+`status: "new"`. Referenced product/click must belong to the store.
+Audited as `inquiry.created`.
 
-**Query params:** `status` (new, in_progress, resolved, closed), `store_id`, `product_id`, `sort`, `limit`, `cursor`
+#### PATCH `/api/v1/vendor/inquiries/{inquiry_id}` — implemented
+Update `status` and/or `notes` (auth + `store.manage`; foreign → 404).
+Status transitions: `new → in_discussion|unknown`,
+`in_discussion → confirmed_sale|not_sold|unknown`,
+`unknown → in_discussion`; `confirmed_sale`/`not_sold` are terminal.
+Illegal transitions → 409 `INVALID_STATUS_TRANSITION`. `confirmed_sale`
+is a vendor-attested label — not platform-verified. Audited.
 
-#### PATCH `/api/v1/vendor/inquiries/{inquiry_id}`
-Update inquiry status (vendor only).
+#### GET `/api/v1/vendor/analytics/contact` — implemented
+Own-store aggregates (auth + `analytics.own_view`), optional `store_id`
+filter: `clicks_total`, `clicks_last_30d`, `inquiries_total`, and
+`inquiries_by_status` per store. Feeds the T9 vendor dashboard.
 
-**Request:**
-```json
-{
-  "status": "resolved",
-  "resolution_note": "Customer purchased via WhatsApp",
-  "sale_amount_cents": 1250000,
-  "sale_confirmed": true
-}
-```
+#### POST `/api/v1/products/{product_id}/inquire` — not implemented
+Superseded by `POST /contact/click` (click-to-chat is tracking + URL
+handoff, not inquiry creation — DEC-0005).
 
-#### POST `/api/v1/vendor/inquiries/{inquiry_id}/reply`
-Send WhatsApp reply (opens WhatsApp with pre-filled message).
+#### POST `/api/v1/stores/{store_id}/inquire` — not implemented
+Same as above; store-level clicks use `target_type: "store"`.
+
+#### GET `/api/v1/users/me/inquiries` — not implemented
+Customer inquiry views are deferred (inquiries are vendor-side records
+in the pilot; there is no customer inbox).
+
+#### PATCH `/api/v1/vendor/inquiries/{inquiry_id}` (design fields) — partial
+The design's `resolution_note`/`sale_amount_cents`/`sale_confirmed`
+fields are not implemented: `notes` covers vendor remarks, and sale
+attribution stays a status label only (no amounts — no checkout, DEC-0002).
+
+#### POST `/api/v1/vendor/inquiries/{inquiry_id}/reply` — not implemented
+Requires WhatsApp Business API (out of pilot scope); vendors reply
+inside WhatsApp directly.
 
 ---
 
@@ -776,6 +951,21 @@ Reject generated content.
 ---
 
 ### 4.8 Media & Content
+
+> **Implementation note (task T10):** the media upload backend is implemented
+> in `backend/src/modules/media/` using **Cloudinary signed uploads** (DEC-0016;
+> no SDK, `node:crypto` SHA-1 signatures; credentials env-only, never sent to
+> clients). The draft S3/presigned shapes below are retained as design intent.
+> Implemented contract: `POST /media/upload-url` (auth, `rights_confirmed:true`
+> required, images only, `bytes` ≤ `MEDIA_MAX_UPLOAD_BYTES`), client uploads
+> directly to Cloudinary, `POST /media/confirm` registers a `pending`
+> `media_assets` row, `GET /media/mine`, `GET /media/:id` (approved only,
+> public), `DELETE /media/:id` (owner soft-delete), and the moderation queue
+> `GET /admin/media` + `PATCH /admin/media/:id` guarded by `media.moderate`.
+> When `CLOUDINARY_*` credentials are absent a labelled non-production **mock
+> provider** is used (`provider='mock'`, fabricated metadata, no binaries).
+> See `docs/03-interfaces/media-content.md` §11 and
+> `backend/src/modules/media/README.md` for details. Video is deferred.
 
 #### POST `/api/v1/media/upload-url`
 Get presigned upload URL for direct-to-S3 upload.
@@ -861,23 +1051,45 @@ Get certificate details (verifiable).
 
 ### 4.10 Notifications
 
-#### GET `/api/v1/users/me/notifications`
-List notifications (paginated).
+> **Implementation note (task T9):** in-app notification read APIs and
+> preferences are implemented in `backend/src/modules/analytics/`. The paths
+> below reflect the implemented contract; the earlier draft paths
+> (`GET /users/me/notifications`, `PATCH /notifications/{id}/read`,
+> `PATCH /users/me/notification-preferences`) are superseded. Push channels
+> remain planned.
 
-#### PATCH `/api/v1/notifications/{notification_id}/read`
-Mark notification as read.
+#### GET `/api/v1/notifications` — implemented
+List own notifications (paginated, newest first). Auth required.
 
-#### POST `/api/v1/notifications/read-all`
-Mark all as read.
+**Response `200`:**
+```json
+{
+  "items": [{ "id": "uuid", "type": "store.followed", "title": {"en":"...","fr":"..."}, "body": {}, "link": "/stores/slug", "read_at": null, "created_at": "..." }],
+  "unread_count": 3,
+  "pagination": { "page": 1, "limit": 20, "total": 12, "has_next": false }
+}
+```
 
-#### GET `/api/v1/users/me/notification-preferences`
-Get notification preferences.
+#### POST `/api/v1/notifications/{notification_id}/read` — implemented
+Mark one own notification read (idempotent). Foreign/missing ids → `404`.
 
-#### PATCH `/api/v1/users/me/notification-preferences`
-Update notification preferences.
+#### POST `/api/v1/notifications/read-all` — implemented
+Mark all own notifications read. **Response `200`:** `{ "read": true, "updated": 5 }`.
+
+#### GET `/api/v1/users/me/notification-preferences` — implemented
+**Response `200`:** `{ "preferences": { "in_app": true, "disabled_types": [] } }`
+
+#### PUT `/api/v1/users/me/notification-preferences` — implemented
+Replace preferences. Body is the preferences object (a `{ "preferences": {...} }` wrapper is also accepted):
+```json
+{ "in_app": true, "disabled_types": ["store.followed"] }
+```
+Unknown keys, non-boolean `in_app`, or non-array `disabled_types` → `400`.
+`in_app: false` mutes all in-app notifications; `disabled_types` mutes listed
+notification `type` values at production time (enforced by producers).
 
 #### POST `/api/v1/push/subscribe`
-Subscribe to push notifications (Web Push API).
+Subscribe to push notifications (Web Push API). **Planned — not implemented.**
 
 **Request:**
 ```json
@@ -939,26 +1151,52 @@ Update platform configuration (feature flags, limits, etc.).
 
 ### 4.12 Analytics & Intelligence
 
-#### GET `/api/v1/vendor/analytics/overview`
-Vendor dashboard overview metrics.
+> **Implementation note (task T9):** event ingestion, vendor analytics, and
+> admin aggregate analytics are implemented in
+> `backend/src/modules/analytics/`; the event contract is documented in
+> `docs/03-interfaces/events.md` §1.3. Remaining planned endpoints below stay
+> unimplemented.
 
-#### GET `/api/v1/vendor/analytics/products`
-Product performance analytics.
+#### POST `/api/v1/events/ingest` — implemented
+Public event intake (rate-limited 120/min, optional Bearer auth). Accepts the
+SRS §13.1 envelope; see `docs/03-interfaces/events.md` §1.3 for fields,
+registry, PII rejection (`400 PII_PROPERTY_REJECTED`), and tenant resolution.
+**Response `202`:** `{ "accepted": true, "event_id": "uuid" }`.
+
+#### GET `/api/v1/vendor/analytics/overview` — implemented
+Auth + `analytics.own_view`. Tenant-scoped headline metrics for the caller's
+vendor stores. Optional `?days=N` (1–365, default 30) windows event/click
+metrics; inquiry/follower/review totals are current-state. Metric definitions:
+`backend/src/modules/analytics/README.md` and
+`docs/04-capabilities/analytics-intelligence.md`.
+
+#### GET `/api/v1/vendor/analytics/products` — implemented
+Per-product breakdown (views, contact clicks, inquiries, confirmed sales,
+review count/average) for products in the caller's stores.
+
+#### GET `/api/v1/vendor/analytics/stores` — implemented
+Per-store breakdown (product/store views, clicks, inquiries, followers,
+reviews) for the caller's stores.
 
 #### GET `/api/v1/vendor/analytics/traffic`
-Traffic sources and funnels.
+Traffic sources and funnels. **Planned — not implemented.**
 
 #### GET `/api/v1/vendor/analytics/audience`
-Audience demographics.
+Audience demographics. **Planned — not implemented.**
 
 #### GET `/api/v1/vendor/analytics/inquiries`
-Inquiry conversion funnel.
+Inquiry conversion funnel. **Planned — not implemented** (inquiry status
+counts are already in `overview`/`stores`).
 
 #### GET `/api/v1/vendor/analytics/export`
-Export analytics data (CSV/JSON).
+Export analytics data (CSV/JSON). **Planned — not implemented.**
 
-#### GET `/api/v1/admin/analytics/platform`
-Platform-wide analytics (admin only).
+#### GET `/api/v1/admin/analytics/platform` — implemented
+Auth + `admin.analytics_view` (migration 0013). **Aggregates only**: entity
+totals, daily event counts by `event_name`, top categories by published
+product count, no-result search trend (`daily_discovery_metrics`), moderation
+queue depth. Optional `?days=N` (1–365, default 30). No raw event rows or
+per-user data.
 
 ---
 
@@ -1017,11 +1255,11 @@ List promotion campaigns.
 
 | Endpoint Category | Limit | Window | Headers |
 |-------------------|-------|--------|---------|
-| Auth (login, register) | 10 | 1 min | `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `Retry-After` |
+| Auth (login, register, refresh, logout, forgot/reset password) | 20 | 1 min (implemented, in-memory per-IP buckets; `Retry-After` on 429) | `Retry-After` |
 | Public read (search, products, feeds) | 100 | 1 min | Same |
 | Authenticated write (create product, review) | 30 | 1 min | Same |
 | AI generation | 10 | 1 hour | Same |
-| Media upload URL | 50 | 1 min | Same |
+| Media upload URL + confirm (implemented T10: 30/min per authenticated user, in-memory) | 30 | 1 min | Same |
 | Webhook delivery | N/A | N/A | N/A |
 | Admin endpoints | 200 | 1 min | Same |
 

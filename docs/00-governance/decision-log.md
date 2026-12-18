@@ -372,6 +372,62 @@ This log records all approved product and architectural decisions for the Local 
 
 ---
 
+### DEC-0021: TypeScript API and React/Vite PWA Workspace
+- **Date**: 2026-12-18
+- **Title**: Use a TypeScript Node.js LTS/Express JSON API and a React/Vite PWA client
+- **Status**: Confirmed
+- **Context**: The SRS establishes platform capabilities and the project architecture describes API-first MVC, but the application framework and language were not prescribed.
+- **Decision**: The initial application workspace uses TypeScript on Node.js LTS with Express for the backend JSON API and React with Vite for the PWA client. The backend follows API-first JSON MVC: routes dispatch to controllers, application/domain logic stays behind module boundaries, persistence is accessed through repositories/adapters, and response views serialize JSON rather than render server-side pages.
+- **Rationale**: Establishes one typed language across the web client and modular-monolith API while retaining the documented MVC boundary and PWA delivery direction.
+- **Alternatives Considered**: The SRS does not prescribe a language or framework. No comparative framework evaluation is recorded as an approved decision; the user selected this stack during workspace planning.
+- **Authority**: Product Owner (user direction, 2026-12-18)
+- **Affected Documents**:
+  - `README.md`
+  - `02-domain-design/architecture.md`
+  - `06-operations/configuration.md`
+  - `08-delivery/implementation-todo.md`
+- **Traceability**: Product Owner direction (2026-12-18); SRS §§16.1–16.4; DEC-0008, DEC-0010
+
+---
+
+### DEC-0022: npm Workspaces and Local PostgreSQL Development
+- **Date**: 2026-12-18
+- **Title**: Use npm workspaces and Docker Compose for local PostgreSQL only
+- **Status**: Confirmed
+- **Context**: A reproducible developer workspace needs package boundaries and a local database without preselecting a production topology.
+- **Decision**: Manage `backend/` and `frontend/` as npm workspaces. Use Docker Compose to run PostgreSQL for local development only. Production hosting, database hosting, deployment containers, and production topology remain open and are not selected by this decision.
+- **Rationale**: Provides a consistent local setup while preserving the explicit production-hosting decision gate.
+- **Alternatives Considered**: No alternative package manager or production topology was approved.
+- **Authority**: Product Owner (user direction, 2026-12-18)
+- **Affected Documents**:
+  - `README.md`
+  - `compose.dev.yaml`
+  - `02-domain-design/architecture.md`
+  - `06-operations/configuration.md`
+  - `08-delivery/implementation-todo.md`
+- **Traceability**: Product Owner direction (2026-12-18); SRS §§10.1, 16.1–16.4; DEC-0008, DEC-0009
+
+---
+
+### DEC-0023: Catalogue-First Workspace Scope
+- **Date**: 2026-12-18
+- **Title**: Scaffold Catalogue first and keep future domains as documented boundaries
+- **Status**: Confirmed
+- **Context**: The user requested a professional modular-monolith workspace while keeping unresolved product behavior out of implementation.
+- **Decision**: Catalogue is the first planned business module. Document future domain boundaries, but do not create empty code modules or implement Catalogue behavior until its requirements and acceptance scope are traced and approved. The current scaffold may contain shared platform/health infrastructure only.
+- **Rationale**: Keeps the first implementation bounded and avoids implying unapproved or unimplemented product capabilities.
+- **Alternatives Considered**: No broader multi-domain implementation scope was approved.
+- **Authority**: Product Owner (user direction, 2026-12-18)
+- **Affected Documents**:
+  - `README.md`
+  - `02-domain-design/architecture.md`
+  - `backend/src/modules/catalogue/README.md`
+  - `frontend/src/features/catalogue/README.md`
+  - `08-delivery/implementation-todo.md`
+- **Traceability**: Product Owner direction (2026-12-18); SRS §§3, 7, 10–11; DEC-0002, DEC-0003, DEC-0008, DEC-0009
+
+---
+
 ## Decision Index
 
 | Decision ID | Title | Status | Date |
@@ -396,6 +452,9 @@ This log records all approved product and architectural decisions for the Local 
 | DEC-0018 | Data Retention and Deletion Schedules | Confirmed | 2026-12-12 |
 | DEC-0019 | Concurrency Targets and SLA Definitions | Confirmed | 2026-12-12 |
 | DEC-0020 | English and French at Launch | Confirmed | 2026-12-11 |
+| DEC-0021 | TypeScript API and React/Vite PWA Workspace | Confirmed | 2026-12-18 |
+| DEC-0022 | npm Workspaces and Local PostgreSQL Development | Confirmed | 2026-12-18 |
+| DEC-0023 | Catalogue-First Workspace Scope | Confirmed | 2026-12-18 |
 
 ---
 

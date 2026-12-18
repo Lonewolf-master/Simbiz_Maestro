@@ -2,6 +2,346 @@
 
 This is an append-only work log for implementation and delivery-document changes. It helps a later agent resume without assuming that uncommitted work was merged. The canonical task list is [`implementation-todo.md`](implementation-todo.md); current setup instructions and required reading order are in [`README.md`](README.md).
 
+## 2026-12-18 — Media upload backend (task T10)
+
+- Implemented `backend/src/modules/media/` (DEC-0016, Cloudinary): signed
+  upload tickets (`POST /media/upload-url`, auth + per-user rate limit +
+  mandatory `rights_confirmed`), provider-verified registration
+  (`POST /media/confirm` → `media_assets` `pending`), owner listing
+  (`GET /media/mine`), public approved-only metadata (`GET /media/:id`),
+  owner soft-delete (`DELETE /media/:id` → `removed` + best-effort provider
+  destroy), and moderation (`GET /admin/media`, `PATCH /admin/media/:id`
+  approve/reject, permission `media.moderate` via migration `0015`).
+- Zero-dependency Cloudinary adapter: `node:crypto` SHA-1 signatures for
+  upload params, Admin-API `resources/image/upload` verification, and
+  `image/destroy`; SDK deliberately not added. `api_secret` never leaves the
+  server.
+- `MockMediaProvider` for credential-less dev/test: auto-selected when
+  `CLOUDINARY_*` are absent (`MEDIA_PROVIDER` override supported), labeled
+  `provider='mock'`, fabricated metadata, `.invalid` URLs, refused in
+  production. Full flow is testable end-to-end without Cloudinary.
+- Migration `0015_media_moderation`: `media.moderate` permission seeded for
+  moderator/admin/super_admin; `media_assets.provider` CHECK widened for
+  `'mock'`. Migration applied to the dev database.
+- Verified attach gate: catalogue `PUT /vendor/products/:id/media` requires
+  approved + vendor-owned assets; unapproved media cannot attach (400
+  `MEDIA_NOT_ELIGIBLE`).
+- Docs updated: media-content.md §11, api.md §4.8 + rate limits,
+  configuration.md (MEDIA_* vars), permissions-model.md, module README,
+  root CHANGELOG.
+- **Verification:** typecheck, lint, `npm test` (73/73 — 4 new media tests on
+  the mock path), `check:boundaries` all pass.
+- Deviations/deferred: video deferred; real Cloudinary calls unverifiable
+  without credentials (signature scheme is documented and unit-shaped, but
+  end-to-end upload/verify/destroy against Cloudinary remains to be smoke-
+  tested with real keys); `MEDIA_AUTO_APPROVE` bypasses moderation for dev;
+  no media analytics events yet.
+
+## 2026-12-18 — Events, analytics & notifications backend (task T9)
+
+- Implemented the analytics module (`backend/src/modules/analytics/`)
+  plus the platform event pipeline (`backend/src/platform/events.ts`).
+  Contract details in `backend/src/modules/analytics/README.md` and
+  `docs/03-interfaces/events.md`.
+- Event pipeline: canonical `EVENT_REGISTRY` (18 names, versions 1) in
+  `platform/events.ts`; `POST /api/v1/events/ingest` accepts registered
+  events (202, rate-limited, optional auth) with DB CHECK requiring
+  `actor_user_id` or `anonymous_session_id`; property sanitization strips
+  PII/free-text keys (email, phone, message, query, tokens, …) per SRS
+  §13.3 — search query text is never stored.
+- Analytics reads: `GET /vendor/analytics/overview|products|stores`
+  (`analytics.own_view`, ownership-scoped) and
+  `GET /admin/analytics/platform` (new `admin.analytics_view` via
+  migration `0013`, aggregate counts only — no raw event rows or per-user
+  data exposed).
+- Notifications: `GET /notifications`, `POST /notifications/:id/read`,
+  `POST /notifications/read-all`, `GET|PUT /users/me/notification-preferences`
+  backed by `user_profiles.notification_preferences` (migration `0014`,
+  jsonb object CHECK); emitters in social now honor preferences.
+- Emitters wired in discovery, social, contact, catalogue, and vendor
+  controllers via `createEventEmitter` (fire-and-forget, never blocks the
+  request). Five registry events remain `emitted:false` placeholders
+  (training, subscription, AI generation, moderation).
+- Retention (DEC-0018, `platform/jobs/retention.ts`, started in
+  `server.ts`): events anonymize at 365d, raw events delete at 730d,
+  contact_clicks at 730d, read notifications at 180d — all windows seeded
+  in `platform_config` by migration `0013` and operator-tunable.
+- Privacy boundaries kept: anonymous session IDs are separate from
+  verified identity; vendors only ever see their own scope; admin sees
+  aggregates only.
+- Docs updated: `docs/03-interfaces/events.md` (implemented envelope +
+  registry), `docs/03-interfaces/api.md` (§notifications, §vendor/admin
+  analytics, store-analytics pointer), `docs/04-capabilities/
+  analytics-intelligence.md` (implementation boundary),
+  `docs/02-domain-design/permissions-model.md` (analytics keys note).
+- **Verification:** `npm run typecheck`, `npm run lint`, `npm test`
+  (69/69 — 8 new `analytics.test.mjs` tests: ingest validation + PII
+  rejection + rate limit, vendor isolation, admin aggregates, notification
+  roundtrip + preferences, retention job), and root
+  `npm run check:boundaries` all pass.
+- Deviations/deferred: AI/moderation/training/subscription events have no
+  emitting module yet; no scheduled-job infrastructure beyond the in-process
+  retention interval; `daily_discovery_metrics` remains the coarse public
+  aggregate while vendor dashboards compute from `events` directly.
+
+## 2026-12-18 — Social engagement + contact/WhatsApp backend (task T8)
+
+- Implemented the `social` module (store follows, product likes/saves,
+  comments with `visible`-default moderation, product/store reviews as
+  separate tables with `REVIEW_EXISTS` dedupe, `REVIEW_NOT_ALLOWED`
+  self-review block, `social.min_reviews_for_rating` threshold, engagement
+  summaries) and the `contact` module (vendor contact config, anonymous
+  `POST /contact/click` with `client_event_id` dedupe + server-computed
+  `wa.me` URL, vendor inquiry lifecycle `new → in_discussion →
+  confirmed_sale|not_sold|unknown`, `GET /vendor/analytics/contact`).
+- WhatsApp clicks are analytics-only — never inquiries or sales
+  (DEC-0005); `confirmed_sale` is vendor-attested, not verified; no
+  verified-purchase flag exists on reviews.
+- Minimal notifications emitted for follow/review/comment events,
+  deduped per recipient+target+UTC day; preference checks deferred until
+  T9 added `notification_preferences`.
+- Docs updated: `docs/03-interfaces/api.md` §4.5/§4.6 and implementation
+  notes in `social-engagement-and-reviews.md` + `whatsapp-integration.md`.
+- Verification at the time: typecheck, lint, `npm test` 61/61, and
+  `check:boundaries` all passed.
+
+## 2026-12-18 — Public discovery backend (task T7)
+
+- Implemented the discovery module (`backend/src/modules/discovery/`):
+  `GET /products` browse (category subtree, store, price range, currency
+  defaulting to `platform.default_currency`, availability, `q` FTS+trigram,
+  sort `newest|price_asc|price_desc|popular_placeholder`, page/limit ≤50),
+  `GET /products/{slug-or-id}` detail (attributes rendered against inherited
+  category defs, variants, approved media, store summary with public
+  WhatsApp, freshness, `share_url`, rating/sponsored placeholders),
+  `GET /search` (products/stores/all; 30 req/min/IP; query text never
+  persisted), `GET /stores/:slug/products` (vendor T5 placeholder removed —
+  discovery owns the path, same visibility gate incl. `feature.substores`),
+  and `GET /collections/{new,trending}` with honest placeholder ranking
+  (TODO-0051) and reserved `sponsored:false` slots.
+- Visibility invariant in SQL only: `published` + active physical category +
+  active store + active vendor, all non-deleted; non-public → 404/empty.
+- Search decision: PostgreSQL FTS + pg_trgm chosen as the ODP-0010 *proposal*
+  implementation — ODP-0010 remains Open; documented in module README,
+  api.md §4.4, and discovery-feed-ranking.md. No query text logging/storage.
+- Metrics: fire-and-forget upsert into `daily_discovery_metrics`
+  (metric_date + category_id + requests/no_result) on product list, store
+  products, search, and collection requests; update-then-insert is race-safe
+  vs. the COALESCE unique index.
+- Migration `0012_discovery_indexes` (pg_trgm, GIN tsvector/trigram, partial
+  browse indexes). No product-slug migration needed — `products.slug` was
+  already unique (0004).
+- Cross-module reads documented in `discovery.repository.ts`; no cross-module
+  imports (boundary check passes).
+- Tests: `backend/test/discovery.test.mjs` (5 tests — filters/sort/pagination,
+  detail projection + 404 rules, suspended-store hiding, search types +
+  rate limit, store products + collections + metrics). Suite: 53/53 pass.
+- Docs updated: `docs/03-interfaces/api.md` (§4.2 note, §4.3 note, new §4.4
+  implementation block), `docs/04-capabilities/discovery-feed-ranking.md`
+  (implementation-status note), `docs/04-capabilities/
+  product-catalogue-and-storefronts.md`, vendor/catalogue/discovery READMEs.
+- Deviations/deferred: trending/popular are placeholders (TODO-0051); rating
+  null until T8; ODP-0010 undecided; attribute-value filtering (TODO-0050),
+  feeds, sponsored placements, location discovery remain out of scope.
+
+## 2026-12-18 — Physical-goods catalogue backend (task T6)
+
+- Implemented the catalogue module (`backend/src/modules/catalogue/`):
+  attribute engine, public taxonomy reads, admin taxonomy seed endpoints,
+  vendor product CRUD/variants/media/status/history, and product report
+  intake. Full contract in `backend/src/modules/catalogue/README.md`.
+- Permission keys: reused `catalogue.write` (vendor product writes) and
+  `store.publish` (publish/unpublish); added `admin.catalogue_manage` via
+  migration `0010_catalogue_permissions` for the admin taxonomy endpoints.
+- State rules chosen (module README §State machine): vendor edges
+  `draft|rejected|archived → pending_review → published`,
+  `published → archived`, `pending_review → draft`; delete allowed only from
+  `draft|rejected|archived`; any content edit on `published` returns it to
+  `pending_review`; `pending_review → published` is pilot self-approval until
+  the Wave K moderation queue lands.
+- Listing limit: max of `platform_config['catalogue.free_listing_limit']`
+  (seeded 25) and active entitlement `limits.max_products`; enforced on
+  create (non-deleted count) and on publish (published count).
+- Attribute validation: known keys only, required enforcement (skipped for
+  variant payloads), type checks per `category_attribute_definitions.type`,
+  `allowed_values` for enums, `validation` jsonb bounds (`min_length`,
+  `max_length`, `min`, `max`, `item_type`, `min_items`, `max_items`);
+  effective schema = category + ancestors, nearest wins.
+- Media: `PUT /vendor/products/{id}/media` replaces links transactionally;
+  assets must be vendor-owned (user or store) and `status='approved'`.
+- Migration `0011_seed_categories`: seed/demo taxonomy only — 12 top-level
+  physical-goods categories matching SRS §3.4, subcategories, and attribute
+  definitions for phones, clothing, groceries, furniture, personal-care, and
+  agricultural; admin-editable via the new endpoints.
+- Cross-module reads documented in `catalogue.repository.ts` (vendors,
+  stores, media_assets, platform_config, vendor_entitlements, entitlements,
+  audit_log) — same monolith pattern as vendor/identity.
+- Updated `docs/03-interfaces/api.md` §4.3 (implementation note; draft shapes
+  marked superseded) and `docs/04-capabilities/product-catalogue-and-storefronts.md`
+  (implementation-status note). No deviation to approved decisions; deferred
+  items listed in the module README (discovery T7, upload T10, moderation
+  Wave K, stock quantities out of scope).
+- **Verification:** `npm run typecheck`, `npm run lint`, `npm test` (48/48 —
+  12 new catalogue tests covering the attribute engine unit cases, taxonomy
+  reads, admin CRUD + permission, product CRUD/ownership/validation/category
+  policy/listing limit, publish state machine + completeness + audit history,
+  variants, media ownership/approval, delete guards, and reporting), and root
+  `npm run check:boundaries` all pass.
+
+## 2026-12-18 — Vendor onboarding & store management backend (task T5)
+
+- Implemented the vendor module (`backend/src/modules/vendor/`):
+  `POST /api/v1/vendor/onboarding` (one application per user; creates vendor +
+  main-store draft transactionally; grants `vendor` role; `pending` unless
+  `VENDOR_AUTO_ACTIVATE=true`), `GET /vendor/onboarding/status`,
+  `GET/PATCH /vendor/me`, `GET /vendor/dashboard`, store CRUD under
+  `/vendor/stores`, and anonymous `GET /stores/{slug}` +
+  `/stores/{slug}/products` (empty pagination envelope pending Wave E/F).
+- Permission keys: reused seeded `store.manage`, `store.publish`,
+  `analytics.own_view`; added `vendor.onboard` + `vendor.manage` via migration
+  `0009_vendor_permissions` (also adds `vendors.application` jsonb and seeds
+  `platform_config.feature.substores=false`).
+- State rules chosen (see module README): store creation allowed while vendor
+  is `pending`/`active` but only `draft`; publish to `active` requires vendor
+  `active` + `store.publish`; vendor transitions `draft→{active,closed}`,
+  `active→{suspended,closed}`, `suspended→{active,closed}`, `closed` terminal;
+  soft-delete blocked by live sub-stores (`STORE_HAS_CHILDREN`) or published
+  products (`STORE_HAS_PRODUCTS`). Public store URLs require active store +
+  active vendor; sub-store URLs additionally require `feature.substores`.
+- Open gates preserved: ODP-0005 (self-declared onboarding data only, admin
+  review deferred to Wave K) and TODO-0005 (sub-stores disabled by default).
+- Cross-module reads documented in `vendor.repository.ts` (categories,
+  media_assets, products counts, platform_config, user_roles grant) — same
+  monolith pattern as identity.
+- Updated `docs/03-interfaces/api.md` §4.2 (implemented contract replaces the
+  earlier draft shapes) and `docs/04-capabilities/vendor-onboarding-verification.md`
+  (implementation-status note). No deviation to approved decisions; the
+  `stores.visibility` concept from FR-STORE-006 has no column and is expressed
+  via `status` — flagged as deferred in the module README.
+- **Verification:** `npm run typecheck`, `npm run lint`, `npm test` (36/36 —
+  6 new vendor tests covering onboarding/status/update, 409 duplicate,
+  main-store uniqueness, sub-store flag + same-vendor parent + cross-vendor
+  rejection, slug uniqueness, PATCH ownership 404, public visibility
+  draft/suspended/closed → 404, dashboard shape, delete rules), and root
+  `npm run check:boundaries` all pass.
+
+## 2026-12-18 — Identity & authorization backend (task T4)
+
+- Implemented the identity module (`backend/src/modules/identity/`): register,
+  login by email-or-phone identifier, rotating refresh tokens with reuse
+  detection (family revocation), logout, forgot/reset password, `GET
+  /api/v1/auth/me`, `PATCH /api/v1/users/me`, `POST /users/me/deactivate`,
+  `POST /users/me/delete-request`, and `GET /users/:id/public`.
+- Access tokens are HS256 JWTs (`jose`) with `sub`/roles/permissions/`auth_epoch`
+  claims, 15-minute TTL; refresh tokens are opaque 256-bit values stored as
+  SHA-256 hashes in `refresh_sessions`, 30-day TTL, rotated per use.
+- Passwords use Argon2id (`@node-rs/argon2`, 19 MiB/t=2/p=1); 10-char
+  letter+digit policy; 5-failure lockout; uniform `INVALID_CREDENTIALS`.
+- Platform authz (`backend/src/platform/authz/`): `requireAuth` re-resolves
+  status, epoch, roles, and effective permissions from the DB per request;
+  `requirePermission` honours role grants plus direct allow/deny overrides
+  (deny wins). Permission keys match the seeded catalog — no deviation, so
+  `permissions-model.md` was not changed (note: that document's role names
+  predate the seeded role keys and remain a known doc/spec gap).
+- Rate limiting: in-memory sliding window, 20 req/min per IP per auth bucket.
+- Migrations `0007_identity_extras` (password_reset_tokens) and
+  `0008_identity_token_epoch` (users.auth_epoch; reset bumps it so outstanding
+  access tokens die before TTL). Password reset delivery is dev-log only —
+  no email/SMS provider approved; flagged as deferred.
+- Documented deviations in `backend/src/modules/identity/README.md`: vendors
+  existence check is a direct read-only SQL query pending a vendor-module
+  interface; delete-request maps to `status='deleted'` soft-delete (schema has
+  no `deletion_requested`); hard user deletion is impossible because
+  `audit_log.actor_user_id ON DELETE SET NULL` conflicts with the append-only
+  trigger — retention anonymization is deferred.
+- Updated `docs/03-interfaces/api.md` §4.1 (implemented markers, real field
+  names `display_name`/`locale`, `PATCH /users/me`, new lifecycle/public
+  endpoints) and the auth rate-limit row (20/min).
+- **Verification:** `npm run typecheck`, `npm run lint`, `npm test` (30/30 —
+  12 new identity tests covering register/login/me/refresh/logout, duplicate
+  email, weak passwords, uniform login errors, rotation, reuse-family revocation,
+  bad tokens, requirePermission 403/200, PATCH /users/me, deactivate, forgot/
+  reset flow incl. epoch invalidation and single-use tokens, public profile,
+  delete-request), and `npm run check:boundaries` all pass. Test users are
+  soft-deleted in cleanup because hard delete is blocked by design (above).
+
+## 2026-12-18 — Pilot database schema migrations (task T3)
+
+- Created `backend/db/migrations/0001_core` through `0006_analytics_billing` (up + down
+  pairs) implementing the pilot-relevant physical schema: identity and auth
+  (users, user_profiles, auth_credentials, refresh_sessions), permission-based
+  authorization catalog (permissions, roles, role_permissions, user_roles,
+  user_permissions — DEC-0015), append-only audit_log, vendors (separate
+  verification_status and certification_status — DEC-0007), store hierarchy with
+  one-main-store and same-vendor parent enforcement (DEC-0004), categories with
+  EN/FR names and attribute definitions (DEC-0013, DEC-0020), products/variants/
+  media (DEC-0016, DEC-0017 money rules), social/contact/review/moderation tables,
+  analytics events and daily discovery metrics (DEC-0011), plans/entitlements, and
+  seeded `platform_config` pilot defaults (free listing limit 25, default currency
+  XAF — configurable per DEC-0006, not committed commercial terms).
+- Schema conventions: uuid PKs (`gen_random_uuid()` default; UUIDv7 remains an
+  application-side generation strategy), timestamptz UTC, bigint minor-unit money +
+  char(3) currency, jsonb `{en,fr}` i18n labels, soft-delete-aware partial unique
+  indexes, CHECK-constrained status enums matching state-machines.md value sets.
+  Explicitly excluded: carts, orders, payments, checkout, delivery, and service
+  listings (DEC-0002, DEC-0003).
+- **Verification:** `npm run db:migrate` applied all six migrations to the dev
+  database; `db:migrate:status` reports 6 applied / 0 pending; all six `.down.sql`
+  reversals were exercised and migrations re-applied cleanly. A transactional probe
+  verified one-main-store uniqueness, same-vendor parent enforcement, self-parent and
+  category-cycle rejection, non-negative price, uppercase currency, EN/FR label
+  requirements, and audit_log append-only triggers. `backend && npm run typecheck`,
+  `npm run lint`, `npm test` (18/18, including new
+  `test/migrations.integration.test.mjs`), and root `npm run check:boundaries` all
+  pass. One `smoke_test` row remains in dev `audit_log` from the append-only probe
+  (deletion is intentionally impossible).
+- Updated `docs/02-domain-design/database-schema.md` implementation note to cite the
+  actual migration files and record intentional deviations from the older
+  target-design sections (typed review/inquiry FKs, media_assets + product_media,
+  store-targeted follows, bigint money columns).
+
+## 2026-12-18 — API engineering foundation (task T1)
+
+- Added validated startup configuration (`src/platform/config/config.ts`): required `DATABASE_URL` (postgres URL
+  validated), optional `PORT` defaulting to 4001, `NODE_ENV` restricted to development/test/production, and
+  optional `JWT_SECRET`, `ACCESS_TOKEN_TTL`/`REFRESH_TOKEN_TTL` (seconds), and `CLOUDINARY_*` placeholders reserved
+  for future work. `server.ts` exits non-zero with a `config_invalid` structured event on invalid values.
+  `backend/.env.example` documents every variable; `docs/06-operations/configuration.md` updated.
+- Added request/correlation ID middleware (`src/platform/http/request-id.ts`): safe inbound `X-Request-Id` values
+  (≤128 chars, `[A-Za-z0-9._:-]` after an alphanumeric first char) are preserved, unsafe/missing values get a UUID,
+  the ID is echoed on every response, added to `error.requestId` in the `NOT_FOUND` and `INTERNAL_ERROR` envelopes,
+  and included in the `unhandled_http_error` log.
+- Added structured request logging (`src/platform/http/request-logger.ts`): one `http_request` JSON line per
+  request with method, route template (`baseUrl + route.path`) or `unmatched` for 404s, status, durationMs, and
+  requestId. Raw paths with identifiers are never logged; no bodies or PII.
+- Added the migration runner (`src/platform/database/migrations/migrate.ts`) and `backend/db/migrations/`
+  (README + `.gitkeep`, currently no business migrations). Runner tracks applied files in an auto-created
+  `schema_migrations` table, applies pending `NNNN_*.up.sql` files in lexical order inside per-migration
+  transactions, supports `down` reversals via optional `.down.sql` files, and exposes `up`/`down`/`status`
+  commands through `npm run db:migrate`, `db:migrate:down`, and `db:migrate:status`. `docs/06-operations/
+  migrations.md` and `runbook.md` updated to match this checkout.
+- **Verification:** `npm run typecheck`, `npm run lint`, and `npm test` all pass — 17/17 tests including new
+  config validator cases, request-ID/logger coverage, and migration apply→status→idempotent re-run proven both
+  with temporary probe migrations and against the live dev PostgreSQL (tests skip cleanly if it is unreachable).
+  `npm run check:boundaries` passes. Manual smoke test against `dist/server.js` confirmed the `X-Request-Id`
+  echo, generated IDs, and `error.requestId` on 404s. No business features, dependencies, or schema changes were
+  introduced; health endpoints and `{status:'live'}`/`{status:'ready'}` shapes are unchanged.
+
+## 2026-12-18 — Establish and validate the initial modular workspace
+
+- Added the initial TypeScript/Express API and React/Vite PWA workspaces, health MVC, PostgreSQL readiness adapter,
+  local-only PostgreSQL Compose service, and module-boundary check. Catalogue remains a documented boundary only;
+  no product behavior or empty future-domain modules were added.
+- Recorded user-approved workspace direction in DEC-0021–DEC-0023 and updated the root README, implementation plan,
+  architecture, runbook, configuration guide, and source inventory. The source inventory now distinguishes the
+  current scaffold from older delivery notes that describe a different branch snapshot.
+- **Internal validation:** `npm test` passed 4/4; lint, typecheck, backend/frontend builds, module-boundary check, and
+  Docker Compose configuration validation passed. Production dependency audit reported zero vulnerabilities; the
+  full tree reported four moderate Workbox build-tool advisories through `glob`/`minimatch`.
+- **Open verification:** `npm ci` could not unlink a locked Windows Rolldown native module; `npm install` restored
+  dependencies, but clean-install verification remains open. No live PostgreSQL container was started. Designated
+  tester acceptance and item-level SRS traceability remain pending.
+
 ## 2026-12-11 — Add baseline API response security headers (TODO-0019/TODO-0034 in progress)
 
 - API responses now set `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: no-referrer`; added response-header assertions. This does not claim full CSP/edge-security review. Verification remains deferred.
@@ -663,6 +1003,35 @@ This is an append-only work log for implementation and delivery-document changes
 - **TODO status:** advances TODO-0062 and TODO-0127–0128 accessibility evidence; keyboard/screen-reader review and team acceptance remain open.
 - **Validation:** `npm test` passed 41/41 (5 frontend, 36 backend), `npm run build` passed, and `git diff --check` passed.
 - **Next starting task:** continue the next unblocked implementation slice.
+
+## 2026-12-18 — Frontend design system and application shell (task T2)
+
+- Added `react-router-dom` v7 routing and the full route table (`/`, `/explore`, `/category/:slug`,
+  `/product/:id`, `/store/:slug`, `/search`, `/saved`, `/account`, `/vendor/*`, `/auth/sign-in`,
+  `/auth/sign-up`, `*`).
+- Established CSS design tokens in `frontend/src/index.css` with light/dark themes (localStorage +
+  `prefers-color-scheme`, pre-paint script in `index.html`).
+- Created the shared component library under `frontend/src/components/` (buttons, forms, cards, badges,
+  avatars, ratings, modal/drawer with focus trap, toasts, skeletons/empty states, tabs, pagination,
+  dropdown, connectivity indicators, inline SVG icon set) documented in `frontend/src/components/README.md`.
+- Added the responsive `AppShell` (desktop sidebar, mobile top bar + drawer + bottom tabs), theme hook,
+  and `api.ts` (`/api/v1` base). All business routes render designed placeholders; no fake data and no
+  commerce transaction UI (checkout/cart/orders/payments/delivery remain out of scope).
+- Rewrote `frontend/README.md`; removed template README and obsolete `src/app/app.css`.
+- **TODO status:** T2 design-system/shell slice complete; catalogue, identity, and vendor features remain
+  open per TASK_PLAN. i18n copy extraction, real API wiring, and screen-reader review are deferred.
+- **Validation:** `npm run typecheck`, `npm run lint`, and `npm run build` passed in `frontend/`
+  (Vite 8 + PWA build, service worker generated). Backend untouched; no backend tests re-run.
+- **Next starting task:** continue with the next unblocked implementation slice (catalogue milestone).
+
+## 2026-12-18 — Social engagement + contact/WhatsApp backend (task T8)
+
+- Added `backend/src/modules/social/` (follows, likes, saves, product comments, product/store reviews, engagement summaries, vendor-owner notifications) and `backend/src/modules/contact/` (store contact config, anonymous-capable WhatsApp click tracking, vendor-recorded inquiries with pilot status machine, contact analytics). Wired both into `src/api/v1/router.ts` after discovery.
+- Enforced: public-visibility SQL gates, DB uniqueness (409 `REVIEW_EXISTS`), BR-0017 self-review block (`REVIEW_NOT_ALLOWED`), FR-SOC-007 review separation, FR-SOC-009 threshold aggregates (`social.min_reviews_for_rating`, default 3), rate limits. `post` target → 400 `TARGET_UNSUPPORTED`.
+- Hard rules kept: clicks are analytics-only (never inquiries/sales), no verified-purchase flags, no WhatsApp content access, no checkout.
+- Added `backend/test/social.test.mjs` + `backend/test/contact.test.mjs`; module READMEs; api.md §4.5/§4.6 contracts; capability-doc status notes; root CHANGELOG entry.
+- **Validation:** `npm run typecheck`, `npm run lint`, `npm test` (61/61), root `npm run check:boundaries` — all pass.
+- **Next starting task:** T9 vendor analytics dashboards consuming `GET /vendor/analytics/contact` and engagement endpoints; Wave K moderation (reports → cases → hide/remove) remains open.
 
 ## Entry template for future sessions
 
