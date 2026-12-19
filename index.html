@@ -1,0 +1,1228 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Simbis — The market in your pocket</title>
+<meta name="description" content="Discover real products from local vendors, watch them in action, and message them on WhatsApp. Vendors: open your free digital store in minutes. Install Simbis in seconds.">
+<meta name="theme-color" content="#140e0b">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Simbis — The market in your pocket">
+<meta property="og:description" content="Discover real products from local vendors and chat with them on WhatsApp. Vendors: open your free digital store.">
+<!-- Replace with an absolute URL once hosted, e.g. https://yourdomain.com/images/share.jpg (1200x630) -->
+<meta property="og:image" content="images/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+<!--
+  PHOTO SLOTS — drop real photos into an /images folder next to this file and they replace the illustrations automatically.
+  Missing files are simply ignored.
+    images/hero-market.jpg        wide (16:9) busy market, vendors + shoppers, warm light
+    images/persona-trader.jpg     vendor at stall                images/persona-wholesale.jpg  man/woman with handcart of goods
+    images/persona-delivery.jpg   moto rider with parcel          images/persona-farmer.jpg     woman carrying basket/produce on head
+    images/persona-tech.jpg       phone/electronics shop counter  images/reel-bg.jpg            vertical (9:16) vendor showing product
+    images/p-dress.jpg p-phone.jpg p-shoe.jpg p-head.jpg p-laptop.jpg p-basket.jpg p-jar.jpg p-stool.jpg   product shots (square-ish)
+-->
+
+<style>
+:root{
+  --night:#140e0b; --night2:#1d1410; --card:#271b15; --card2:#33241c;
+  --line:rgba(255,255,255,.1);
+  --saffron:#FFB30F; --sun:#FFD166; --terra:#E5532D; --emerald:#13A25B; --plum:#3a1738; --cream:#FFF4E0; --ink:#1a120d;
+  --wa:#25d366;
+  --display:'Bricolage Grotesque',Georgia,serif;
+  --body:'Plus Jakarta Sans',system-ui,-apple-system,'Segoe UI',sans-serif;
+  --r:24px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;-webkit-text-size-adjust:100%}
+body{font-family:var(--body);background:var(--night);color:#fff;line-height:1.55;overflow-x:hidden}
+img,svg{display:block;max-width:100%}
+a{color:inherit;text-decoration:none}
+button{font:inherit;cursor:pointer;border:0;color:inherit;background:none}
+.wrap{width:min(1200px,92%);margin-inline:auto}
+section{position:relative}
+.ic{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+
+/* ---------- Patterns ---------- */
+.kente{height:12px;background:repeating-linear-gradient(90deg,var(--terra) 0 26px,var(--saffron) 26px 52px,var(--emerald) 52px 78px,var(--plum) 78px 104px)}
+.bogo{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cg fill='none' stroke='%23ffb30f' stroke-opacity='.10' stroke-width='2'%3E%3Cpath d='M32 4l28 28-28 28L4 32z'/%3E%3Cpath d='M32 20l12 12-12 12-12-12z'/%3E%3Cpath d='M0 0l8 8M64 0l-8 8M0 64l8-8M64 64l-8-8'/%3E%3C/g%3E%3C/svg%3E")}
+
+/* ---------- Buttons ---------- */
+.btn{display:inline-flex;align-items:center;gap:.6rem;padding:.95rem 1.5rem;border-radius:999px;font-weight:700;font-size:1rem;position:relative;overflow:hidden;isolation:isolate;transition:transform .3s cubic-bezier(.2,.9,.3,1.4),box-shadow .3s,background .3s}
+.btn:hover{transform:translateY(-3px) scale(1.03)}.btn:active{transform:scale(.97)}
+.btn-p{background:linear-gradient(135deg,var(--sun),var(--saffron));color:var(--ink);box-shadow:0 12px 30px -10px rgba(255,179,15,.8)}
+.btn-p::before{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.75) 50%,transparent 70%);transform:translateX(-130%);transition:transform .7s;z-index:-1}
+.btn-p:hover::before{transform:translateX(130%)}
+.btn-g{background:rgba(255,255,255,.1);border:1.5px solid rgba(255,255,255,.3);backdrop-filter:blur(8px)}
+.btn-g:hover{background:rgba(255,255,255,.2)}
+.pulse{animation:pulse 2.6s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(255,179,15,.65)}70%{box-shadow:0 0 0 18px rgba(255,179,15,0)}100%{box-shadow:0 0 0 0 rgba(255,179,15,0)}}
+
+/* ---------- Nav ---------- */
+nav.top{position:fixed;inset:0 0 auto 0;z-index:70;padding:.9rem 0;transition:all .3s}
+nav.top.s{background:rgba(20,14,11,.9);backdrop-filter:blur(12px);padding:.55rem 0;box-shadow:0 8px 30px rgba(0,0,0,.4)}
+nav.top .wrap{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.logo{display:flex;align-items:center;gap:.6rem;font-family:var(--display);font-weight:800;font-size:1.5rem;letter-spacing:-.02em}
+.mark{width:38px;height:38px;border-radius:12px;background:linear-gradient(135deg,var(--sun),var(--terra));display:grid;place-items:center;color:var(--ink);transition:transform .4s}
+.logo:hover .mark{transform:rotate(-10deg) scale(1.1)}
+.mark svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+.links{display:flex;gap:1.6rem;font-weight:600;font-size:.95rem}
+.links a{opacity:.85;position:relative}.links a:hover{opacity:1}
+.links a::after{content:"";position:absolute;left:0;bottom:-5px;height:2px;width:0;background:var(--saffron);transition:width .3s}.links a:hover::after{width:100%}
+@media(max-width:860px){.links{display:none}}
+
+/* ---------- Hero ---------- */
+.hero{min-height:100svh;overflow:hidden;padding-top:6.5rem;display:flex;flex-direction:column}
+.scenebox{position:absolute;inset:0;z-index:0;background:#3a1738}
+.scenebox>svg.scene{position:absolute;inset:0;width:100%;height:100%}
+.hasph>svg.scene{opacity:0}
+.photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.hero .shade{position:absolute;inset:0;z-index:1;background:linear-gradient(90deg,rgba(20,14,11,.88) 0%,rgba(20,14,11,.55) 42%,rgba(20,14,11,0) 70%),linear-gradient(0deg,var(--night) 0%,rgba(20,14,11,0) 22%)}
+.hero .wrap{position:relative;z-index:3;display:grid;grid-template-columns:1.05fr .95fr;gap:1rem;align-items:center;flex:1;padding-bottom:3rem}
+.pill{display:inline-flex;align-items:center;gap:.55rem;padding:.45rem .95rem;border-radius:99px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);font-size:.85rem;font-weight:600;backdrop-filter:blur(8px)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--wa);animation:dot 1.8s infinite}
+@keyframes dot{0%{box-shadow:0 0 0 0 rgba(37,211,102,.8)}70%,100%{box-shadow:0 0 0 10px rgba(37,211,102,0)}}
+h1{font-family:var(--display);font-weight:800;font-size:clamp(2.7rem,6.4vw,5.4rem);line-height:.98;letter-spacing:-.03em;margin:1.1rem 0 1.2rem}
+h1 em{font-style:normal;background:linear-gradient(100deg,var(--sun),var(--saffron) 45%,var(--terra));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:clamp(1.05rem,2vw,1.28rem);max-width:33rem;opacity:.95}
+.cta{display:flex;flex-wrap:wrap;gap:.9rem;margin:1.8rem 0 1.4rem}
+.proof{display:flex;align-items:center;gap:.9rem;font-size:.92rem}
+.faces{display:flex}
+.faces i{width:36px;height:36px;border-radius:50%;border:3px solid #2b1a16;margin-left:-10px;display:grid;place-items:center;font-style:normal;font-weight:800;font-size:.8rem;color:var(--ink)}
+.faces i:first-child{margin-left:0}
+.hstage{position:relative;display:grid;place-items:center;min-height:720px;perspective:1500px}
+.hphone{transform:rotateY(-5deg) rotateX(2deg);transition:transform .2s;animation:float 7s ease-in-out infinite;scale:1.1}
+@keyframes float{50%{translate:0 -14px}}
+.notif{position:absolute;z-index:5;background:rgba(255,255,255,.96);color:var(--ink);border-radius:16px;padding:.6rem .85rem;font-size:.78rem;font-weight:600;display:flex;gap:.6rem;align-items:center;box-shadow:0 22px 40px -14px rgba(0,0,0,.6);opacity:0;transform:translateY(16px) scale(.9);transition:all .6s cubic-bezier(.2,.9,.3,1.3);white-space:nowrap}
+.notif.on{opacity:1;transform:none}
+.notif b{display:block;font-size:.78rem}.notif small{font-weight:500;opacity:.65;font-size:.7rem}
+.notif i{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;font-style:normal;font-size:1rem}
+.n1{left:-4%;top:13%}.n2{right:-3%;top:40%}.n3{left:2%;bottom:14%}
+.ticker{position:relative;z-index:3;background:var(--saffron);color:var(--ink);overflow:hidden;white-space:nowrap;padding:.8rem 0;font-weight:800;font-family:var(--display);font-size:1.1rem}
+.tk{display:inline-flex;gap:2.4rem;animation:mq 36s linear infinite}
+.ticker:hover .tk{animation-play-state:paused}
+.tk span::after{content:"✦";margin-left:2.4rem;color:var(--terra)}
+@keyframes mq{to{transform:translateX(-50%)}}
+@media(max-width:940px){
+  .hero .wrap{grid-template-columns:1fr;text-align:center}
+  .lead{margin-inline:auto}.cta,.proof{justify-content:center}
+  .hero .shade{background:linear-gradient(180deg,rgba(20,14,11,.85) 0%,rgba(20,14,11,.5) 55%,var(--night) 100%)}
+  .hstage{min-height:600px}.n1{left:-2%}.n2{right:-2%}
+}
+
+/* scene animation */
+.walk{animation:walk 46s linear infinite}
+.walk2{animation:walk 64s -30s linear infinite}
+.drive{animation:walk 14s -4s linear infinite}
+.cartm{animation:walk 58s -18s linear infinite}
+@keyframes walk{from{transform:translateX(-380px)}to{transform:translateX(1980px)}}
+.bob{animation:bobs .9s ease-in-out infinite alternate}
+@keyframes bobs{to{transform:translateY(-5px)}}
+.sun{animation:sunp 8s ease-in-out infinite alternate;transform-origin:1150px 430px}
+@keyframes sunp{to{transform:scale(1.06)}}
+.cloud{animation:walk 120s linear infinite}
+
+/* ---------- Generic ---------- */
+.pad{padding:6.5rem 0}
+.eyebrow{display:inline-block;color:var(--saffron);font-weight:800;font-size:.78rem;letter-spacing:.16em;text-transform:uppercase;margin-bottom:.8rem}
+h2{font-family:var(--display);font-weight:800;font-size:clamp(2.1rem,4.6vw,3.5rem);line-height:1.04;letter-spacing:-.025em;margin-bottom:1rem}
+.sub{font-size:1.12rem;max-width:42rem;opacity:.82}
+.center{text-align:center}.center .sub{margin-inline:auto}
+.light{background:var(--cream);color:var(--ink)}
+.light .eyebrow{color:var(--terra)}
+.rv{opacity:0;transform:translateY(38px);transition:opacity .9s cubic-bezier(.2,.8,.2,1),transform .9s cubic-bezier(.2,.8,.2,1)}
+.rv.in{opacity:1;transform:none}.d1{transition-delay:.1s}.d2{transition-delay:.2s}.d3{transition-delay:.3s}.d4{transition-delay:.4s}
+
+/* ---------- Phone ---------- */
+.phone{width:290px;height:600px;border-radius:46px;background:#0b0705;padding:9px;position:relative;flex:none;
+  box-shadow:0 0 0 2px #4a3a31 inset,0 0 0 1px #000,0 50px 90px -20px rgba(0,0,0,.8),0 0 90px rgba(255,179,15,.22)}
+.phone::before{content:"";position:absolute;top:16px;left:50%;translate:-50% 0;width:84px;height:22px;border-radius:99px;background:#000;z-index:20}
+.pscr{width:100%;height:100%;border-radius:38px;background:var(--night);overflow:hidden;position:relative;font-size:11px;color:#fff}
+.scr{position:absolute;inset:0;opacity:0;transform:scale(.97) translateY(14px);transition:opacity .5s,transform .5s;pointer-events:none;display:flex;flex-direction:column}
+.scr.on{opacity:1;transform:none;pointer-events:auto}
+.sb{display:flex;justify-content:space-between;padding:12px 22px 0;font-weight:700;font-size:11px;position:relative;z-index:6}
+.ah{display:flex;align-items:center;gap:8px;padding:8px 14px 6px}
+.lg{display:flex;align-items:center;gap:7px;flex:1}
+.lg .mark{width:28px;height:28px;border-radius:9px}.lg .mark svg{width:16px;height:16px}
+.lg b{font-family:var(--display);font-size:16px;display:block;line-height:1}.lg small{font-size:8px;opacity:.65}
+.cir{width:28px;height:28px;border-radius:50%;background:var(--card);display:grid;place-items:center;position:relative}
+.cir .ic{width:14px;height:14px}.cir u{position:absolute;top:3px;right:4px;width:7px;height:7px;background:#ff3b30;border-radius:50%}
+.av{width:28px;height:28px;border-radius:50%;background:linear-gradient(135deg,var(--saffron),var(--terra));border:2px solid var(--saffron)}
+.sr{margin:4px 14px;background:var(--card);border-radius:99px;padding:9px 12px;display:flex;align-items:center;gap:8px;color:#b9a79b;font-size:10.5px}
+.sr .ic{width:14px;height:14px}
+.ch{display:flex;gap:6px;padding:6px 14px;overflow:hidden}
+.ch span,.ch b{padding:5px 11px;border-radius:99px;background:var(--card);font-size:10px;white-space:nowrap;font-weight:500}
+.ch b{background:var(--saffron);color:var(--ink);font-weight:700}
+.body{flex:1;overflow:hidden;position:relative}
+.feed{display:flex;gap:7px;padding:4px 12px}
+.col{flex:1;display:flex;flex-direction:column;gap:7px}
+.colin{display:flex;flex-direction:column;gap:7px}
+.feed.auto .col:nth-child(1) .colin{animation:fs 26s linear infinite}
+.feed.auto .col:nth-child(2) .colin{animation:fs 32s -9s linear infinite}
+@keyframes fs{to{transform:translateY(-50%)}}
+.pc2{border-radius:15px;overflow:hidden;background:var(--card);position:relative}
+.art{position:relative;display:grid;place-items:center;overflow:hidden}
+.art svg.pi{width:62%;height:62%;filter:drop-shadow(0 10px 8px rgba(0,0,0,.35));transition:transform .4s}
+.pc2:hover .art svg.pi{transform:scale(1.1) rotate(-3deg)}
+.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.sv{position:absolute;top:6px;right:6px;background:var(--saffron);color:var(--ink);font-weight:800;font-size:9px;border-radius:99px;padding:3px 7px;display:flex;gap:3px;align-items:center;z-index:2}
+.sv .ic{width:10px;height:10px;stroke-width:2.6}
+.meta{padding:6px 8px 8px}
+.meta b{display:block;font-size:10.5px;font-weight:600}
+.meta em{font-style:normal;color:var(--saffron);font-weight:800;font-size:11px}
+.meta .st{display:flex;align-items:center;gap:5px;margin-top:4px;font-size:8.5px;opacity:.8}
+.meta .st i{width:13px;height:13px;border-radius:50%;background:var(--terra);display:block}
+.meta .st span{margin-left:auto;display:flex;gap:2px;align-items:center}.meta .st .ic{width:9px;height:9px}
+.bn{display:flex;justify-content:space-around;align-items:flex-end;padding:7px 4px 12px;background:rgba(20,14,11,.96);border-top:1px solid var(--line);font-size:8.5px;position:relative;z-index:6}
+.bn a{display:flex;flex-direction:column;align-items:center;gap:2px;opacity:.65}
+.bn a.on{opacity:1;color:var(--saffron)}
+.bn .plus{width:42px;height:42px;border-radius:50%;background:linear-gradient(135deg,var(--sun),var(--saffron));color:var(--ink);display:grid;place-items:center;margin-top:-18px;box-shadow:0 8px 20px -4px rgba(255,179,15,.7);opacity:1}
+.bn .plus .ic{width:20px;height:20px;stroke-width:2.8}
+.bell3{position:relative}.bell3::after{content:"3";position:absolute;top:-4px;right:-5px;background:#ff3b30;color:#fff;border-radius:99px;font-size:7px;padding:1px 4px;font-weight:700}
+/* product screen */
+.pd-hero{height:236px;position:relative}
+.pd-hero .art{height:100%;border-radius:0 0 22px 22px}
+.pd-hero .art svg.pi{width:55%;height:70%}
+.back{position:absolute;top:34px;left:10px;width:28px;height:28px;border-radius:50%;background:rgba(0,0,0,.5);display:grid;place-items:center;z-index:3}
+.pd-save{position:absolute;top:34px;right:10px;z-index:3;background:var(--saffron);color:var(--ink);padding:5px 12px;border-radius:99px;font-weight:800;font-size:10px;display:flex;gap:4px;align-items:center}
+.cnt{position:absolute;left:10px;bottom:10px;background:rgba(0,0,0,.55);padding:3px 8px;border-radius:99px;font-size:9px;z-index:3}
+.pd-in{padding:8px 12px}
+.row{display:flex;align-items:center;gap:8px}
+.sav{width:30px;height:30px;border-radius:50%;border:1.5px solid #fff3;display:grid;place-items:center;background:var(--card);font-weight:800;font-size:9px}
+.vis{margin-left:auto;background:var(--saffron);color:var(--ink);font-weight:800;padding:6px 10px;border-radius:99px;font-size:9.5px;display:flex;gap:4px;align-items:center}
+.vtick{display:inline-grid;place-items:center;width:12px;height:12px;border-radius:50%;background:#3b82f6;color:#fff;vertical-align:-2px}
+.vtick .ic{width:8px;height:8px;stroke-width:3.4}
+.pd-in h4{font-family:var(--display);font-size:17px;margin:7px 0 2px}
+.price{color:var(--saffron);font-weight:800;font-size:19px;font-family:var(--display)}
+.price s{color:#b9a79b;font-size:11px;font-weight:500;margin:0 5px}
+.price span{font-size:9px;background:rgba(255,179,15,.2);padding:3px 7px;border-radius:99px;vertical-align:2px}
+.acc{background:var(--card);border-radius:14px;margin-top:8px;padding:2px 10px}
+.acc div{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line);font-size:10.5px}
+.acc div:last-child{border:0}.acc .ic{width:13px;height:13px}.acc div span:last-child{margin-left:auto}
+.btns{display:flex;gap:7px;margin-top:9px}
+.btns a{flex:1;text-align:center;padding:10px;border-radius:99px;font-weight:700;font-size:10.5px;display:flex;gap:5px;justify-content:center;align-items:center}
+.b1{background:var(--saffron);color:var(--ink)}.b2{border:1.5px solid #fff4}
+/* reel */
+.reel{position:absolute;inset:0;background:linear-gradient(180deg,#3a1738,#7a2a2a 55%,#E5532D)}
+.reel svg.rs{position:absolute;left:-12%;right:-12%;bottom:22%;width:124%}
+.reel img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.reel:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(20,14,11,.55),transparent 35%,rgba(20,14,11,.85) 85%)}
+.rtop{position:relative;z-index:5}
+.rt{padding:6px 16px;font-family:var(--display)}
+.rt h5{font-size:25px;line-height:1;letter-spacing:-.02em;margin-top:8px}.rt h5 em{font-style:normal;color:var(--saffron)}
+.rt p{font-size:10px;opacity:.9;margin-top:4px}
+.tabs{display:flex;gap:14px;padding:4px 16px;font-weight:700;font-size:12px}.tabs span:last-child{opacity:.55}
+.tabs span:first-child{border-bottom:2.5px solid var(--saffron);padding-bottom:3px}
+.rail{position:absolute;right:9px;bottom:150px;z-index:6;display:flex;flex-direction:column;gap:12px;align-items:center;font-size:9px;font-weight:600}
+.rail .ic{width:22px;height:22px;display:block;margin:0 auto 1px}
+.rbot{position:absolute;left:0;right:0;bottom:0;z-index:6;padding:0 12px 6px}
+.rbot .row{margin-bottom:5px}
+.rbot .ava{width:28px;height:28px;border-radius:50%;border:2px solid var(--saffron);background:var(--ink);display:grid;place-items:center}
+.rbot .ava .mark{width:20px;height:20px;border-radius:6px}.rbot .ava .mark svg{width:12px;height:12px}
+.fol{border:1.5px solid var(--saffron);border-radius:99px;padding:3px 10px;font-weight:700;font-size:9.5px}
+.rbot p{font-size:10px;max-width:78%;opacity:.95}
+.tg{display:flex;gap:5px;margin:6px 0}.tg span{background:rgba(255,255,255,.14);backdrop-filter:blur(6px);border-radius:99px;padding:3px 8px;font-size:8.5px}
+.ver{font-size:9px;opacity:.85;display:flex;gap:6px;align-items:center;margin:5px 0 4px}
+/* store */
+.pf{display:flex;gap:10px;padding:6px 14px;align-items:center}
+.ring{width:74px;height:74px;border-radius:50%;padding:3px;background:conic-gradient(var(--saffron),var(--terra),var(--emerald),var(--saffron));flex:none}
+.ring div{width:100%;height:100%;border-radius:50%;background:var(--night);display:grid;place-items:center;text-align:center;font-size:8.5px;font-weight:800;line-height:1.1}
+.pf h4{font-family:var(--display);font-size:15px}.pf small{opacity:.6;display:block;font-size:9.5px}
+.vb{display:inline-flex;gap:4px;align-items:center;background:rgba(59,130,246,.2);color:#9cc1ff;border-radius:99px;padding:3px 8px;font-size:8.5px;font-weight:700;margin-top:3px}
+.stats3{display:flex;justify-content:space-around;padding:6px 14px;text-align:center}
+.stats3 b{font-family:var(--display);font-size:15px;display:block}.stats3 span{font-size:8.5px;opacity:.65}
+.pbtn{display:flex;gap:6px;padding:4px 14px}.pbtn a{padding:9px;border-radius:99px;font-weight:700;font-size:10px;text-align:center;display:flex;gap:4px;justify-content:center;align-items:center}
+.pbtn a:nth-child(1){flex:1.2;background:var(--saffron);color:var(--ink)}.pbtn a:nth-child(2){flex:1;border:1.5px solid #fff3}.pbtn a:nth-child(3){width:34px;border:1.5px solid #fff3}
+.h6{display:flex;justify-content:space-between;padding:8px 14px 4px;font-weight:700;font-size:12px}.h6 span{color:var(--saffron);font-size:10px}
+.sug{display:flex;gap:6px;padding:0 14px;overflow:hidden}
+.sug div{flex:none;width:84px;background:var(--card);border-radius:13px;padding:8px 6px;text-align:center;font-size:9px}
+.sug i{display:block;width:30px;height:30px;border-radius:50%;margin:0 auto 4px}
+.sug b{display:block;font-size:9.5px}.sug em{display:block;margin-top:5px;background:var(--saffron);color:var(--ink);border-radius:99px;font-style:normal;font-weight:800;padding:3px}
+.tabs2{display:flex;margin:8px 14px 5px;background:var(--card);border-radius:12px;padding:3px;font-size:9.5px;text-align:center}
+.tabs2 span{flex:1;padding:6px;border-radius:9px}.tabs2 span:first-child{background:var(--card2);font-weight:700}
+/* updates */
+.ut{display:flex;align-items:center;justify-content:space-between;padding:6px 14px}.ut h4{font-family:var(--display);font-size:19px}
+.seg{display:flex;background:var(--card);border-radius:99px;padding:3px;font-size:9.5px}.seg span{padding:5px 10px;border-radius:99px}.seg span:first-child{background:var(--saffron);color:var(--ink);font-weight:800}
+.stor{display:flex;gap:9px;padding:4px 14px 8px;overflow:hidden}
+.stor div{flex:none;text-align:center;font-size:8.5px;width:48px}
+.stor i{display:grid;place-items:center;width:46px;height:46px;border-radius:50%;margin-bottom:3px;padding:2.5px;background:conic-gradient(var(--saffron),var(--terra),var(--saffron));font-style:normal}
+.stor i span{width:100%;height:100%;border-radius:50%;display:grid;place-items:center;border:2px solid var(--night);font-size:18px}
+.stor .add i{background:var(--card);border:1.5px dashed var(--saffron);color:var(--saffron);font-size:20px;padding:0}
+.chat{display:flex;align-items:center;gap:9px;padding:8px 10px;margin:0 12px 5px;background:var(--card);border-radius:14px}
+.chat .ci{width:34px;height:34px;border-radius:50%;flex:none;display:grid;place-items:center;font-size:15px;position:relative}
+.chat .ci::after{content:"";position:absolute;right:-1px;bottom:0;width:9px;height:9px;background:var(--wa);border-radius:50%;border:2px solid var(--card)}
+.chat b{font-size:10.5px;display:block}.chat small{opacity:.65;font-size:9px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:130px}
+.chat .t{margin-left:auto;text-align:right;font-size:8px;opacity:.8}.chat .t u{display:inline-grid;place-items:center;text-decoration:none;min-width:16px;height:16px;border-radius:50%;background:var(--saffron);color:var(--ink);font-weight:800;font-size:8.5px;margin-top:3px}
+.banner{margin:6px 12px;border-radius:14px;padding:9px 10px;background:linear-gradient(120deg,#6b2a14,#E5532D);display:flex;align-items:center;gap:8px;font-size:9px}
+.banner b{display:block;font-size:11px}.banner a{margin-left:auto;background:#fff;color:var(--ink);border-radius:99px;padding:5px 9px;font-weight:800;font-size:9px;white-space:nowrap}
+
+/* ---------- Story (sticky) ---------- */
+.story{background:linear-gradient(180deg,var(--night),var(--plum) 50%,var(--night))}
+.sgrid{display:grid;grid-template-columns:.9fr 1.1fr;gap:3rem;align-items:start}
+.sticky{position:sticky;top:calc(50vh - 320px);display:grid;place-items:center;height:640px}
+.glow{position:absolute;width:420px;height:420px;border-radius:50%;background:radial-gradient(circle,rgba(255,179,15,.35),transparent 65%);filter:blur(10px);animation:float 8s ease-in-out infinite}
+.stp{min-height:70vh;display:flex;flex-direction:column;justify-content:center;opacity:.35;transition:opacity .5s,transform .5s;transform:translateX(14px)}
+.stp.on{opacity:1;transform:none}
+.stp .n{font-family:var(--display);font-size:5.5rem;font-weight:800;line-height:1;color:transparent;-webkit-text-stroke:2px var(--saffron);opacity:.9}
+.stp h3{font-family:var(--display);font-size:clamp(1.8rem,3.4vw,2.6rem);line-height:1.08;margin:.3rem 0 .7rem;letter-spacing:-.02em}
+.stp p{font-size:1.1rem;opacity:.85;max-width:30rem}
+.stp ul{list-style:none;margin-top:1rem;display:grid;gap:.5rem}
+.stp li{display:flex;gap:.6rem;align-items:flex-start;font-size:.98rem}.stp li::before{content:"✓";color:var(--ink);background:var(--saffron);width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:.75rem;flex:none;margin-top:2px}
+@media(max-width:900px){
+  .sgrid{grid-template-columns:1fr;gap:0}
+  .sticky{top:62px;height:440px;z-index:5;background:linear-gradient(180deg,rgba(20,14,11,.95) 70%,transparent);margin-inline:-4%;}
+  .sticky .phone{transform:scale(.68);transform-origin:center}
+  .stp{min-height:62vh}
+}
+
+/* ---------- Before / After ---------- */
+.ba{display:grid;grid-template-columns:1fr 1fr;gap:1.4rem;margin-top:3rem}
+.pane{border-radius:var(--r);padding:2rem;position:relative;overflow:hidden;transition:transform .4s,box-shadow .4s}
+.pane:hover{transform:translateY(-8px) rotate(-.4deg);box-shadow:0 30px 60px -30px rgba(0,0,0,.6)}
+.pane.b{background:#fff;border:2px solid #ecdcbc}
+.pane.a{background:linear-gradient(145deg,#2a1210,var(--plum));color:#fff;border:2px solid var(--saffron)}
+.pane h3{font-family:var(--display);font-size:1.7rem;margin-bottom:1rem}
+.pane li{list-style:none;display:flex;gap:.7rem;margin:.7rem 0;align-items:flex-start}
+.pane.b li::before{content:"✕";flex:none;width:24px;height:24px;border-radius:50%;background:#fde0d8;color:var(--terra);display:grid;place-items:center;font-size:.75rem;font-weight:800;margin-top:2px}
+.pane.a li::before{content:"✓";flex:none;width:24px;height:24px;border-radius:50%;background:var(--saffron);color:var(--ink);display:grid;place-items:center;font-size:.75rem;font-weight:800;margin-top:2px}
+@media(max-width:800px){.ba{grid-template-columns:1fr}}
+
+/* ---------- Personas ---------- */
+.pg{display:grid;grid-template-columns:repeat(6,1fr);gap:1.1rem;margin-top:3rem}
+.pcard{grid-column:span 2;background:var(--card);border-radius:var(--r);overflow:hidden;transition:transform .4s,box-shadow .4s;border:1px solid var(--line)}
+.pcard:nth-child(4),.pcard:nth-child(5){grid-column:span 3}
+.pcard:hover{transform:translateY(-10px);box-shadow:0 36px 60px -28px rgba(255,179,15,.35)}
+.psc{position:relative;height:230px;overflow:hidden;background:#3a1738}
+.psc svg.scene{position:absolute;inset:0;width:100%;height:100%;transition:transform .8s cubic-bezier(.2,.8,.2,1)}
+.pcard:hover .psc svg.scene{transform:scale(1.1)}
+.pcard .tx{padding:1.2rem 1.3rem 1.4rem}
+.pcard h3{font-family:var(--display);font-size:1.35rem}
+.pcard p{opacity:.8;font-size:.95rem;margin:.3rem 0 .8rem}
+.tags{display:flex;flex-wrap:wrap;gap:.4rem}.tags span{font-size:.72rem;font-weight:700;background:rgba(255,179,15,.14);color:var(--sun);padding:.25rem .65rem;border-radius:99px}
+@media(max-width:900px){.pg{grid-template-columns:1fr 1fr}.pcard,.pcard:nth-child(4),.pcard:nth-child(5){grid-column:span 1}}
+@media(max-width:600px){.pg{grid-template-columns:1fr}}
+
+/* ---------- Bento ---------- */
+.bento{display:grid;grid-template-columns:repeat(6,1fr);gap:1rem;margin-top:3rem}
+.bx{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:1.5rem;position:relative;overflow:hidden;transition:transform .4s,border-color .4s;min-height:260px;display:flex;flex-direction:column}
+.bx::before{content:"";position:absolute;inset:0;background:radial-gradient(420px circle at var(--mx,50%) var(--my,0%),rgba(255,179,15,.18),transparent 45%);opacity:0;transition:opacity .3s;pointer-events:none}
+.bx:hover{transform:translateY(-6px);border-color:rgba(255,179,15,.5)}.bx:hover::before{opacity:1}
+.bx h3{font-family:var(--display);font-size:1.3rem;margin:.9rem 0 .3rem}.bx p{font-size:.93rem;opacity:.78}
+.s2{grid-column:span 2}.s3{grid-column:span 3}.s4{grid-column:span 4}
+.tag-soon{position:absolute;top:1rem;right:1rem;background:var(--terra);font-size:.68rem;font-weight:800;padding:.25rem .6rem;border-radius:99px;letter-spacing:.05em;text-transform:uppercase}
+.vis2{flex:1;display:grid;place-items:center;min-height:110px}
+.tree{display:grid;gap:.4rem;width:100%;font-size:.8rem;font-weight:700}
+.tree .m{background:var(--saffron);color:var(--ink);padding:.5rem .8rem;border-radius:12px;width:max-content}
+.tree .kids{display:flex;flex-wrap:wrap;gap:.4rem;padding-left:1.2rem;border-left:2px dashed rgba(255,179,15,.5);margin-left:.8rem}
+.tree .kids span{background:var(--card2);padding:.4rem .7rem;border-radius:10px;animation:pop 3s infinite both}
+.tree .kids span:nth-child(2){animation-delay:.3s}.tree .kids span:nth-child(3){animation-delay:.6s}.tree .kids span:nth-child(4){animation-delay:.9s}
+@keyframes pop{0%,100%{transform:none}50%{transform:translateY(-4px)}}
+.mv{width:96px;height:168px;border-radius:16px;background:linear-gradient(180deg,#3a1738,#E5532D);position:relative;overflow:hidden;display:grid;place-items:center;box-shadow:0 20px 30px -14px #000}
+.mv::after{content:"";position:absolute;inset:0;background:linear-gradient(0deg,rgba(0,0,0,.6),transparent 50%)}
+.play{width:42px;height:42px;border-radius:50%;background:rgba(255,255,255,.95);display:grid;place-items:center;color:var(--ink);z-index:2;animation:pulse 2.4s infinite}
+.mv small{position:absolute;bottom:8px;left:8px;z-index:2;font-size:.65rem;font-weight:700}
+.kp{display:grid;grid-template-columns:repeat(2,1fr);gap:.5rem;width:100%}
+.kp div{background:var(--card2);border-radius:12px;padding:.6rem .8rem}.kp small{opacity:.65;font-size:.68rem;display:block}.kp b{font-family:var(--display);font-size:1.5rem}
+.kp .conf{grid-column:span 2;border:1.5px dashed var(--saffron);background:transparent}.kp .conf b{color:var(--saffron)}
+.chatv{display:grid;gap:.45rem;width:100%;font-size:.8rem}
+.bub{padding:.55rem .8rem;border-radius:14px;max-width:80%;opacity:0;animation:bub 8s infinite}
+.bub.l{background:var(--card2);border-bottom-left-radius:4px}.bub.r{background:#056a3a;margin-left:auto;border-bottom-right-radius:4px}
+.bub:nth-child(2){animation-delay:1.2s}.bub:nth-child(3){animation-delay:2.4s}.bub:nth-child(4){animation-delay:3.6s}
+@keyframes bub{0%{opacity:0;transform:translateY(10px)}6%,86%{opacity:1;transform:none}100%{opacity:0}}
+.badges{display:grid;gap:.6rem;width:100%}
+.bdg{display:flex;gap:.7rem;align-items:center;background:var(--card2);padding:.6rem .8rem;border-radius:14px;font-size:.8rem}
+.bdg i{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font-style:normal;color:#fff;font-size:1rem}
+.bdg small{display:block;opacity:.65;font-size:.68rem}
+.donut{width:104px;height:104px;border-radius:50%;background:conic-gradient(var(--saffron) 0 72%,var(--card2) 0);display:grid;place-items:center;position:relative}
+.donut::after{content:"72%";position:absolute;inset:10px;background:var(--card);border-radius:50%;display:grid;place-items:center;font-family:var(--display);font-weight:800;font-size:1.3rem}
+.gen{width:100%;display:grid;gap:.5rem}.gen div{height:14px;border-radius:99px;background:linear-gradient(90deg,var(--card2) 25%,rgba(255,179,15,.5) 50%,var(--card2) 75%);background-size:200% 100%;animation:sh 2s infinite linear}
+.gen div:nth-child(2){width:80%}.gen div:nth-child(3){width:55%}
+@keyframes sh{to{background-position:-200% 0}}
+.stars{color:var(--saffron);font-size:1.4rem;letter-spacing:.15rem}
+@media(max-width:900px){.bento{grid-template-columns:1fr 1fr}.s2,.s3,.s4{grid-column:span 2}}
+@media(max-width:560px){.bento{grid-template-columns:1fr}.s2,.s3,.s4{grid-column:span 1}}
+
+/* ---------- Roadmap ---------- */
+.road{display:grid;grid-template-columns:repeat(3,1fr);gap:1rem;margin-top:2.5rem;text-align:left}
+.rd{border-radius:20px;padding:1.5rem;border:1.5px solid #e6d3ae;background:#fff;color:var(--ink);position:relative;overflow:hidden}
+.rd.now{background:var(--ink);color:#fff;border-color:var(--saffron)}
+.rd h4{font-family:var(--display);font-size:1.25rem;margin:.4rem 0 .6rem}.rd li{list-style:none;margin:.35rem 0;font-size:.92rem;display:flex;gap:.5rem}
+.rd li::before{content:"•";color:var(--terra);font-weight:900}.rd .lab{font-size:.7rem;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--terra)}.rd.now .lab{color:var(--saffron)}
+@media(max-width:800px){.road{grid-template-columns:1fr}}
+
+/* ---------- Trust ---------- */
+.tg2{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1rem;margin-top:2.6rem;text-align:left}
+.tc{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:1.5rem;transition:transform .3s,border-color .3s}
+.tc:hover{transform:translateY(-6px);border-color:var(--saffron)}
+.tc .e{font-size:1.9rem}.tc h3{font-family:var(--display);color:var(--sun);margin:.5rem 0 .4rem;font-size:1.2rem}.tc p{font-size:.95rem;opacity:.82}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:1rem;margin-top:3rem;text-align:center}
+.stat b{font-family:var(--display);font-size:clamp(2.6rem,5vw,3.8rem);color:var(--saffron);display:block;line-height:1}.stat span{opacity:.85;font-size:.95rem}
+
+/* ---------- Install ---------- */
+.install{background:linear-gradient(135deg,var(--terra),#a82e12);overflow:hidden}
+.ig{display:grid;grid-template-columns:1.1fr .9fr;gap:3rem;align-items:center}
+.os{display:flex;gap:.4rem;margin:1.4rem 0 1rem;background:rgba(0,0,0,.25);padding:.35rem;border-radius:99px;width:max-content;max-width:100%}
+.os button{padding:.55rem 1.2rem;border-radius:99px;font-weight:700;transition:background .3s}.os button.on{background:#fff;color:var(--terra)}
+.how{list-style:none;counter-reset:s;min-height:180px}.how[hidden]{display:none}
+.how li{counter-increment:s;display:flex;gap:.9rem;margin:.9rem 0;align-items:flex-start}
+.how li::before{content:counter(s);flex:none;width:32px;height:32px;border-radius:50%;background:var(--saffron);color:var(--ink);font-weight:800;display:grid;place-items:center}
+.hs{display:grid;place-items:center;position:relative}
+.hs .phone{transform:rotate(-5deg)}
+.ahs{padding:3.2rem 1rem 1rem;text-align:center;display:flex;flex-direction:column;align-items:center;gap:.6rem;height:100%;background:linear-gradient(180deg,#2a1b14,#140e0b)}
+.ahs .app{width:78px;height:78px;border-radius:22px;background:linear-gradient(135deg,var(--sun),var(--terra));display:grid;place-items:center;color:var(--ink);box-shadow:0 14px 30px -8px rgba(229,83,45,.8);animation:pop 3s infinite}
+.ahs .app svg{width:42px;height:42px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.ahs .sheet{margin-top:auto;width:100%;background:#fff;color:var(--ink);border-radius:20px 20px 0 0;padding:14px;text-align:left}
+.ahs .sheet b{display:block;font-size:12px}.ahs .sheet div{margin-top:8px;display:flex;gap:6px;align-items:center;background:#f3ece0;border-radius:10px;padding:8px;font-size:10.5px;font-weight:600}
+@media(max-width:860px){.ig{grid-template-columns:1fr}}
+
+/* ---------- FAQ ---------- */
+.faq{max-width:800px;margin:2.4rem auto 0}
+details{background:#fff;border-radius:18px;margin:.8rem 0;border:2px solid #ecdcbc;color:var(--ink);transition:box-shadow .3s,border-color .3s}
+details:hover{box-shadow:0 20px 40px -24px rgba(0,0,0,.4)}details[open]{border-color:var(--saffron)}
+summary{padding:1.1rem 1.3rem;font-weight:700;cursor:pointer;list-style:none;display:flex;justify-content:space-between;gap:1rem;align-items:center}
+summary::-webkit-details-marker{display:none}summary::after{content:"+";font-size:1.6rem;color:var(--terra);transition:transform .35s}
+details[open] summary::after{transform:rotate(135deg)}details p{padding:0 1.3rem 1.2rem;opacity:.85}
+
+/* ---------- Final ---------- */
+.final{overflow:hidden;text-align:center;padding:7rem 0 0}
+.final .fs{position:relative;height:300px;margin-top:3rem}
+.final .fs svg{position:absolute;inset:0;width:100%;height:100%}
+footer{background:#0b0705;color:#cfc2b8;padding:3rem 0 6rem;font-size:.88rem}
+.fg{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:2rem}
+footer h6{color:#fff;font-size:.95rem;margin-bottom:.6rem}footer a{display:block;margin:.3rem 0;opacity:.8}footer a:hover{opacity:1;color:var(--saffron)}
+.legal{margin-top:2rem;padding-top:1.2rem;border-top:1px solid var(--line);opacity:.7;font-size:.8rem}
+@media(max-width:700px){.fg{grid-template-columns:1fr}}
+
+/* sticky install bar + toast */
+.bar{position:fixed;left:.7rem;right:.7rem;bottom:calc(.7rem + env(safe-area-inset-bottom));z-index:80;background:rgba(29,20,16,.97);border:1px solid rgba(255,179,15,.5);border-radius:20px;padding:.65rem .8rem;display:flex;align-items:center;gap:.8rem;box-shadow:0 16px 40px -10px #000;transform:translateY(170%);transition:transform .6s cubic-bezier(.2,.9,.3,1.2);backdrop-filter:blur(10px)}
+.bar.show{transform:none}.bar p{flex:1;font-size:.82rem;line-height:1.25;font-weight:700}.bar p small{display:block;opacity:.7;font-weight:500}
+.bar .btn{padding:.6rem 1rem;font-size:.88rem}.bar .x{font-size:1.3rem;opacity:.7;padding:.2rem .4rem}
+@media(min-width:900px){.bar{left:auto;right:1.2rem;width:420px}}
+.toast{position:fixed;left:50%;top:5rem;translate:-50% -220%;background:#fff;color:var(--ink);padding:.8rem 1.2rem;border-radius:16px;box-shadow:0 20px 50px -10px #000;z-index:99;font-weight:700;transition:translate .5s cubic-bezier(.2,.9,.3,1.3);max-width:90%;text-align:center}
+.toast.show{translate:-50% 0}
+
+/* ---------- Interactive hero phone ---------- */
+.pc2.tap{cursor:pointer}
+.ping{animation:pingc 1s 2}
+@keyframes pingc{0%{box-shadow:0 0 0 0 rgba(255,179,15,.95)}100%{box-shadow:0 0 0 16px rgba(255,179,15,0)}}
+.hscroll{overflow-y:auto;scrollbar-width:none}.hscroll::-webkit-scrollbar{display:none}
+.hv{animation:hvin .45s both}
+@keyframes hvin{from{opacity:0;transform:translateX(18px)}}
+.taphint{position:absolute;z-index:6;bottom:1%;left:50%;translate:-50% 0;background:var(--saffron);color:var(--ink);font-weight:800;font-size:.85rem;padding:.5rem 1rem;border-radius:99px;box-shadow:0 14px 30px -8px rgba(255,179,15,.8);animation:tapb 1.6s infinite;transition:opacity .4s;white-space:nowrap}
+.taphint.off{opacity:0;pointer-events:none}
+@keyframes tapb{50%{transform:translateY(-8px)}}
+.livebadge{position:absolute;left:50%;bottom:62px;translate:-50% 0;z-index:7;background:rgba(0,0,0,.78);backdrop-filter:blur(6px);padding:5px 10px;border-radius:99px;font-size:9px;font-weight:700;pointer-events:none;white-space:nowrap}
+.st span.liked .ic{fill:#ff3b30;stroke:#ff3b30}
+.ch [data-cat]{cursor:pointer}
+.wah{display:flex;align-items:center;gap:8px;padding:34px 12px 8px;background:#0b3b2a}
+.wah small{display:block;font-size:8.5px;color:#7fe0a8}
+.wabody{flex:1;padding:10px;display:flex;flex-direction:column;gap:6px;background:#0b141a;overflow:hidden}
+.wm{max-width:82%;padding:6px 9px;border-radius:10px;font-size:10.5px;animation:wmin .35s both}
+.wm.me{align-self:flex-end;background:#056a3a;border-top-right-radius:2px}
+.wm.th{align-self:flex-start;background:#202c33;border-top-left-radius:2px}
+@keyframes wmin{from{opacity:0;transform:translateY(8px) scale(.95)}}
+.typing{align-self:flex-start;background:#202c33;border-radius:10px;padding:8px 10px;display:flex;gap:3px}
+.typing i{width:5px;height:5px;border-radius:50%;background:#8696a0;animation:ty 1s infinite}.typing i:nth-child(2){animation-delay:.15s}.typing i:nth-child(3){animation-delay:.3s}
+@keyframes ty{50%{transform:translateY(-3px);opacity:.5}}
+.wain{margin:6px 8px 14px;background:#202c33;border-radius:99px;padding:9px 12px;font-size:10px;color:#8696a0}
+@media(max-width:940px){.hphone{scale:1}.hstage{min-height:640px}}
+@media(max-width:400px){.hphone{scale:.9}}
+
+/* ---------- Language, progress, WhatsApp FAB ---------- */
+.navr{display:flex;align-items:center;gap:.6rem}
+.lang{display:flex;background:rgba(255,255,255,.12);border-radius:99px;padding:3px}
+.lang button{padding:.3rem .65rem;border-radius:99px;font-weight:800;font-size:.76rem;opacity:.7}
+.lang button.on{background:var(--saffron);color:var(--ink);opacity:1}
+.prog{position:fixed;top:0;left:0;height:4px;width:0;z-index:100;background:repeating-linear-gradient(90deg,var(--terra) 0 18px,var(--saffron) 18px 36px,var(--emerald) 36px 54px)}
+.fab{position:fixed;z-index:78;left:1.1rem;bottom:1.1rem;width:56px;height:56px;border-radius:50%;background:var(--wa);color:#073b1c;display:grid;place-items:center;box-shadow:0 14px 30px -8px rgba(37,211,102,.7);transition:transform .3s}
+.fab:hover{transform:scale(1.1) rotate(-6deg)}
+.fab svg{width:30px;height:30px;fill:currentColor}
+.fab span{position:absolute;left:66px;background:#fff;color:var(--ink);padding:.4rem .8rem;border-radius:99px;font-weight:700;font-size:.82rem;white-space:nowrap;opacity:0;transform:translateX(-8px);transition:.3s;pointer-events:none}
+.fab:hover span{opacity:1;transform:none}
+@media(max-width:900px){.fab{left:auto;right:1rem;bottom:5.4rem;width:50px;height:50px}.fab span{display:none}}
+
+/* ---------- Claim / signup ---------- */
+.claim{display:grid;grid-template-columns:1fr 1fr;gap:3rem;align-items:center}
+.cform{background:#fff;color:var(--ink);border-radius:28px;padding:2rem;box-shadow:0 40px 80px -40px rgba(0,0,0,.5);border:2px solid #ecdcbc}
+.cform h3{font-family:var(--display);font-size:1.6rem;margin-bottom:.2rem}
+.cform label{display:block;font-weight:700;font-size:.85rem;margin:1rem 0 .35rem}
+.cform input,.cform select{width:100%;padding:.85rem 1rem;border-radius:14px;border:2px solid #e6d3ae;font:inherit;color:var(--ink);background:#fffaf0;transition:border-color .2s,box-shadow .2s}
+.cform input:focus,.cform select:focus{outline:0;border-color:var(--saffron);box-shadow:0 0 0 4px rgba(255,179,15,.25)}
+.link{display:flex;align-items:center;background:#f3ead6;border:2px solid #e6d3ae;border-radius:14px;overflow:hidden}
+.link span{padding:.85rem 0 .85rem 1rem;font-weight:700;opacity:.6;white-space:nowrap}
+.link input{border:0;background:transparent;border-radius:0;padding-left:.1rem;box-shadow:none!important;font-weight:700}
+.cform .btn{width:100%;justify-content:center;margin-top:1.4rem;border:0}
+.cform small{display:block;text-align:center;opacity:.65;margin-top:.8rem;font-size:.8rem}
+.cform .ok{display:none;text-align:center;padding:2.5rem 0;font-weight:700;font-size:1.15rem}
+.cform.done .fields{display:none}.cform.done .ok{display:block}
+.prev{margin-top:1.8rem;background:var(--night);color:#fff;border-radius:26px;padding:0 0 1.2rem;overflow:hidden;max-width:380px;box-shadow:0 30px 60px -30px #000;transition:transform .4s}
+.prev:hover{transform:translateY(-6px) rotate(-1deg)}
+.pv-ban{height:86px;background:linear-gradient(120deg,var(--plum),var(--terra),var(--saffron))}
+.pv-av{width:70px;height:70px;border-radius:50%;margin:-35px 0 0 18px;border:4px solid var(--night);background:linear-gradient(135deg,var(--sun),var(--terra));color:var(--ink);display:grid;place-items:center;font-family:var(--display);font-weight:800;font-size:1.9rem;position:relative;transition:transform .2s}
+.pv-av.pop{transform:scale(1.18)}
+.prev h4{font-family:var(--display);font-size:1.35rem;padding:.4rem 18px 0}
+.prev .lk{display:block;padding:0 18px;opacity:.75;font-size:.9rem;word-break:break-all}
+.prev .vb2{margin:.5rem 18px 0;display:inline-flex;font-size:.72rem;font-weight:700;background:rgba(255,179,15,.18);color:var(--sun);padding:.25rem .7rem;border-radius:99px}
+.pv-t{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;padding:.9rem 18px 0}
+.pv-t div{height:78px;border-radius:14px;display:grid;place-items:center}.pv-t svg{width:46px;height:46px}
+.eg{font-size:.8rem;opacity:.65;margin-top:.7rem}
+@media(max-width:860px){.claim{grid-template-columns:1fr}}
+
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}.rv{opacity:1;transform:none}.stp{opacity:1}}
+</style>
+</head>
+<body>
+
+<!-- ===================== SVG LIBRARY ===================== -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<defs>
+  <pattern id="wx1" width="18" height="18" patternUnits="userSpaceOnUse"><rect width="18" height="18" fill="#E5532D"/><circle cx="9" cy="9" r="6" fill="#FFB30F"/><circle cx="9" cy="9" r="2.4" fill="#2b1330"/><path d="M0 0l3 3M18 0l-3 3M0 18l3-3M18 18l-3-3" stroke="#FFF4E0" stroke-width="1.4"/></pattern>
+  <pattern id="wx2" width="16" height="16" patternUnits="userSpaceOnUse"><rect width="16" height="16" fill="#0f7a45"/><path d="M8 1l7 7-7 7-7-7z" fill="#FFF4E0"/><path d="M8 5l3 3-3 3-3-3z" fill="#E5532D"/></pattern>
+  <pattern id="wx3" width="20" height="14" patternUnits="userSpaceOnUse"><rect width="20" height="14" fill="#3a1738"/><path d="M0 11l5-8 5 8 5-8 5 8" stroke="#FFB30F" stroke-width="2.4" fill="none"/></pattern>
+  <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1030"/><stop offset=".45" stop-color="#8a2f4a"/><stop offset=".75" stop-color="#E5532D"/><stop offset="1" stop-color="#FFB30F"/></linearGradient>
+  <linearGradient id="gnd" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4a2418"/><stop offset="1" stop-color="#1a0e0a"/></linearGradient>
+  <radialGradient id="sunG"><stop offset="0" stop-color="#FFF2B0"/><stop offset=".35" stop-color="#FFD166"/><stop offset="1" stop-color="#FFB30F" stop-opacity="0"/></radialGradient>
+
+  <!-- icons -->
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v10h-6v-6H9v6H3z"/></symbol>
+  <symbol id="i-explore" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></symbol>
+  <symbol id="i-bm" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 21s-8-5-8-11a4.5 4.5 0 0 1 8-2.5A4.5 4.5 0 0 1 20 10c0 6-8 11-8 11z"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><path d="M4 12v7h16v-7M12 3v12M8 7l4-4 4 4"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+  <symbol id="i-store" viewBox="0 0 24 24"><path d="M3 9l2-5h14l2 5M4 9v11h16V9M9 20v-6h6v6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7"/></symbol>
+  <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></symbol>
+  <symbol id="i-truck" viewBox="0 0 24 24"><path d="M2 6h12v10H2zM14 10h4l3 3v3h-7M6 19a1.5 1.5 0 1 0 0-.1M17 19a1.5 1.5 0 1 0 0-.1"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5l12 7-12 7z" fill="currentColor"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-wa" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.2 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.2-4.6-4-4.7-4.2-.1-.2-1.1-1.5-1.1-2.8s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.4 0 .5l-.3.5-.4.4c-.1.2-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.1 1 2 1.3 2.3 1.4.3.1.4.1.6-.1l.8-1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.1.1.6-.1 1.1z"/></symbol>
+
+  <!-- ===== product illustrations ===== -->
+  <symbol id="p-dress" viewBox="0 0 100 100"><path d="M38 8l12 10 12-10 6 14-10 10 18 62H24l18-62-10-10z" fill="url(#wx1)"/><path d="M38 8l12 10 12-10" stroke="#2b1330" stroke-width="2.5" fill="none"/><path d="M33 52h34" stroke="#2b1330" stroke-width="3"/></symbol>
+  <symbol id="p-phone" viewBox="0 0 100 100"><rect x="28" y="6" width="44" height="88" rx="9" fill="#14163a"/><rect x="32" y="12" width="36" height="72" rx="5" fill="#FFB30F"/><path d="M32 60l14-22 10 12 12-18v32a5 5 0 0 1-5 5H37a5 5 0 0 1-5-5z" fill="#E5532D"/><circle cx="58" cy="26" r="5" fill="#FFF4E0"/></symbol>
+  <symbol id="p-shoe" viewBox="0 0 100 100"><path d="M8 62c0-6 3-9 8-10l14-4c5-2 7-6 8-10l10 8c4 3 8 4 14 5l18 5c5 2 8 5 8 11v5H8z" fill="#13A25B"/><path d="M8 72h84v7a4 4 0 0 1-4 4H12a4 4 0 0 1-4-4z" fill="#FFF4E0"/><path d="M40 40l6 5M47 44l6 5M54 47l6 5" stroke="#FFF4E0" stroke-width="2.5" stroke-linecap="round"/><path d="M16 60c12 3 26 3 40 0" stroke="#FFB30F" stroke-width="3" fill="none"/></symbol>
+  <symbol id="p-head" viewBox="0 0 100 100"><path d="M20 58V48a30 30 0 0 1 60 0v10" stroke="#1a120d" stroke-width="7" fill="none"/><rect x="12" y="50" width="20" height="32" rx="9" fill="#E5532D"/><rect x="68" y="50" width="20" height="32" rx="9" fill="#E5532D"/><rect x="16" y="58" width="8" height="16" rx="4" fill="#FFB30F"/><rect x="76" y="58" width="8" height="16" rx="4" fill="#FFB30F"/></symbol>
+  <symbol id="p-laptop" viewBox="0 0 100 100"><rect x="18" y="20" width="64" height="44" rx="4" fill="#1a120d"/><rect x="22" y="24" width="56" height="36" rx="2" fill="#FFB30F"/><path d="M22 52l14-14 10 10 10-14 22 18v8H22z" fill="#E5532D"/><path d="M8 70h84l-6 8H14z" fill="#c9b8a8"/></symbol>
+  <symbol id="p-basket" viewBox="0 0 100 100"><path d="M30 40c0-24 40-24 40 0" stroke="#7a3a14" stroke-width="5" fill="none"/><path d="M14 40h72l-8 46a4 4 0 0 1-4 4H26a4 4 0 0 1-4-4z" fill="#d08a3a"/><path d="M18 52h64M20 64h60M22 76h56" stroke="#8a531a" stroke-width="3"/><path d="M32 40v50M50 40v50M68 40v50" stroke="#8a531a" stroke-opacity=".5" stroke-width="2"/></symbol>
+  <symbol id="p-jar" viewBox="0 0 100 100"><rect x="26" y="22" width="48" height="12" rx="4" fill="#3a1738"/><rect x="22" y="34" width="56" height="52" rx="12" fill="#FFB30F"/><rect x="30" y="48" width="40" height="24" rx="5" fill="#FFF4E0"/><path d="M40 60h20M44 66h12" stroke="#E5532D" stroke-width="3" stroke-linecap="round"/></symbol>
+  <symbol id="p-stool" viewBox="0 0 100 100"><ellipse cx="50" cy="28" rx="30" ry="9" fill="#a85d24"/><path d="M20 28v8c0 5 13 9 30 9s30-4 30-9v-8c0 5-13 9-30 9s-30-4-30-9z" fill="#7a3a14"/><path d="M34 42l-8 46h8l8-44zM66 42l8 46h-8l-8-44zM50 45v43" fill="#7a3a14"/><path d="M24 70h52" stroke="#FFB30F" stroke-width="3"/></symbol>
+  <symbol id="p-sack" viewBox="0 0 100 100"><path d="M30 20l-6 8c-8 14-10 40-6 58a4 4 0 0 0 4 3h56a4 4 0 0 0 4-3c4-18 2-44-6-58l-6-8z" fill="#e0b46a"/><path d="M30 20h40l-4 9H34z" fill="#b8863a"/><rect x="32" y="48" width="36" height="22" rx="4" fill="#FFF4E0"/><path d="M40 56c4-6 8 0 10-4 3 6 8 0 10 4" stroke="#13A25B" stroke-width="3" fill="none"/></symbol>
+  <symbol id="p-fabric" viewBox="0 0 100 100"><rect x="14" y="30" width="72" height="26" rx="13" fill="url(#wx2)"/><ellipse cx="14" cy="43" rx="6" ry="13" fill="#0a5530"/><rect x="22" y="56" width="64" height="26" rx="13" fill="url(#wx1)"/><ellipse cx="22" cy="69" rx="6" ry="13" fill="#9a2c10"/><rect x="10" y="16" width="64" height="20" rx="10" fill="url(#wx3)"/></symbol>
+
+  <!-- ===== people / scene symbols ===== -->
+  <symbol id="f-woman" viewBox="0 0 120 290">
+    <ellipse cx="60" cy="284" rx="36" ry="5" fill="#000" opacity=".22"/>
+    <path d="M48 236v40M72 236v40" stroke="#6b3e22" stroke-width="10" stroke-linecap="round"/>
+    <path d="M40 280h15M66 280h15" stroke="#2b1330" stroke-width="7" stroke-linecap="round"/>
+    <path d="M42 100L32 58" stroke="#6b3e22" stroke-width="9" stroke-linecap="round"/>
+    <path d="M40 94q20-10 40 0l8 56 14 92H18l14-92z" fill="url(#wx1)"/>
+    <path d="M34 140h52" stroke="#2b1330" stroke-width="5"/>
+    <rect x="54" y="80" width="12" height="16" fill="#6b3e22"/>
+    <circle cx="60" cy="72" r="14" fill="#6b3e22"/>
+    <path d="M44 70c-3-18 13-26 22-19 13-2 19 13 10 23-4-7-10-10-16-8-6-2-12 0-16 4z" fill="#13A25B"/>
+    <path d="M52 52c4-4 10-4 14 0" stroke="#7fe0a8" stroke-width="2" fill="none"/>
+    <path d="M24 46h72l-9 18H33z" fill="#b8742a"/><path d="M30 52h60M34 58h52" stroke="#8a531a" stroke-width="2"/>
+    <circle cx="38" cy="38" r="9" fill="#E5532D"/><circle cx="52" cy="33" r="9" fill="#d63d1d"/><circle cx="46" cy="42" r="8" fill="#f0613a"/>
+    <ellipse cx="76" cy="34" rx="9" ry="12" fill="#FFB30F"/><path d="M69 25l7-15 7 15z" fill="#13A25B"/><path d="M90 44c8-14 14-14 20-6-8 2-10 8-12 10z" fill="#9bd33a"/>
+    <path d="M80 100l10 42" stroke="#6b3e22" stroke-width="9" stroke-linecap="round"/>
+    <rect x="80" y="140" width="26" height="32" rx="4" fill="#FFB30F"/><path d="M87 140c0-9 12-9 12 0" stroke="#2b1330" stroke-width="2.5" fill="none"/><path d="M89 150c5-3 10 0 8 4s-8 2-9 6c-1 3 4 5 9 2" stroke="#2b1330" stroke-width="2" fill="none"/>
+  </symbol>
+
+  <symbol id="f-shopper" viewBox="0 0 120 290">
+    <ellipse cx="60" cy="284" rx="34" ry="5" fill="#000" opacity=".22"/>
+    <path d="M50 214v62M70 214v62" stroke="#8a5530" stroke-width="10" stroke-linecap="round"/>
+    <path d="M42 280h16M64 280h16" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+    <circle cx="60" cy="54" r="22" fill="#1c1210"/><circle cx="40" cy="64" r="8" fill="#1c1210"/><circle cx="80" cy="64" r="8" fill="#1c1210"/>
+    <rect x="54" y="80" width="12" height="14" fill="#8a5530"/>
+    <circle cx="60" cy="68" r="14" fill="#8a5530"/>
+    <path d="M44 96q16-8 32 0l6 52H38z" fill="#FFB30F"/>
+    <path d="M38 148h44l10 70H28z" fill="url(#wx2)"/>
+    <path d="M44 102L30 130 50 138" stroke="#8a5530" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <rect x="44" y="118" width="16" height="28" rx="3" fill="#14163a" transform="rotate(-12 52 132)"/><rect x="46" y="121" width="12" height="22" rx="2" fill="#FFD166" transform="rotate(-12 52 132)"/>
+    <circle cx="52" cy="132" r="26" fill="#FFD166" opacity=".16"/>
+    <path d="M78 102l10 44" stroke="#8a5530" stroke-width="9" stroke-linecap="round"/>
+    <path d="M82 146h28l-4 38H86z" fill="#3a1738"/><path d="M88 146c0-10 16-10 16 0" stroke="#3a1738" stroke-width="3" fill="none"/><circle cx="96" cy="164" r="6" fill="#FFB30F"/>
+  </symbol>
+
+  <symbol id="f-trader" viewBox="0 0 110 150">
+    <rect x="46" y="62" width="14" height="14" fill="#5a3320"/>
+    <circle cx="53" cy="50" r="15" fill="#5a3320"/>
+    <path d="M36 48c-3-20 14-28 24-20 14 0 20 16 10 26-4-8-10-12-18-10-8-2-14 0-16 4z" fill="#FFB30F"/>
+    <path d="M30 76q23-10 46 0l6 74H24z" fill="url(#wx3)"/>
+    <path d="M30 86L12 120M76 86l20 34" stroke="#5a3320" stroke-width="10" stroke-linecap="round"/>
+    <rect x="86" y="104" width="12" height="22" rx="2.5" fill="#14163a" transform="rotate(20 92 115)"/><rect x="88" y="107" width="8" height="16" rx="1.5" fill="#FFD166" transform="rotate(20 92 115)"/>
+  </symbol>
+
+  <symbol id="s-stall" viewBox="0 0 360 270">
+    <ellipse cx="180" cy="262" rx="165" ry="8" fill="#000" opacity=".25"/>
+    <rect x="177" y="58" width="6" height="204" fill="#7a4a2c"/>
+    <use href="#f-trader" x="132" y="96" width="96" height="130"/>
+    <path d="M14 84Q180-44 346 84Z" fill="#E5532D"/>
+    <path d="M180 8l-70 76h40zM180 8l30 76h60zM180 8l-130 76h40z" fill="#FFF4E0" opacity=".92"/>
+    <path d="M180 8l-70 76h40z" fill="#FFB30F"/>
+    <g fill="#E5532D"><circle cx="34" cy="86" r="14"/><circle cx="62" cy="86" r="14"/><circle cx="90" cy="86" r="14"/><circle cx="118" cy="86" r="14"/><circle cx="146" cy="86" r="14"/><circle cx="174" cy="86" r="14"/><circle cx="202" cy="86" r="14"/><circle cx="230" cy="86" r="14"/><circle cx="258" cy="86" r="14"/><circle cx="286" cy="86" r="14"/><circle cx="314" cy="86" r="14"/></g>
+    <g fill="#FFF4E0"><circle cx="48" cy="90" r="9"/><circle cx="104" cy="90" r="9"/><circle cx="160" cy="90" r="9"/><circle cx="216" cy="90" r="9"/><circle cx="272" cy="90" r="9"/><circle cx="328" cy="90" r="9"/></g>
+    <rect x="26" y="196" width="308" height="14" rx="3" fill="#7a4a2c"/>
+    <rect x="30" y="210" width="300" height="52" fill="url(#wx2)"/>
+    <g><use href="#p-fabric" x="30" y="130" width="78" height="78"/><use href="#p-basket" x="250" y="136" width="70" height="70"/>
+    <circle cx="118" cy="190" r="10" fill="#E5532D"/><circle cx="136" cy="192" r="10" fill="#d63d1d"/><circle cx="127" cy="180" r="10" fill="#f0613a"/>
+    <ellipse cx="236" cy="184" rx="9" ry="13" fill="#FFB30F"/><path d="M229 174l7-15 7 15z" fill="#13A25B"/>
+    <use href="#p-jar" x="196" y="158" width="38" height="38"/></g>
+    <rect x="268" y="218" width="46" height="34" rx="5" fill="#fff"/><path d="M274 224h12v12h-12zM292 224h16v4h-16zM292 232h8v4h-8zM274 242h8v4h-8zM286 242h22v4H286z" fill="#1a120d"/>
+  </symbol>
+
+  <symbol id="s-cart" viewBox="0 0 330 230">
+    <ellipse cx="170" cy="222" rx="150" ry="7" fill="#000" opacity=".25"/>
+    <path d="M118 150L52 170" stroke="#5a3a1a" stroke-width="7" stroke-linecap="round"/>
+    <rect x="110" y="146" width="200" height="16" rx="4" fill="#7a4a2c"/>
+    <path d="M130 162l-10 40M290 162l10 40" stroke="#5a3a1a" stroke-width="6"/>
+    <path d="M118 146c-6-34 6-46 26-46s34 12 28 46z" fill="#e0b46a"/><path d="M122 104h46l-4 10h-38z" fill="#b8863a"/>
+    <rect x="176" y="108" width="52" height="38" rx="4" fill="#FFB30F"/><path d="M176 122h52M176 134h52" stroke="#c98a00" stroke-width="2"/>
+    <rect x="234" y="86" width="64" height="60" rx="4" fill="#d08a3a"/><path d="M234 106h64M234 126h64" stroke="#8a531a" stroke-width="2"/>
+    <rect x="186" y="82" width="56" height="26" rx="13" fill="url(#wx1)"/><rect x="240" y="64" width="50" height="24" rx="12" fill="url(#wx2)"/>
+    <ellipse cx="210" cy="72" rx="9" ry="13" fill="#FFB30F" transform="translate(-20 6)"/>
+    <circle cx="270" cy="186" r="30" fill="#1a120d"/><circle cx="270" cy="186" r="20" fill="#9a9a9a"/><circle cx="270" cy="186" r="5" fill="#333"/><path d="M270 168v36M252 186h36M257 173l26 26M283 173l-26 26" stroke="#555" stroke-width="2"/>
+    <path d="M52 120l8 36M70 120l-4 36" stroke="#2a3a8a" stroke-width="0"/>
+    <path d="M44 170l-12 42M60 168l12 44" stroke="#1d1d3a" stroke-width="11" stroke-linecap="round"/>
+    <path d="M24 216h20M64 216h20" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+    <path d="M42 78l24 0 10 92-30 0z" fill="url(#wx2)"/>
+    <path d="M70 90L96 142" stroke="#5a3320" stroke-width="10" stroke-linecap="round"/>
+    <path d="M50 88L88 148" stroke="#5a3320" stroke-width="10" stroke-linecap="round"/>
+    <circle cx="56" cy="58" r="14" fill="#5a3320"/><path d="M42 54a14 14 0 0 1 28-2l-4 2z" fill="#FFB30F"/>
+    <rect x="52" y="68" width="10" height="12" fill="#5a3320"/>
+  </symbol>
+
+  <symbol id="s-moto" viewBox="0 0 250 170">
+    <ellipse cx="125" cy="164" rx="100" ry="6" fill="#000" opacity=".25"/>
+    <circle cx="52" cy="132" r="28" fill="#1a120d"/><circle cx="52" cy="132" r="18" fill="#bbb"/><circle cx="52" cy="132" r="5" fill="#333"/>
+    <circle cx="198" cy="132" r="28" fill="#1a120d"/><circle cx="198" cy="132" r="18" fill="#bbb"/><circle cx="198" cy="132" r="5" fill="#333"/>
+    <path d="M52 132L98 100h54l46 32M98 100l30 32h24" stroke="#E5532D" stroke-width="9" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <path d="M150 100l12-28 24-6" stroke="#333" stroke-width="6" stroke-linecap="round" fill="none"/>
+    <path d="M84 96h46v-8H84z" fill="#1a120d"/>
+    <rect x="22" y="58" width="62" height="40" rx="5" fill="#FFB30F"/><path d="M22 74h62" stroke="#c98a00" stroke-width="3"/><path d="M42 58v40M64 58v40" stroke="#c98a00" stroke-width="2"/>
+    <path d="M112 90l-6-44 22-6 10 40z" fill="url(#wx3)"/>
+    <path d="M128 52l34 16" stroke="#5a3320" stroke-width="9" stroke-linecap="round"/>
+    <path d="M112 92l16 38 22 6" stroke="#1d1d3a" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <rect x="114" y="32" width="12" height="12" fill="#5a3320"/><circle cx="120" cy="26" r="14" fill="#13A25B"/><path d="M122 22h14v10h-8z" fill="#0b5a32"/>
+  </symbol>
+</defs>
+</svg>
+
+<div class="prog" id="prog"></div>
+<!-- ===================== NAV ===================== -->
+<nav class="top" id="nav">
+  <div class="wrap">
+    <a href="#top" class="logo"><span class="mark"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 12H6.2z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/><path d="M14 12.2c-.6-.8-3.8-1-3.8.7 0 2 4 1.2 4 3.2 0 1.7-3.4 1.4-4.2.5"/></svg></span>Simbis</a>
+    <div class="links"><a href="#story">How it works</a><a href="#who">Who sells</a><a href="#features">Features</a><a href="#claim">For vendors</a><a href="#trust">Trust</a><a href="#faq">FAQ</a></div>
+    <div class="navr"><div class="lang" id="lang" role="group" aria-label="Language"><button data-l="en" class="on">EN</button><button data-l="fr">FR</button></div><button class="btn btn-p" style="padding:.6rem 1.1rem;font-size:.9rem" data-install>Install free</button></div>
+  </div>
+</nav>
+
+<!-- ===================== HERO ===================== -->
+<header class="hero" id="top">
+  <div class="scenebox">
+    <svg class="scene" viewBox="0 0 1600 760" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <rect width="1600" height="760" fill="url(#sky)"/>
+      <g class="sun"><circle cx="1150" cy="430" r="230" fill="url(#sunG)"/><circle cx="1150" cy="430" r="96" fill="#FFE9A0"/></g>
+      <g opacity=".5" class="cloud"><path d="M0 130q40-40 90-20 30-30 80 0 50-10 60 30H0z" fill="#ffb7a0"/><path d="M400 220q40-30 80-10 26-22 66 0 40-6 50 24H400z" fill="#ffb7a0"/></g>
+      <!-- skyline -->
+      <g fill="#3a1738" opacity=".75">
+        <path d="M0 520V430h60v-40h50v60h70v-90h40v90h80v-50h60v100h70v-70h50v70h90v-110h40v110h100v-60h60v60h80v-80h50v80h120v-50h60v50h100v-70h50v70h120v-40h60v40h110V520z"/>
+        <path d="M300 430v-60l20-26 20 26v60zM1010 440v-80l26-30 26 30v80z"/>
+      </g>
+      <!-- palms -->
+      <g stroke="#2a1030" fill="#2a1030" opacity=".9">
+        <path d="M120 540q4-90 14-150" stroke-width="9" fill="none"/><path d="M134 390q-60-40-100-10M134 390q-40-60-90-50M134 390q30-70 90-50M134 390q60-30 100 8M134 390q10-40 50-60" stroke-width="6" fill="none"/>
+        <path d="M1420 540q-4-100-14-170" stroke-width="9" fill="none"/><path d="M1406 370q-60-40-100-10M1406 370q-40-60-90-50M1406 370q30-70 90-50M1406 370q60-30 100 8" stroke-width="6" fill="none"/>
+      </g>
+      <!-- mid stalls -->
+      <g opacity=".85">
+        <use href="#s-stall" x="520" y="400" width="190" height="143"/><use href="#s-stall" x="720" y="392" width="200" height="150"/>
+        <use href="#s-stall" x="920" y="404" width="180" height="135"/><use href="#s-stall" x="1110" y="396" width="196" height="147"/>
+        <use href="#s-stall" x="1310" y="408" width="176" height="132"/>
+      </g>
+      <!-- ground -->
+      <path d="M0 540h1600v220H0z" fill="url(#gnd)"/>
+      <path d="M0 540h1600" stroke="#FFB30F" stroke-opacity=".35" stroke-width="2"/>
+      <g stroke="#FFB30F" stroke-opacity=".3" stroke-width="4" stroke-dasharray="40 40"><path d="M0 690h1600"/></g>
+      <!-- foreground people (walk) -->
+      <g class="cartm"><g class="bob"><use href="#s-cart" x="0" y="470" width="300" height="209"/></g></g>
+      <g class="walk"><g class="bob"><use href="#f-woman" x="0" y="400" width="130" height="314"/></g></g>
+      <g class="walk2"><g class="bob"><use href="#f-shopper" x="0" y="410" width="120" height="290"/></g></g>
+      <g class="drive"><use href="#s-moto" x="0" y="560" width="230" height="156"/></g>
+      <!-- hero stall front-left -->
+      <g><use href="#s-stall" x="360" y="420" width="330" height="248"/></g>
+      <g class="bob"><use href="#f-shopper" x="700" y="430" width="140" height="338"/></g>
+      <g><use href="#f-woman" x="880" y="445" width="140" height="338"/></g>
+    </svg>
+    <img class="photo" src="images/hero-market.jpg" alt="" onload="this.parentNode.classList.add('hasph')" onerror="this.remove()">
+  </div>
+  <div class="shade"></div>
+  <div class="wrap">
+    <div>
+      <span class="pill rv"><span class="dot"></span>Built in Cameroon · Founding vendors joining now</span>
+      <h1 class="rv d1">Every market. Every vendor. <em>One pocket.</em></h1>
+      <p class="lead rv d2">Simbis turns your phone into the busiest market in town. See real products from vendors near you, watch them in action, and message them on WhatsApp — in one tap.</p>
+      <div class="cta rv d3">
+        <button class="btn btn-p pulse" data-install><svg class="ic" viewBox="0 0 24 24"><path d="M12 3v12m0 0l-4-4m4 4l4-4M5 21h14"/></svg>Install Simbis — it's free</button>
+        <a href="#story" class="btn btn-g">See how it works ↓</a>
+      </div>
+      <div class="proof rv d4">
+        <div class="faces"><i style="background:#FFB30F">A</i><i style="background:#13A25B">M</i><i style="background:#E5532D">K</i><i style="background:#FFD166">N</i><i style="background:#fff">+</i></div>
+        <span><b>70+ founding vendors</b> are setting up their stores</span>
+      </div>
+    </div>
+    <div class="hstage" id="hstage">
+      <div class="notif n1" id="n1"><i style="background:#fde8c4">🧵</i><div><b>Ankara fabric · 6 yards</b><small>Bafoussam · just posted</small></div></div>
+      <div class="notif n2" id="n2"><i style="background:#d6f7e2">💬</i><div><b>Amina replied on WhatsApp</b><small>“Yes, it's in stock!”</small></div></div>
+      <div class="notif n3" id="n3"><i style="background:#ffe0d3">🍍</i><div><b>Fresh pineapples · Yaoundé</b><small>12 people saved this</small></div></div>
+      <div class="phone hphone" id="hphone"><div class="pscr" id="heroScr"></div></div>
+      <div class="taphint" id="tapHint">👆 Tap to try it</div>
+    </div>
+  </div>
+  <div class="ticker" aria-hidden="true"><div class="tk" id="tk"></div></div>
+</header>
+
+<!-- ===================== STORY ===================== -->
+<section class="pad story" id="story">
+  <div class="wrap">
+    <div class="center" style="margin-bottom:3rem">
+      <span class="eyebrow rv">Discover. Showcase. Connect.</span>
+      <h2 class="rv d1">From her stall to your screen —<br>in five scrolls.</h2>
+      <p class="sub rv d2">Keep scrolling. The phone shows exactly what happens at every step, for the vendor and for the shopper.</p>
+    </div>
+    <div class="sgrid">
+      <div class="sticky"><div class="glow"></div><div class="phone"><div class="pscr" id="storyScr"></div></div></div>
+      <div>
+        <div class="stp on" data-s="store"><div class="n">01</div><h3>She opens her store in minutes</h3><p>No website. No developer. One account becomes a full storefront with a logo, a shareable link and a Verified Business badge once reviewed.</p><ul><li>One main store with departments for every product line</li><li>Add products with photos, price and stock status</li><li>Same login to shop and to sell</li></ul></div>
+        <div class="stp" data-s="reel"><div class="n">02</div><h3>Her goods come alive in motion</h3><p>Short vertical videos show the fabric swaying, the phone's screen, the fruit being cut. People buy what they can see in action.</p><ul><li>Post demos that link straight to the product</li><li>Followers see new videos first</li><li>Only your own, authorised content</li></ul></div>
+        <div class="stp" data-s="explore"><div class="n">03</div><h3>Shoppers find her, nearby</h3><p>People browse and search by what they need — fashion, phones, home, beauty, food. No sign-up wall just to look around.</p><ul><li>Search by product, store or keyword</li><li>Filter by category, price and availability</li><li>Save, like and follow favourites</li></ul></div>
+        <div class="stp" data-s="product"><div class="n">04</div><h3>Clear price. Real reviews. One big button.</h3><p>Photos, specifications, availability and the vendor's identity — everything a buyer asks first, answered before they message.</p><ul><li>Separate product and store reviews</li><li>Verified-business badge when earned</li><li>“Contact Vendor” opens WhatsApp instantly</li></ul></div>
+        <div class="stp" data-s="updates"><div class="n">05</div><h3>The conversation stays where you love it</h3><p>Chat on WhatsApp, agree price and delivery directly — just like you already do. Simbis brings the customers; you close the sale.</p><ul><li>Status updates from stores you follow</li><li>Vendors record real outcomes themselves</li><li>No hidden fees, no forced checkout</li></ul></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== BEFORE / AFTER ===================== -->
+<section class="pad light bogo" style="background-color:var(--cream)">
+  <div class="wrap center">
+    <span class="eyebrow rv">Why vendors are switching</span>
+    <h2 class="rv d1">Your best customers are scrolling right now.<br>Are they scrolling past you?</h2>
+    <div class="ba" style="text-align:left">
+      <div class="pane b rv"><h3>😩 Selling today</h3><ul><li>Photos vanish from WhatsApp status after 24 hours</li><li>Answering “how much?” fifty times a day</li><li>No idea who looked, who liked, who almost bought</li><li>Hard to be found by people outside your contacts</li></ul></div>
+      <div class="pane a rv d2"><h3>🚀 Selling with Simbis</h3><ul><li>A permanent store link you can paste anywhere</li><li>Prices, photos and stock status always on display</li><li>See views, follows and contact clicks per product</li><li>New shoppers discover you through search and videos</li></ul></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== PERSONAS ===================== -->
+<section class="pad" id="who" style="background:var(--night2)">
+  <div class="wrap center">
+    <span class="eyebrow rv">Real people. Real goods.</span>
+    <h2 class="rv d1">Built for everyone who sells something you can hold.</h2>
+    <p class="sub rv d2">Market stalls, shops, farms, wholesalers, riders — if it's a physical product, it belongs on Simbis.</p>
+    <div class="pg" style="text-align:left">
+      <article class="pcard rv"><div class="psc"><svg class="scene" viewBox="0 0 400 230" preserveAspectRatio="xMidYMax slice"><rect width="400" height="230" fill="url(#sky)"/><circle cx="320" cy="120" r="60" fill="url(#sunG)"/><rect y="195" width="400" height="40" fill="#2a1410"/><use href="#s-stall" x="30" y="2" width="340" height="255"/></svg><img class="photo" src="images/persona-trader.jpg" alt="" onload="this.previousElementSibling.style.opacity=0" onerror="this.remove()"></div><div class="tx"><h3>The market trader</h3><p>Fabrics, foodstuff, household goods — now open after the market closes.</p><div class="tags"><span>Fabrics</span><span>Foodstuff</span><span>Home</span></div></div></article>
+      <article class="pcard rv d1"><div class="psc"><svg class="scene" viewBox="0 0 400 230" preserveAspectRatio="xMidYMax slice"><rect width="400" height="230" fill="url(#sky)"/><circle cx="80" cy="110" r="60" fill="url(#sunG)"/><rect y="190" width="400" height="40" fill="#2a1410"/><use href="#s-cart" x="40" y="10" width="320" height="223"/></svg><img class="photo" src="images/persona-wholesale.jpg" alt="" onload="this.previousElementSibling.style.opacity=0" onerror="this.remove()"></div><div class="tx"><h3>The wholesaler</h3><p>Move stock faster. Show bulk goods and let retailers message you directly.</p><div class="tags"><span>Bulk</span><span>Groceries</span><span>Packaged food</span></div></div></article>
+      <article class="pcard rv d2"><div class="psc"><svg class="scene" viewBox="0 0 400 230" preserveAspectRatio="xMidYMax slice"><rect width="400" height="230" fill="url(#sky)"/><circle cx="320" cy="100" r="60" fill="url(#sunG)"/><rect y="190" width="400" height="40" fill="#2a1410"/><use href="#s-moto" x="70" y="30" width="270" height="184"/></svg><img class="photo" src="images/persona-delivery.jpg" alt="" onload="this.previousElementSibling.style.opacity=0" onerror="this.remove()"></div><div class="tx"><h3>The neighbourhood shop</h3><p>Customers find you, ask on WhatsApp, and you arrange pickup or delivery your way.</p><div class="tags"><span>Shops</span><span>Local delivery</span><span>Accessories</span></div></div></article>
+      <article class="pcard rv"><div class="psc"><svg class="scene" viewBox="0 0 400 230" preserveAspectRatio="xMidYMax slice"><rect width="400" height="230" fill="url(#sky)"/><circle cx="90" cy="110" r="64" fill="url(#sunG)"/><rect y="200" width="400" height="30" fill="#2a1410"/><use href="#f-woman" x="150" y="-60" width="130" height="314"/><use href="#p-sack" x="300" y="140" width="80" height="80"/><use href="#p-basket" x="20" y="150" width="80" height="80"/></svg><img class="photo" src="images/persona-farmer.jpg" alt="" onload="this.previousElementSibling.style.opacity=0" onerror="this.remove()"></div><div class="tx"><h3>The farmer & producer</h3><p>Fresh produce, cocoa, maize, shea — sell straight to people who want it.</p><div class="tags"><span>Agriculture</span><span>Fresh produce</span><span>Personal care</span></div></div></article>
+      <article class="pcard rv d1"><div class="psc"><svg class="scene" viewBox="0 0 400 230" preserveAspectRatio="xMidYMax slice"><rect width="400" height="230" fill="url(#sky)"/><circle cx="320" cy="110" r="60" fill="url(#sunG)"/><rect y="200" width="400" height="30" fill="#2a1410"/><use href="#f-shopper" x="140" y="-60" width="130" height="314"/><use href="#p-phone" x="270" y="100" width="100" height="100"/><use href="#p-laptop" x="30" y="110" width="100" height="100"/><use href="#p-head" x="60" y="40" width="70" height="70"/></svg><img class="photo" src="images/persona-tech.jpg" alt="" onload="this.previousElementSibling.style.opacity=0" onerror="this.remove()"></div><div class="tx"><h3>The tech & electronics seller</h3><p>Specs, storage options and prices — shoppers compare, then chat with you.</p><div class="tags"><span>Phones</span><span>Laptops</span><span>Accessories</span></div></div></article>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== FEATURES ===================== -->
+<section class="pad story" id="features">
+  <div class="wrap center">
+    <span class="eyebrow rv">Everything in one app</span>
+    <h2 class="rv d1">Small tools. Serious business.</h2>
+    <div class="bento" style="text-align:left" id="bento">
+      <div class="bx s3 rv"><div class="vis2"><div class="tree"><div class="m">🏪 Adèle's Fabrics (main store)</div><div class="kids"><span>Ankara</span><span>Lace</span><span>Accessories</span><span>Bulk</span></div></div></div><h3>One store, many departments</h3><p>Organise a big business under one brand. Every department gets its own shareable link.</p></div>
+      <div class="bx s3 rv d1"><div class="vis2"><div class="mv"><div class="play"><svg class="ic" style="stroke:none;fill:currentColor"><use href="#i-play"/></svg></div><small>Fresh Ankara 🔥</small></div></div><h3>Videos that sell</h3><p>Show your product in use. Short vertical demos link directly to the item.</p><span class="tag-soon">Next release</span></div>
+      <div class="bx s2 rv"><div class="vis2"><div class="kp"><div><small>Views</small><b data-count="1280">0</b></div><div><small>Contact clicks</small><b data-count="143">0</b></div><div class="conf"><small>Sales you confirmed</small><b>You decide ✓</b></div></div></div><h3>Know what works</h3><p>Clicks aren't sales — and we never pretend they are.</p></div>
+      <div class="bx s2 rv d1"><div class="vis2"><div class="chatv"><div class="bub l">Hi! Is the red Ankara still available? 🙏</div><div class="bub r">Yes! 6 yards, 18,000 FCFA 😊</div><div class="bub l">Can I pick up today?</div><div class="bub r">Sure — see you at 4pm ✅</div></div></div><h3>WhatsApp, not walls</h3><p>Customers message you where you already work. We never read your private chats.</p></div>
+      <div class="bx s2 rv d2"><div class="vis2"><div class="badges"><div class="bdg"><i style="background:#3b82f6">✓</i><div><b>Verified Business</b><small>Identity reviewed separately</small></div></div><div class="bdg"><i style="background:var(--emerald)">🎓</i><div><b>Certified Vendor</b><small>Completed Simbis Academy</small></div></div></div></div><h3>Two badges. Two meanings.</h3><p>Training never pretends to be verification.</p></div>
+      <div class="bx s2 rv"><div class="vis2"><div class="donut"></div></div><h3>Vendor Academy</h3><p>Short lessons on selling online, with a certificate you can show.</p><span class="tag-soon">Coming</span></div>
+      <div class="bx s2 rv d1"><div class="vis2"><div class="gen"><div></div><div></div><div></div></div></div><h3>AI Marketing Studio</h3><p>Posters, captions and promo scripts — you review before anything goes live.</p><span class="tag-soon">Coming</span></div>
+      <div class="bx s2 rv d2"><div class="vis2"><div style="text-align:center"><div class="stars">★★★★★</div><div style="font-family:var(--display);font-size:2rem;font-weight:800">4.7</div><small style="opacity:.7">Product & store reviews, kept separate</small></div></div><h3>Reviews that mean something</h3><p>Abuse-resistant, moderated, and honest about what they prove.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== ROADMAP ===================== -->
+<section class="pad light bogo" style="background-color:var(--cream)">
+  <div class="wrap center">
+    <span class="eyebrow rv">Honest roadmap</span>
+    <h2 class="rv d1">Launching small. Growing with you.</h2>
+    <p class="sub rv d2">Founding vendors shape what we build next. Here's what's live and what's coming.</p>
+    <div class="road">
+      <div class="rd now rv"><span class="lab">Pilot · now</span><h4>Open your store</h4><ul><li>Unified account, shop &amp; sell</li><li>Main store + departments</li><li>Product catalogue with photos</li><li>Search &amp; category browsing</li><li>WhatsApp contact</li><li>Install as an app</li></ul></div>
+      <div class="rd rv d1"><span class="lab">Next</span><h4>Get people talking</h4><ul><li>Follows, likes, comments, saves</li><li>Product &amp; store reviews</li><li>Short product videos</li><li>Richer analytics</li></ul></div>
+      <div class="rd rv d2"><span class="lab">Later</span><h4>Grow your business</h4><ul><li>Vendor Academy &amp; certificates</li><li>Verified Business badge</li><li>Promotions &amp; premium tools</li><li>AI Marketing Studio</li></ul></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== TRUST ===================== -->
+<section class="pad story" id="trust">
+  <div class="wrap center">
+    <span class="eyebrow rv">Honest by design</span>
+    <h2 class="rv d1">You deal directly. We keep it clear.</h2>
+    <div class="tg2">
+      <div class="tc rv"><div class="e">🤝</div><h3>Direct transactions</h3><p>You agree price, payment and delivery with the vendor. Simbis doesn't handle checkout or shipping.</p></div>
+      <div class="tc rv d1"><div class="e">🔒</div><h3>Your privacy</h3><p>Vendors don't see your personal details just because you viewed a product. We collect only what we need.</p></div>
+      <div class="tc rv d2"><div class="e">🛡️</div><h3>Report &amp; moderation</h3><p>See something suspicious? Report it. Our team reviews cases and can remove listings or suspend accounts.</p></div>
+      <div class="tc rv d3"><div class="e">📦</div><h3>Goods only</h3><p>Phones, fashion, food, furniture, farm produce. No service listings — keeping the market focused and clear.</p></div>
+    </div>
+    <div class="stats">
+      <div class="stat rv"><b data-count="70" data-suf="+">0</b><span>founding vendors committed</span></div>
+      <div class="stat rv d1"><b data-count="8">0</b><span>goods categories at launch</span></div>
+      <div class="stat rv d2"><b data-count="0" data-suf=" FCFA">0</b><span>to join the pilot</span></div>
+      <div class="stat rv d3"><b data-count="1">0</b><span>tap to reach a vendor</span></div>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== CLAIM / SIGNUP ===================== -->
+<section class="pad light bogo" id="claim" style="background-color:var(--cream)">
+  <div class="wrap claim">
+    <div>
+      <span class="eyebrow rv">For vendors</span>
+      <h2 class="rv d1">See your store before it exists.</h2>
+      <p class="sub rv d2">Type your shop name and watch your Simbis storefront take shape. Then join the founding vendor list — it takes one minute.</p>
+      <div class="prev rv d3" id="prev">
+        <div class="pv-ban"></div>
+        <div class="pv-av" id="pvAv">S</div>
+        <h4 id="pvName">Your Shop</h4>
+        <span class="lk" id="pvLink">simbis.app/your-shop</span>
+        <span class="vb2">Verification pending</span>
+        <div class="pv-t"><div style="background:linear-gradient(135deg,#7a2a4a,#E5532D)"><svg viewBox="0 0 100 100"><use href="#p-dress"/></svg></div><div style="background:linear-gradient(135deg,#2a1030,#6b2a6b)"><svg viewBox="0 0 100 100"><use href="#p-phone"/></svg></div><div style="background:linear-gradient(135deg,#8a531a,#FFB30F)"><svg viewBox="0 0 100 100"><use href="#p-basket"/></svg></div></div>
+      </div>
+      <p class="eg">Example link — final domain to be confirmed</p>
+    </div>
+    <form class="cform rv d2" id="cform" novalidate>
+      <div class="fields">
+        <h3>Join the founding vendors</h3>
+        <label for="shop">Shop name</label>
+        <input id="shop" name="shop" autocomplete="organization" placeholder="e.g. Adèle's Fabrics" data-ph-fr="ex. Adèle's Fabrics">
+        <label>Your store link (example)</label>
+        <div class="link"><span>simbis.app/</span><input id="slug" readonly value="your-shop" aria-label="Store link"></div>
+        <label for="cname">Your name</label>
+        <input id="cname" name="cname" autocomplete="name">
+        <label for="city">City</label>
+        <select id="city" name="city"><option value="" selected disabled>Choose your city</option><option>Douala</option><option>Yaoundé</option><option>Bafoussam</option><option>Bamenda</option><option>Limbe</option><option>Kribi</option><option>Garoua</option><option>Another city</option></select>
+        <label for="sells">What do you mainly sell?</label>
+        <select id="sells" name="sells"><option value="" selected disabled>Choose a category</option><option>Fashion &amp; wax prints</option><option>Phones &amp; electronics</option><option>Footwear</option><option>Groceries &amp; packaged food</option><option>Furniture</option><option>Home &amp; kitchen</option><option>Personal care</option><option>Farm produce</option><option>Other physical goods</option></select>
+        <label for="phone">WhatsApp number</label>
+        <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+237 6XX XX XX XX">
+        <button class="btn btn-p pulse" type="submit">Join the founding vendors →</button>
+        <small>Free to join · No payment · Physical goods only</small>
+      </div>
+      <div class="ok" id="ok">🎉 Thank you! The Simbis team will be in touch to set up your store with you.</div>
+    </form>
+  </div>
+</section>
+
+<!-- ===================== INSTALL ===================== -->
+<section class="pad install bogo" id="install">
+  <div class="wrap ig">
+    <div>
+      <span class="eyebrow" style="color:var(--sun)">Get the app</span>
+      <h2 class="rv">Put Simbis on your home screen.</h2>
+      <p class="sub rv d1" style="color:#fff;opacity:.95">No app store. No heavy download. It's a modern web app that installs in seconds and opens like any other app.</p>
+      <div class="os rv d2" role="tablist"><button class="on" data-os="android" role="tab">Android</button><button data-os="ios" role="tab">iPhone</button><button data-os="desk" role="tab">Laptop</button></div>
+      <ol class="how" data-for="android" data-fr="<li><span>Touchez <b>Installer Simbis</b> ci-dessous, puis <b>Installer</b> quand on vous le demande.</span></li><li><span>Pas de fenêtre ? Ouvrez le menu Chrome <b>⋮</b> → <b>Installer l’application</b> / <b>Ajouter à l’écran d’accueil</b>.</span></li><li><span>Ouvrez <b>Simbis</b> depuis votre écran d’accueil. C’est tout !</span></li>"><li><span>Tap <b>Install Simbis</b> below, then <b>Install</b> when asked.</span></li><li><span>No prompt? Open the Chrome menu <b>⋮</b> → <b>Install app</b> / <b>Add to Home screen</b>.</span></li><li><span>Open <b>Simbis</b> from your home screen. That's it!</span></li></ol>
+      <ol class="how" data-for="ios" hidden data-fr="<li><span>Ouvrez cette page dans <b>Safari</b>.</span></li><li><span>Touchez l’icône <b>Partager</b> (carré avec une flèche).</span></li><li><span>Choisissez <b>Sur l’écran d’accueil</b>, puis <b>Ajouter</b>.</span></li>"><li><span>Open this page in <b>Safari</b>.</span></li><li><span>Tap the <b>Share</b> icon (square with an arrow).</span></li><li><span>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</span></li></ol>
+      <ol class="how" data-for="desk" hidden data-fr="<li><span>Utilisez Chrome ou Edge.</span></li><li><span>Cliquez sur l’<b>icône d’installation</b> dans la barre d’adresse, ou utilisez le bouton ci-dessous.</span></li><li><span>Lancez Simbis comme n’importe quelle application de bureau.</span></li>"><li><span>Use Chrome or Edge.</span></li><li><span>Click the <b>install icon</b> in the address bar, or use the button below.</span></li><li><span>Launch Simbis like any desktop app.</span></li></ol>
+      <div class="cta"><button class="btn btn-p pulse" data-install>⬇ Install Simbis</button></div>
+      <p id="note" style="font-size:.88rem;opacity:.9">Works on phones, tablets and laptops.</p>
+    </div>
+    <div class="hs"><div class="phone"><div class="pscr"><div class="ahs"><div class="app"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 12H6.2z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/><path d="M14 12.2c-.6-.8-3.8-1-3.8.7 0 2 4 1.2 4 3.2 0 1.7-3.4 1.4-4.2.5"/></svg></div><b style="font-family:var(--display);font-size:20px">Simbis</b><small style="opacity:.7">Discover. Showcase. Connect.</small><div class="sheet"><b>Add to Home Screen</b><div><span class="mark" style="width:28px;height:28px;border-radius:8px"><svg viewBox="0 0 24 24" style="width:16px;height:16px"><path d="M5 8h14l-1.2 12H6.2z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg></span>Simbis</div><div style="background:var(--saffron);justify-content:center;font-weight:800">Add</div></div></div></div></div></div>
+  </div>
+</section>
+
+<!-- ===================== FAQ ===================== -->
+<section class="pad light bogo" id="faq" style="background-color:var(--cream)">
+  <div class="wrap">
+    <div class="center"><span class="eyebrow rv">Questions</span><h2 class="rv d1">Good to know before you start.</h2></div>
+    <div class="faq">
+      <details class="rv"><summary>Do I need an account to browse?</summary><p>No. Browse stores and products freely. You only sign in to follow, like, comment, save or review.</p></details>
+      <details class="rv"><summary>Can I buy directly in the app?</summary><p>Not for now. You contact the vendor (usually on WhatsApp) and agree the details with them directly. Simbis doesn't process checkout or manage delivery.</p></details>
+      <details class="rv"><summary>I want to sell. Do I need a second account?</summary><p>No. Use the same account and complete vendor setup. You can still shop, follow and review like anyone else.</p></details>
+      <details class="rv"><summary>Is it really free for vendors?</summary><p>Joining the founding pilot is free. We'll show value first. Any future paid options — more listing capacity, premium tools — will be optional and announced clearly.</p></details>
+      <details class="rv"><summary>Can I sell services like haircuts or repairs?</summary><p>Not at the moment. Simbis is for physical goods only: phones, clothing, food, furniture, farm produce and more.</p></details>
+      <details class="rv"><summary>Will you read my WhatsApp messages?</summary><p>No. A normal contact link simply opens a chat. Any future messaging integration would be optional, authorised by you and revocable at any time.</p></details>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== FINAL ===================== -->
+<section class="final story">
+  <div class="wrap">
+    <h2 class="rv" style="font-size:clamp(2.3rem,5.6vw,4.4rem)">Your next favourite product<br>is one tap away.</h2>
+    <p class="sub rv d1" style="margin:0 auto">Shoppers: discover. Vendors: get found. Join the founding community today.</p>
+    <div class="cta rv d2" style="justify-content:center"><button class="btn btn-p pulse" data-install>Install Simbis free</button><a class="btn btn-g" href="#claim">I sell things →</a></div>
+  </div>
+  <div class="fs"><svg viewBox="0 0 1600 300" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><rect y="230" width="1600" height="70" fill="#0b0705"/>
+    <use href="#f-woman" x="140" y="-10" width="110" height="266"/><use href="#s-stall" x="300" y="20" width="300" height="225"/><use href="#f-shopper" x="620" y="0" width="110" height="266"/><use href="#s-cart" x="790" y="40" width="280" height="195"/><use href="#s-moto" x="1110" y="70" width="210" height="143"/><use href="#f-woman" x="1340" y="-6" width="110" height="266"/></svg></div>
+  <div class="kente"></div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div class="fg">
+      <div><a href="#top" class="logo" style="margin-bottom:.8rem"><span class="mark"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 12H6.2z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg></span>Simbis</a><p>Local goods discovery and vendor storefronts, built in Cameroon.</p></div>
+      <div><h6>Explore</h6><a href="#story">How it works</a><a href="#who">Who sells</a><a href="#features">Features</a><a href="#faq">FAQ</a></div>
+      <div><h6>Company</h6><a href="#trust">Trust &amp; safety</a><a href="#">Terms</a><a href="#">Privacy</a><a href="#">Contact support</a></div>
+    </div>
+    <p class="legal">Product transactions are arranged directly between customers and vendors; Simbis does not process buyer payments or manage delivery. Illustrations, vendor names, prices and statistics shown are samples. © 2026 Simbis.</p>
+  </div>
+</footer>
+
+<div class="bar" id="bar" role="dialog" aria-label="Install Simbis"><span class="mark"><svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 12H6.2z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/></svg></span><p>Get Simbis<small>Free · installs in seconds</small></p><button class="btn btn-p" data-install>Install</button><button class="x" id="barX" aria-label="Dismiss">×</button></div>
+<div class="toast" id="toast" role="status"></div>
+<a class="fab" id="fab" href="https://wa.me/" target="_blank" rel="noopener" aria-label="Chat with Simbis on WhatsApp"><svg viewBox="0 0 24 24"><use href="#i-wa"/></svg><span>Talk to us</span></a>
+
+<script>
+(function(){
+const $=(s,c=document)=>c.querySelector(s),$$=(s,c=document)=>[...c.querySelectorAll(s)];
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ic=(n,c='')=>`<svg class="ic ${c}" viewBox="0 0 24 24"><use href="#i-${n}"/></svg>`;
+const markSvg='<svg viewBox="0 0 24 24"><path d="M5 8h14l-1.2 12H6.2z"/><path d="M9 8V6.5a3 3 0 0 1 6 0V8"/><path d="M14 12.2c-.6-.8-3.8-1-3.8.7 0 2 4 1.2 4 3.2 0 1.7-3.4 1.4-4.2.5"/></svg>';
+const tick='<span class="vtick">'+ic('check')+'</span>';
+
+/* ticker */
+const words=['Fashion & Wax Prints','Phones & Electronics','Footwear','Fresh Groceries','Packaged Food','Furniture','Home & Kitchen','Personal Care','Farm Produce'];
+$('#tk').innerHTML=[...words,...words].map(w=>`<span>${w}</span>`).join('');
+
+/* ----- product data ----- */
+const P=[
+ {n:'Ankara Wrap Dress',p:'18,000',s:'Mode Afrique',l:'2.3K',sym:'p-dress',bg:'linear-gradient(135deg,#7a2a4a,#E5532D)',ph:'p-dress',h:150},
+ {n:'Samsung Galaxy A15',p:'95,000',s:'TechZone Douala',l:'1.8K',sym:'p-phone',bg:'linear-gradient(135deg,#2a1030,#6b2a6b)',ph:'p-phone',h:118},
+ {n:'Street Sneakers',p:'22,500',s:'Kicks 237',l:'1.2K',sym:'p-shoe',bg:'linear-gradient(135deg,#0b5a32,#13A25B)',ph:'p-shoe',h:126},
+ {n:'Wireless Headphones',p:'45,000',s:'Gadget Hub',l:'987',sym:'p-head',bg:'linear-gradient(135deg,#3a1738,#8a2f4a)',ph:'p-head',h:150},
+ {n:'Woven Basket Set',p:'6,000',s:'Marché Artisan',l:'644',sym:'p-basket',bg:'linear-gradient(135deg,#8a531a,#FFB30F)',ph:'p-basket',h:118},
+ {n:'Laptop 14"',p:'310,000',s:'ByteShop',l:'2.1K',sym:'p-laptop',bg:'linear-gradient(135deg,#1d1410,#E5532D)',ph:'p-laptop',h:126},
+ {n:'Raw Shea Butter',p:'3,500',s:'Nature Kribi',l:'530',sym:'p-jar',bg:'linear-gradient(135deg,#a8580f,#FFD166)',ph:'p-jar',h:140},
+ {n:'Carved Wooden Stool',p:'15,000',s:'Bois d\'Afrique',l:'412',sym:'p-stool',bg:'linear-gradient(135deg,#4a2418,#a85d24)',ph:'p-stool',h:118}
+];
+const art=(x,h)=>`<div class="art" style="height:${h}px;background:${x.bg}"><svg class="pi" viewBox="0 0 100 100"><use href="#${x.sym}"/></svg><img src="images/${x.ph}.jpg" alt="" onerror="this.remove()"></div>`;
+const card=x=>`<div class="pc2"><span class="sv">${ic('bm')}Save</span>${art(x,x.h)}<div class="meta"><b>${x.n}</b><em>FCFA ${x.p}</em><div class="st"><i></i>${x.s} ${tick}<span>${ic('heart')}${x.l}</span></div></div></div>`;
+const nav=(a)=>`<div class="bn"><a class="${a=='home'?'on':''}">${ic('home')}Home</a><a class="${a=='explore'?'on':''}">${ic('explore')}Explore</a><a class="plus">${ic('plus')}</a><a class="${a=='updates'?'on':''}"><span class="bell3">${ic('bell')}</span>Updates</a><a class="${a=='profile'?'on':''}">${ic('user')}Profile</a></div>`;
+const sb=`<div class="sb"><span>9:41</span><span>▂▄▆ ▮</span></div>`;
+const head=(sub)=>`<div class="ah"><div class="lg"><span class="mark">${markSvg}</span><div><b>Simbis</b><small>${sub||'Discover. Showcase. Connect.'}</small></div></div><span class="cir">${ic('bell')}<u></u></span><span class="av"></span></div>`;
+
+/* ----- screens ----- */
+function explore(auto){
+  const A=[0,2,4,6].map(i=>card(P[i])).join(''),B=[1,3,5,7].map(i=>card(P[i])).join('');
+  return `<div class="scr" data-s="explore">${sb}${head()}<div class="sr">${ic('search')}Search products, stores or keywords…</div>
+  <div class="ch"><b>All</b><span>Fashion</span><span>Electronics</span><span>Home</span><span>Beauty</span></div>
+  <div class="body"><div class="feed ${auto?'auto':''}"><div class="col"><div class="colin">${A}${A}</div></div><div class="col"><div class="colin">${B}${B}</div></div></div></div>${nav('explore')}</div>`;
+}
+function product(){
+  const x=P[0];
+  return `<div class="scr" data-s="product"><div class="pd-hero"><span class="back">${ic('back')}</span><span class="pd-save">${ic('bm')}Save</span><span class="cnt">▣ 1/4</span><div class="art" style="background:${x.bg}"><svg class="pi" viewBox="0 0 100 100"><use href="#p-dress"/></svg><img src="images/p-dress.jpg" alt="" onerror="this.remove()"></div></div>
+  <div class="pd-in"><div class="row"><span class="sav">MA</span><div><b style="font-size:12px">Mode Afrique ${tick}</b><div style="font-size:9px;opacity:.65">Fashion Store · 12.5K followers</div></div><span class="vis">${ic('store')}Visit Store</span></div>
+  <h4>Ankara Wrap Dress</h4><div class="price">FCFA 18,000<s>FCFA 24,000</s><span>-25%</span></div>
+  <div style="font-size:10px;margin-top:3px;display:flex;gap:4px;align-items:center;color:var(--saffron)">${ic('star')}<b style="color:#fff">4.7</b><span style="opacity:.7;color:#fff">(842 reviews)</span></div>
+  <div class="acc"><div>${ic('doc')}Product description<span>${ic('down')}</span></div><div>${ic('cog')}Specifications<span style="background:#33241c;padding:2px 7px;border-radius:99px;font-size:8.5px">Tap to view</span></div><div>${ic('truck')}Availability<span>${ic('down')}</span></div></div>
+  <div class="btns"><a class="b1">${ic('wa')}Contact Vendor</a><a class="b2">${ic('store')}Visit Store</a></div></div></div>`;
+}
+function reel(){
+  return `<div class="scr" data-s="reel"><div class="reel"><svg class="rs" viewBox="0 0 360 270"><use href="#s-stall" width="360" height="270"/></svg><img src="images/reel-bg.jpg" alt="" onerror="this.remove()"></div>
+  <div class="rtop">${sb}<div class="ah"><div class="lg"><span class="mark">${markSvg}</span><div><b>Simbis</b></div></div><span class="cir">${ic('search')}</span><span class="cir">${ic('bell')}<u></u></span></div><div class="tabs"><span>For You</span><span>Following</span></div>
+  <div class="rt"><h5>Fresh Ankara,<br><em>just landed.</em></h5><p>Shop • Show • Sell</p></div></div>
+  <div class="rail"><div>${ic('heart')}12.4K</div><div>${ic('chat')}643</div><div>${ic('share')}1.2K</div><div>${ic('bm')}2.1K</div></div>
+  <div class="rbot"><div class="row"><span class="ava"><span class="mark">${markSvg}</span></span><b style="font-size:11px">Mode Afrique ${tick}</b><span class="fol">Follow</span></div><p>New wax prints this week. Vibrant colours, premium cotton 💛</p>
+  <div class="tg"><span>🧵 Fabrics</span><span>🏷 Deals</span><span>📍 Bafoussam</span></div>
+  <div class="btns"><a class="b1">${ic('store')}View Product</a><a class="b2" style="background:rgba(0,0,0,.3)">${ic('wa')}Contact</a></div>
+  <div class="ver">${ic('check')}Verified Business &nbsp;|&nbsp; 98% positive</div></div></div>`;
+}
+function store(){
+  return `<div class="scr" data-s="store">${sb}${head('Your store')}
+  <div class="pf"><div class="ring"><div>Adèle's<br>FABRICS</div></div><div><h4>Adèle's Fabrics</h4><small>@adelefabrics</small><span class="vb">${ic('check')}Verified Business</span></div></div>
+  <div class="stats3"><div><b>48</b><span>Products</span></div><div><b>1.2K</b><span>Followers</span></div><div><b>8</b><span>Following</span></div></div>
+  <div class="pbtn"><a>Edit Store</a><a>${ic('share')}Share</a><a>${ic('cog')}</a></div>
+  <div class="h6">Suggested stores<span>See all →</span></div>
+  <div class="sug"><div><i style="background:#E5532D"></i><b>MegaDeals</b>@megadeals<em>Follow</em></div><div><i style="background:#13A25B"></i><b>HomeEssentials</b>@homeess<em>Follow</em></div><div><i style="background:#FFB30F"></i><b>NatureVibes</b>@nature<em>Follow</em></div></div>
+  <div class="tabs2"><span>Products</span><span>Videos</span><span>About</span></div>
+  <div class="body"><div class="feed"><div class="col">${card(P[0])}</div><div class="col">${card({...P[4],n:'Ankara Fabric 6 yards',sym:'p-fabric',ph:'p-fabric',h:118})}</div></div></div>${nav('profile')}</div>`;
+}
+function updates(){
+  const ch=(i,bg,n,m,t,u)=>`<div class="chat"><div class="ci" style="background:${bg}">${i}</div><div><b>${n} ${tick}</b><small>${m}</small></div><div class="t">${t}<br><u>${u}</u></div></div>`;
+  return `<div class="scr" data-s="updates">${sb}${head()}
+  <div class="ut"><h4>Updates</h4><div class="seg"><span>Status</span><span>Chats</span></div></div>
+  <div class="h6" style="padding-top:2px">My Status<span>See all →</span></div>
+  <div class="stor"><div class="add"><i>+</i>Post</div><div><i><span style="background:#7a2a4a">🧵</span></i>Fabrics</div><div><i><span style="background:#2a1030">💻</span></i>TechZone</div><div><i><span style="background:#8a531a">🛋️</span></i>Home</div><div><i><span style="background:#E5532D">🏷️</span></i>Deals</div></div>
+  <div class="h6" style="padding-top:0">Stores</div>
+  ${ch('🧵','#7a2a4a','Mode Afrique','Hello! 👋 Thanks for visiting…','7:05 PM',2)}${ch('💻','#2a1030','TechZone Douala','Latest deals on laptops!','5:32 PM',1)}${ch('🛋️','#8a531a','Home Décor Plus','New arrivals for your home 🏠','Yesterday',1)}${ch('⚡','#13A25B','ElectroMarket','Power up with our best offers','Sun',1)}
+  <div class="banner"><div><b>Follow more stores</b>Discover amazing products</div><a>Explore →</a></div>${nav('updates')}</div>`;
+}
+
+/* inject */
+/* ===== interactive hero phone ===== */
+const HS=$('#heroScr'),catOf=['Fashion','Electronics','Fashion','Electronics','Home','Electronics','Beauty','Home'],CATS=['All','Fashion','Electronics','Home','Beauty'];
+let hCat='All',hTouched=false,hT=[],cT=[],hView='explore',hIdx=1;
+const later=(ms,fn)=>hT.push(setTimeout(()=>{if(!hTouched)fn()},ms));
+const ini=s=>s.split(' ').map(w=>w[0]).join('').slice(0,2).toUpperCase();
+const hCard=(x,i)=>card(x).replace('class="pc2"',`class="pc2 tap" data-i="${i}"`);
+function hExplore(){
+  const list=P.map((x,i)=>({x,i})).filter(o=>hCat==='All'||catOf[o.i]===hCat);
+  const A=list.filter((_,j)=>j%2===0).map(o=>hCard(o.x,o.i)).join(''),B=list.filter((_,j)=>j%2===1).map(o=>hCard(o.x,o.i)).join('');
+  return `<div class="scr on hv">${sb}${head()}<div class="sr">${ic('search')}Search products, stores or keywords…</div>
+  <div class="ch">${CATS.map(c=>c===hCat?`<b data-cat="${c}">${c}</b>`:`<span data-cat="${c}">${c}</span>`).join('')}</div>
+  <div class="body hscroll"><div class="feed"><div class="col">${A}</div><div class="col">${B}</div></div></div>
+  <div class="livebadge">👀 3 people viewing now</div>${nav('explore')}</div>`;
+}
+function hProduct(i){
+  const x=P[i];
+  return `<div class="scr on hv"><div class="pd-hero"><span class="back" data-act="back">${ic('back')}</span><span class="pd-save">${ic('bm')}Save</span><span class="cnt">▣ 1/4</span><div class="art" style="background:${x.bg}"><svg class="pi" viewBox="0 0 100 100"><use href="#${x.sym}"/></svg><img src="images/${x.ph}.jpg" alt="" onerror="this.remove()"></div></div>
+  <div class="pd-in"><div class="row"><span class="sav">${ini(x.s)}</span><div><b style="font-size:12px">${x.s} ${tick}</b><div style="font-size:9px;opacity:.65">${catOf[i]} Store · ${x.l} likes</div></div><span class="vis">${ic('store')}Visit Store</span></div>
+  <h4>${x.n}</h4><div class="price">FCFA ${x.p}</div>
+  <div style="font-size:10px;margin-top:3px;display:flex;gap:4px;align-items:center;color:var(--saffron)">${ic('star')}<b style="color:#fff">4.7</b><span style="opacity:.7;color:#fff">(312 reviews)</span></div>
+  <div class="acc"><div>${ic('doc')}Product description<span>${ic('down')}</span></div><div>${ic('cog')}Specifications<span style="background:#33241c;padding:2px 7px;border-radius:99px;font-size:8.5px">Tap to view</span></div><div>${ic('truck')}Availability<span>In stock</span></div></div>
+  <div class="btns"><a class="b1" data-act="chat">${ic('wa')}Contact Vendor</a><a class="b2">${ic('store')}Visit Store</a></div></div></div>`;
+}
+function hChat(i){
+  const x=P[i];
+  return `<div class="scr on hv"><div class="wah"><span data-act="back" style="cursor:pointer">${ic('back')}</span><span class="sav" style="background:#13A25B;color:#fff">${ini(x.s)}</span><div><b style="font-size:12px">${x.s}</b><small>online</small></div></div><div class="wabody" id="wab"></div><div class="wain">Type a message</div></div>`;
+}
+function playChat(i){
+  const x=P[i],box=$('#wab');cT.forEach(clearTimeout);cT=[];if(!box)return;
+  const msgs=[['me',`Hi! Is the ${x.n} still available? 🙏`,400],['th',`Hello 👋 Yes, it is! FCFA ${x.p}.`,2200],['th','Pickup or delivery?',3800],['me','Delivery to Akwa please',5400],['th','Sure ✅ I\'ll send my location.',7200]];
+  msgs.forEach(([w,t,ms])=>{
+    if(w==='th')cT.push(setTimeout(()=>{if(box.isConnected)box.insertAdjacentHTML('beforeend','<div class="typing"><i></i><i></i><i></i></div>')},ms-900));
+    cT.push(setTimeout(()=>{if(!box.isConnected)return;const ty=$('.typing',box);ty&&ty.remove();box.insertAdjacentHTML('beforeend',`<div class="wm ${w}">${t}</div>`)},ms));
+  });
+}
+function go(v,i){
+  hView=v;if(i!=null)hIdx=i;cT.forEach(clearTimeout);
+  HS.innerHTML=v==='explore'?hExplore():v==='product'?hProduct(hIdx):hChat(hIdx);
+  if(v==='chat')playChat(hIdx);
+}
+HS.addEventListener('click',e=>{
+  const sp=e.target.closest('.st span');if(sp){sp.classList.toggle('liked');return}
+  const chip=e.target.closest('[data-cat]');if(chip){hCat=chip.dataset.cat;go('explore');return}
+  const act=e.target.closest('[data-act]');
+  if(act){if(act.dataset.act==='chat')go('chat');else go(hView==='chat'?'product':'explore');return}
+  const c=e.target.closest('.pc2[data-i]');if(c)go('product',+c.dataset.i);
+});
+$('#hphone').addEventListener('pointerdown',()=>{if(hTouched)return;hTouched=true;hT.forEach(clearTimeout);$('#tapHint').classList.add('off')},true);
+function demo(){
+  hCat='All';go('explore');
+  later(2200,()=>{const c=$('.pc2[data-i="1"]',HS);c&&c.classList.add('ping')});
+  later(3600,()=>go('product',1));
+  later(5800,()=>{const b=$('.b1',HS);b&&b.classList.add('ping')});
+  later(7000,()=>go('chat',1));
+  later(16000,()=>go('explore'));
+  later(19500,demo);
+}
+go('explore');
+if(!reduce)setTimeout(()=>{if(!hTouched)demo()},1800);
+$('#storyScr').innerHTML=store()+reel()+explore(false)+product()+updates();
+const scrs=$$('#storyScr .scr');
+function show(s){scrs.forEach(x=>x.classList.toggle('on',x.dataset.s===s))}
+show('store');
+const steps=$$('.stp');
+const so=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){steps.forEach(s=>s.classList.toggle('on',s===e.target));show(e.target.dataset.s)}}),{rootMargin:'-42% 0px -42% 0px'});
+steps.forEach(s=>so.observe(s));
+
+/* hero notifications cycle */
+const ns=['n1','n2','n3'].map(i=>$('#'+i));let k=0;
+function cyc(){ns.forEach((n,i)=>n.classList.toggle('on',i<=k%4-1||false));k++;if(k>6)k=1}
+setTimeout(()=>{ns[0].classList.add('on')},1200);setTimeout(()=>{ns[1].classList.add('on')},2600);setTimeout(()=>{ns[2].classList.add('on')},4000);
+
+/* hero tilt */
+const hs=$('#hstage'),hp=$('#hphone');
+if(!reduce&&matchMedia('(hover:hover)').matches){
+  hs.addEventListener('pointermove',e=>{const r=hs.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;hp.style.transform=`rotateY(${x*12-4}deg) rotateX(${-y*8+2}deg)`});
+  hs.addEventListener('pointerleave',()=>hp.style.transform='');
+}
+/* bento spotlight */
+$$('.bx').forEach(b=>b.addEventListener('pointermove',e=>{const r=b.getBoundingClientRect();b.style.setProperty('--mx',(e.clientX-r.left)+'px');b.style.setProperty('--my',(e.clientY-r.top)+'px')}));
+
+/* nav */
+addEventListener('scroll',()=>$('#nav').classList.toggle('s',scrollY>30),{passive:true});
+
+/* reveal + counters */
+function count(el){const to=+el.dataset.count,suf=el.dataset.suf||'',t0=performance.now();(function f(t){const p=Math.min((t-t0)/1500,1),e=1-Math.pow(1-p,3);el.textContent=Math.round(to*e).toLocaleString()+(p===1?suf:'');if(p<1)requestAnimationFrame(f)})(t0)}
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(!e.isIntersecting)return;e.target.classList.add('in');$$('[data-count]',e.target).forEach(count);if(e.target.dataset.count)count(e.target);io.unobserve(e.target)}),{threshold:.15});
+$$('.rv').forEach(el=>io.observe(el));
+
+/* install tabs */
+const tabs=$$('.os button'),lists=$$('.how');
+function setOS(o){tabs.forEach(b=>b.classList.toggle('on',b.dataset.os===o));lists.forEach(l=>l.hidden=l.dataset.for!==o)}
+tabs.forEach(b=>b.addEventListener('click',()=>setOS(b.dataset.os)));
+const ua=navigator.userAgent,isIOS=/iPad|iPhone|iPod/.test(ua)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1),isAnd=/Android/.test(ua);
+setOS(isIOS?'ios':isAnd?'android':'desk');
+
+/* PWA */
+try{
+  const icon='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFD166"/><stop offset="1" stop-color="#E5532D"/></linearGradient></defs><rect width="512" height="512" rx="112" fill="url(#g)"/><g fill="none" stroke="#1a120d" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"><path d="M120 190h272l-24 220H144z"/><path d="M196 190v-30a60 60 0 0 1 120 0v30"/></g></svg>');
+  const m={name:'Simbis',short_name:'Simbis',description:'Discover. Showcase. Connect.',start_url:location.href.split('#')[0],display:'standalone',background_color:'#140e0b',theme_color:'#140e0b',icons:[{src:icon,sizes:'512x512',type:'image/svg+xml',purpose:'any'}]};
+  const l=document.createElement('link');l.rel='manifest';l.href=URL.createObjectURL(new Blob([JSON.stringify(m)],{type:'application/manifest+json'}));document.head.appendChild(l);
+}catch(e){}
+let deferred=null;const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+const toast=$('#toast');function say(t,ms=4200){toast.textContent=(typeof LANG!=='undefined'&&LANG==='fr'&&FR[t])||t;toast.classList.add('show');clearTimeout(say.t);say.t=setTimeout(()=>toast.classList.remove('show'),ms)}
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();deferred=e;$('#note').textContent='Ready — tap Install!'});
+addEventListener('appinstalled',()=>{deferred=null;bar.classList.remove('show');say('🎉 Installed! Find Simbis on your home screen.')});
+async function install(){
+  if(standalone){say('You\'re already using the Simbis app 🎉');return}
+  if(deferred){deferred.prompt();const c=await deferred.userChoice;deferred=null;if(c.outcome==='accepted')say('Installing… 🎉');return}
+  setOS(isIOS?'ios':isAnd?'android':'desk');$('#install').scrollIntoView({behavior:'smooth'});
+  say(isIOS?'On iPhone: tap Share, then “Add to Home Screen”.':'Use your browser menu → “Install app” / “Add to Home screen”.');
+}
+$$('[data-install]').forEach(b=>b.addEventListener('click',install));
+if(standalone)$$('[data-install]').forEach(b=>b.textContent='✓ App installed');
+
+/* sticky install bar */
+const bar=$('#bar');let dis=false;try{dis=sessionStorage.getItem('bx')==='1'}catch(e){}
+addEventListener('scroll',()=>{if(dis||standalone)return;const inst=$('#install').getBoundingClientRect().top<innerHeight*.8;bar.classList.toggle('show',scrollY>innerHeight*.9&&!inst)},{passive:true});
+$('#barX').addEventListener('click',()=>{dis=true;bar.classList.remove('show');try{sessionStorage.setItem('bx','1')}catch(e){}});
+
+/* ===== CONFIG — edit these two values when ready =====
+   WA_NUMBER: your WhatsApp number in international format, digits only (e.g. 2376XXXXXXXX). Empty = WhatsApp lets the user pick a contact.
+   FORM_ENDPOINT: optional (e.g. a Formspree URL). If set, the vendor form posts there instead of opening WhatsApp. */
+const CFG={WA_NUMBER:'',FORM_ENDPOINT:'',DOMAIN:'simbis.app'};
+let LANG='en';
+const T=(en,fr)=>LANG==='fr'?fr:en;
+
+/* scroll progress */
+addEventListener('scroll',()=>{const h=document.documentElement;$('#prog').style.width=(scrollY/Math.max(1,h.scrollHeight-innerHeight)*100)+'%'},{passive:true});
+
+/* WhatsApp */
+const waUrl=t=>`https://wa.me/${CFG.WA_NUMBER}?text=${encodeURIComponent(t)}`;
+$('#fab').addEventListener('click',e=>{e.preventDefault();window.open(waUrl(T('Hello Simbis! I\'d like to know more.','Bonjour Simbis ! J’aimerais en savoir plus.')),'_blank','noopener')});
+
+/* claim your store preview + form */
+const slugify=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,30);
+const shop=$('#shop'),slug=$('#slug'),pvName=$('#pvName'),pvLink=$('#pvLink'),pvAv=$('#pvAv');
+shop.addEventListener('input',()=>{
+  const v=shop.value.trim(),sl=slugify(v)||'your-shop';
+  slug.value=sl;pvName.textContent=v||T('Your Shop','Votre boutique');pvLink.textContent=CFG.DOMAIN+'/'+sl;pvAv.textContent=(v[0]||'S').toUpperCase();
+  pvAv.classList.add('pop');setTimeout(()=>pvAv.classList.remove('pop'),200);
+});
+$('#cform').addEventListener('submit',async e=>{
+  e.preventDefault();const f=e.target;
+  const d={shop:shop.value.trim(),name:f.cname.value.trim(),city:f.city.value,sells:f.sells.value,phone:f.phone.value.trim(),link:CFG.DOMAIN+'/'+slug.value};
+  if(!d.shop||!d.name||!d.city||!d.sells||d.phone.replace(/\D/g,'').length<8){say(T('Please fill in every field, with a valid WhatsApp number.','Merci de remplir tous les champs, avec un numéro WhatsApp valide.'));return}
+  const msg=T(`Hello Simbis! I'd like to join the founding vendor pilot.\nShop: ${d.shop}\nName: ${d.name}\nCity: ${d.city}\nSelling: ${d.sells}\nWhatsApp: ${d.phone}`,`Bonjour Simbis ! Je souhaite rejoindre le pilote des vendeurs fondateurs.\nBoutique : ${d.shop}\nNom : ${d.name}\nVille : ${d.city}\nJe vends : ${d.sells}\nWhatsApp : ${d.phone}`);
+  try{
+    if(CFG.FORM_ENDPOINT){const r=await fetch(CFG.FORM_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',Accept:'application/json'},body:JSON.stringify(d)});if(!r.ok)throw 0}
+    else window.open(waUrl(msg),'_blank','noopener');
+    f.classList.add('done');
+  }catch(_){say(T('Something went wrong. Please try again.','Une erreur est survenue. Réessayez.'))}
+});
+
+/* ===== English / Français ===== */
+const FR={
+"How it works":"Comment ça marche","Who sells":"Qui vend","Features":"Fonctionnalités","For vendors":"Pour les vendeurs","Trust":"Confiance","FAQ":"FAQ","Install free":"Installer gratuitement",
+"Built in Cameroon · Founding vendors joining now":"Conçu au Cameroun · Les vendeurs fondateurs nous rejoignent",
+"Every market. Every vendor.":"Chaque marché. Chaque vendeur.","One pocket.":"Une seule poche.",
+"Simbis turns your phone into the busiest market in town. See real products from vendors near you, watch them in action, and message them on WhatsApp — in one tap.":"Simbis transforme votre téléphone en le marché le plus animé de la ville. Découvrez de vrais produits de vendeurs près de chez vous, voyez-les en action et écrivez-leur sur WhatsApp — en un geste.",
+"Install Simbis — it's free":"Installer Simbis — c’est gratuit","See how it works ↓":"Voir comment ça marche ↓",
+"70+ founding vendors":"70+ vendeurs fondateurs","are setting up their stores":"préparent leur boutique",
+"Ankara fabric · 6 yards":"Tissu Ankara · 6 yards","Bafoussam · just posted":"Bafoussam · publié à l’instant","Amina replied on WhatsApp":"Amina a répondu sur WhatsApp","“Yes, it's in stock!”":"« Oui, c’est en stock ! »","Fresh pineapples · Yaoundé":"Ananas frais · Yaoundé","12 people saved this":"12 personnes l’ont enregistré","👆 Tap to try it":"👆 Touchez pour essayer",
+"Discover. Showcase. Connect.":"Découvrir. Présenter. Connecter.","From her stall to your screen —":"De son étal à votre écran —","in five scrolls.":"en cinq défilements.",
+"Keep scrolling. The phone shows exactly what happens at every step, for the vendor and for the shopper.":"Continuez à défiler. Le téléphone montre exactement ce qui se passe à chaque étape, pour le vendeur comme pour l’acheteur.",
+"She opens her store in minutes":"Elle ouvre sa boutique en quelques minutes",
+"No website. No developer. One account becomes a full storefront with a logo, a shareable link and a Verified Business badge once reviewed.":"Pas de site web. Pas de développeur. Un seul compte devient une vitrine complète avec logo, lien partageable et badge Entreprise vérifiée après examen.",
+"One main store with departments for every product line":"Une boutique principale avec des rayons pour chaque gamme","Add products with photos, price and stock status":"Ajoutez des produits avec photos, prix et disponibilité","Same login to shop and to sell":"Le même compte pour acheter et pour vendre",
+"Her goods come alive in motion":"Ses produits prennent vie en mouvement",
+"Short vertical videos show the fabric swaying, the phone's screen, the fruit being cut. People buy what they can see in action.":"De courtes vidéos verticales montrent le tissu qui bouge, l’écran du téléphone, le fruit coupé. On achète ce qu’on voit en action.",
+"Post demos that link straight to the product":"Publiez des démos liées directement au produit","Followers see new videos first":"Vos abonnés voient d’abord les nouvelles vidéos","Only your own, authorised content":"Uniquement du contenu qui vous appartient",
+"Shoppers find her, nearby":"Les acheteurs la trouvent, tout près",
+"People browse and search by what they need — fashion, phones, home, beauty, food. No sign-up wall just to look around.":"On parcourt et on cherche selon ses besoins — mode, téléphones, maison, beauté, alimentation. Aucune inscription pour simplement regarder.",
+"Search by product, store or keyword":"Recherche par produit, boutique ou mot-clé","Filter by category, price and availability":"Filtres par catégorie, prix et disponibilité","Save, like and follow favourites":"Enregistrez, aimez et suivez vos favoris",
+"Clear price. Real reviews. One big button.":"Prix clair. Vrais avis. Un grand bouton.",
+"Photos, specifications, availability and the vendor's identity — everything a buyer asks first, answered before they message.":"Photos, caractéristiques, disponibilité et identité du vendeur — tout ce qu’un acheteur demande d’abord, avant même d’écrire.",
+"Separate product and store reviews":"Avis produit et avis boutique séparés","Verified-business badge when earned":"Badge d’entreprise vérifiée, une fois mérité","“Contact Vendor” opens WhatsApp instantly":"« Contacter le vendeur » ouvre WhatsApp instantanément",
+"The conversation stays where you love it":"La conversation reste là où vous l’aimez",
+"Chat on WhatsApp, agree price and delivery directly — just like you already do. Simbis brings the customers; you close the sale.":"Discutez sur WhatsApp, convenez du prix et de la livraison directement — comme vous le faites déjà. Simbis amène les clients ; vous concluez la vente.",
+"Status updates from stores you follow":"Statuts des boutiques que vous suivez","Vendors record real outcomes themselves":"Les vendeurs enregistrent eux-mêmes les vraies ventes","No hidden fees, no forced checkout":"Pas de frais cachés, pas de paiement imposé",
+"Why vendors are switching":"Pourquoi les vendeurs changent",
+"Your best customers are scrolling right now.":"Vos meilleurs clients font défiler leur écran en ce moment.","Are they scrolling past you?":"Passent-ils devant vous sans vous voir ?",
+"😩 Selling today":"😩 Vendre aujourd’hui","🚀 Selling with Simbis":"🚀 Vendre avec Simbis",
+"Photos vanish from WhatsApp status after 24 hours":"Les photos disparaissent du statut WhatsApp après 24 heures","Answering “how much?” fifty times a day":"Répondre « c’est combien ? » cinquante fois par jour","No idea who looked, who liked, who almost bought":"Aucune idée de qui a regardé, aimé, failli acheter","Hard to be found by people outside your contacts":"Difficile d’être trouvé hors de vos contacts",
+"A permanent store link you can paste anywhere":"Un lien de boutique permanent à coller partout","Prices, photos and stock status always on display":"Prix, photos et disponibilité toujours affichés","See views, follows and contact clicks per product":"Vues, abonnés et clics de contact par produit","New shoppers discover you through search and videos":"De nouveaux acheteurs vous découvrent par la recherche et les vidéos",
+"Real people. Real goods.":"De vraies personnes. De vrais produits.","Built for everyone who sells something you can hold.":"Conçu pour tous ceux qui vendent quelque chose qu’on peut toucher.",
+"Market stalls, shops, farms, wholesalers, riders — if it's a physical product, it belongs on Simbis.":"Étals, boutiques, fermes, grossistes, livreurs — si c’est un produit physique, sa place est sur Simbis.",
+"The market trader":"La commerçante du marché","Fabrics, foodstuff, household goods — now open after the market closes.":"Tissus, vivres, articles ménagers — ouvert même après la fermeture du marché.","Fabrics":"Tissus","Foodstuff":"Vivres","Home":"Maison",
+"The wholesaler":"Le grossiste","Move stock faster. Show bulk goods and let retailers message you directly.":"Écoulez vos stocks plus vite. Montrez vos produits en gros et laissez les détaillants vous écrire.","Bulk":"En gros","Groceries":"Épicerie","Packaged food":"Produits emballés",
+"The neighbourhood shop":"La boutique de quartier","Customers find you, ask on WhatsApp, and you arrange pickup or delivery your way.":"Les clients vous trouvent, demandent sur WhatsApp, et vous organisez retrait ou livraison à votre façon.","Shops":"Boutiques","Local delivery":"Livraison locale","Accessories":"Accessoires",
+"The farmer & producer":"L’agriculteur et producteur","Fresh produce, cocoa, maize, shea — sell straight to people who want it.":"Produits frais, cacao, maïs, karité — vendez directement à ceux qui en veulent.","Agriculture":"Agriculture","Fresh produce":"Produits frais","Personal care":"Soins personnels",
+"The tech & electronics seller":"Le vendeur high-tech","Specs, storage options and prices — shoppers compare, then chat with you.":"Caractéristiques, stockage et prix — les acheteurs comparent, puis discutent avec vous.","Phones":"Téléphones","Laptops":"Ordinateurs",
+"Everything in one app":"Tout dans une seule application","Small tools. Serious business.":"Petits outils. Vrai business.",
+"Ankara":"Ankara","Lace":"Dentelle","One store, many departments":"Une boutique, plusieurs rayons","Organise a big business under one brand. Every department gets its own shareable link.":"Organisez une grande activité sous une seule marque. Chaque rayon a son propre lien partageable.",
+"Videos that sell":"Des vidéos qui vendent","Show your product in use. Short vertical demos link directly to the item.":"Montrez votre produit en situation. De courtes démos verticales mènent directement à l’article.","Next release":"Prochaine version",
+"Know what works":"Sachez ce qui marche","Clicks aren't sales — and we never pretend they are.":"Un clic n’est pas une vente — et nous ne le prétendons jamais.","Views":"Vues","Contact clicks":"Clics de contact","Sales you confirmed":"Ventes que vous confirmez","You decide ✓":"Vous décidez ✓",
+"Hi! Is the red Ankara still available? 🙏":"Bonjour ! L’Ankara rouge est-il encore disponible ? 🙏","Yes! 6 yards, 18,000 FCFA 😊":"Oui ! 6 yards, 18 000 FCFA 😊","Can I pick up today?":"Je peux passer aujourd’hui ?","Sure — see you at 4pm ✅":"Bien sûr — à 16 h ✅",
+"WhatsApp, not walls":"WhatsApp, pas de barrières","Customers message you where you already work. We never read your private chats.":"Les clients vous écrivent là où vous travaillez déjà. Nous ne lisons jamais vos discussions privées.",
+"Two badges. Two meanings.":"Deux badges. Deux sens.","Training never pretends to be verification.":"Une formation ne remplace jamais une vérification.","Verified Business":"Entreprise vérifiée","Identity reviewed separately":"Identité vérifiée séparément","Certified Vendor":"Vendeur certifié","Completed Simbis Academy":"A suivi l’Académie Simbis",
+"Vendor Academy":"Académie des vendeurs","Short lessons on selling online, with a certificate you can show.":"De courtes leçons pour vendre en ligne, avec un certificat à montrer.","Coming":"Bientôt",
+"AI Marketing Studio":"Studio Marketing IA","Posters, captions and promo scripts — you review before anything goes live.":"Affiches, légendes et scripts promo — vous relisez avant toute publication.",
+"Reviews that mean something":"Des avis qui comptent","Abuse-resistant, moderated, and honest about what they prove.":"Résistants aux abus, modérés, et honnêtes sur ce qu’ils prouvent.","Product & store reviews, kept separate":"Avis produit et boutique, séparés",
+"Honest roadmap":"Feuille de route honnête","Launching small. Growing with you.":"On démarre petit. On grandit avec vous.","Founding vendors shape what we build next. Here's what's live and what's coming.":"Les vendeurs fondateurs façonnent la suite. Voici ce qui est disponible et ce qui arrive.",
+"Pilot · now":"Pilote · maintenant","Open your store":"Ouvrez votre boutique","Unified account, shop & sell":"Compte unique, acheter et vendre","Main store + departments":"Boutique principale + rayons","Product catalogue with photos":"Catalogue de produits avec photos","Search & category browsing":"Recherche et catégories","WhatsApp contact":"Contact WhatsApp","Install as an app":"Installation comme application",
+"Next":"Ensuite","Get people talking":"Faites parler de vous","Follows, likes, comments, saves":"Abonnements, j’aime, commentaires, favoris","Product & store reviews":"Avis produit et boutique","Short product videos":"Courtes vidéos produit","Richer analytics":"Statistiques plus riches",
+"Later":"Plus tard","Grow your business":"Développez votre activité","Vendor Academy & certificates":"Académie et certificats","Verified Business badge":"Badge Entreprise vérifiée","Promotions & premium tools":"Promotions et outils premium",
+"Honest by design":"Honnête par conception","You deal directly. We keep it clear.":"Vous traitez en direct. Nous restons clairs.",
+"Direct transactions":"Transactions directes","You agree price, payment and delivery with the vendor. Simbis doesn't handle checkout or shipping.":"Vous convenez du prix, du paiement et de la livraison avec le vendeur. Simbis ne gère ni paiement ni expédition.",
+"Your privacy":"Votre vie privée","Vendors don't see your personal details just because you viewed a product. We collect only what we need.":"Les vendeurs ne voient pas vos informations personnelles parce que vous avez consulté un produit. Nous ne collectons que le nécessaire.",
+"Report & moderation":"Signalement et modération","See something suspicious? Report it. Our team reviews cases and can remove listings or suspend accounts.":"Quelque chose de suspect ? Signalez-le. Notre équipe examine les cas et peut retirer des annonces ou suspendre des comptes.",
+"Goods only":"Produits physiques uniquement","Phones, fashion, food, furniture, farm produce. No service listings — keeping the market focused and clear.":"Téléphones, mode, alimentation, meubles, produits agricoles. Pas de services — pour un marché clair et ciblé.",
+"founding vendors committed":"vendeurs fondateurs engagés","goods categories at launch":"catégories de produits au lancement","to join the pilot":"pour rejoindre le pilote","tap to reach a vendor":"geste pour joindre un vendeur",
+"See your store before it exists.":"Voyez votre boutique avant même qu’elle n’existe.","Type your shop name and watch your Simbis storefront take shape. Then join the founding vendor list — it takes one minute.":"Tapez le nom de votre boutique et regardez votre vitrine Simbis prendre forme. Rejoignez ensuite la liste des vendeurs fondateurs — une minute suffit.",
+"Your Shop":"Votre boutique","Verification pending":"Vérification en attente","Example link — final domain to be confirmed":"Lien d’exemple — domaine final à confirmer",
+"Join the founding vendors":"Rejoindre les vendeurs fondateurs","Shop name":"Nom de la boutique","Your store link (example)":"Lien de votre boutique (exemple)","Your name":"Votre nom","City":"Ville","What do you mainly sell?":"Que vendez-vous principalement ?","WhatsApp number":"Numéro WhatsApp",
+"Choose your city":"Choisissez votre ville","Another city":"Une autre ville","Choose a category":"Choisissez une catégorie","Fashion & wax prints":"Mode et wax","Phones & electronics":"Téléphones et électronique","Footwear":"Chaussures","Groceries & packaged food":"Épicerie et produits emballés","Furniture":"Meubles","Home & kitchen":"Maison et cuisine","Farm produce":"Produits agricoles","Other physical goods":"Autres produits physiques",
+"Join the founding vendors →":"Rejoindre les vendeurs fondateurs →","Free to join · No payment · Physical goods only":"Inscription gratuite · Aucun paiement · Produits physiques uniquement","🎉 Thank you! The Simbis team will be in touch to set up your store with you.":"🎉 Merci ! L’équipe Simbis vous contactera pour mettre en place votre boutique.",
+"Get the app":"Obtenez l’application","Put Simbis on your home screen.":"Mettez Simbis sur votre écran d’accueil.","No app store. No heavy download. It's a modern web app that installs in seconds and opens like any other app.":"Pas de boutique d’applications. Pas de gros téléchargement. Une application web moderne qui s’installe en quelques secondes et s’ouvre comme les autres.",
+"Android":"Android","iPhone":"iPhone","Laptop":"Ordinateur","⬇ Install Simbis":"⬇ Installer Simbis","Works on phones, tablets and laptops.":"Fonctionne sur téléphones, tablettes et ordinateurs.",
+"Questions":"Questions","Good to know before you start.":"Bon à savoir avant de commencer.",
+"Do I need an account to browse?":"Faut-il un compte pour parcourir ?","No. Browse stores and products freely. You only sign in to follow, like, comment, save or review.":"Non. Parcourez librement boutiques et produits. Connectez-vous seulement pour suivre, aimer, commenter, enregistrer ou noter.",
+"Can I buy directly in the app?":"Puis-je acheter directement dans l’application ?","Not for now. You contact the vendor (usually on WhatsApp) and agree the details with them directly. Simbis doesn't process checkout or manage delivery.":"Pas pour le moment. Vous contactez le vendeur (souvent sur WhatsApp) et convenez des détails avec lui. Simbis ne gère ni paiement ni livraison.",
+"I want to sell. Do I need a second account?":"Je veux vendre. Faut-il un second compte ?","No. Use the same account and complete vendor setup. You can still shop, follow and review like anyone else.":"Non. Utilisez le même compte et terminez la configuration vendeur. Vous pouvez toujours acheter, suivre et noter comme tout le monde.",
+"Is it really free for vendors?":"Est-ce vraiment gratuit pour les vendeurs ?","Joining the founding pilot is free. We'll show value first. Any future paid options — more listing capacity, premium tools — will be optional and announced clearly.":"Rejoindre le pilote fondateur est gratuit. Nous prouverons d’abord la valeur. Toute option payante future — plus de capacité, outils premium — sera facultative et annoncée clairement.",
+"Can I sell services like haircuts or repairs?":"Puis-je vendre des services (coiffure, réparations) ?","Not at the moment. Simbis is for physical goods only: phones, clothing, food, furniture, farm produce and more.":"Pas pour le moment. Simbis est réservé aux produits physiques : téléphones, vêtements, alimentation, meubles, produits agricoles, etc.",
+"Will you read my WhatsApp messages?":"Lirez-vous mes messages WhatsApp ?","No. A normal contact link simply opens a chat. Any future messaging integration would be optional, authorised by you and revocable at any time.":"Non. Un simple lien de contact ouvre juste une discussion. Toute intégration future serait facultative, autorisée par vous et révocable à tout moment.",
+"Your next favourite product":"Votre prochain produit préféré","is one tap away.":"est à un geste de vous.","Shoppers: discover. Vendors: get found. Join the founding community today.":"Acheteurs : découvrez. Vendeurs : faites-vous trouver. Rejoignez dès aujourd’hui la communauté fondatrice.","Install Simbis free":"Installer Simbis gratuitement","I sell things →":"Je vends des produits →",
+"Local goods discovery and vendor storefronts, built in Cameroon.":"Découverte de produits locaux et vitrines de vendeurs, conçu au Cameroun.","Explore":"Explorer","Company":"Entreprise","Trust & safety":"Confiance et sécurité","Terms":"Conditions","Privacy":"Confidentialité","Contact support":"Contacter le support",
+"Product transactions are arranged directly between customers and vendors; Simbis does not process buyer payments or manage delivery. Illustrations, vendor names, prices and statistics shown are samples. © 2026 Simbis.":"Les transactions sont conclues directement entre clients et vendeurs ; Simbis ne traite pas les paiements des acheteurs et ne gère pas la livraison. Illustrations, noms de vendeurs, prix et statistiques sont des exemples. © 2026 Simbis.",
+"Get Simbis":"Obtenez Simbis","Free · installs in seconds":"Gratuit · s’installe en quelques secondes","Install":"Installer","Talk to us":"Écrivez-nous",
+"You're already using the Simbis app 🎉":"Vous utilisez déjà l’application Simbis 🎉","Installing… 🎉":"Installation… 🎉","On iPhone: tap Share, then “Add to Home Screen”.":"Sur iPhone : touchez Partager, puis « Sur l’écran d’accueil ».","Use your browser menu → “Install app” / “Add to Home screen”.":"Utilisez le menu du navigateur → « Installer l’application » / « Ajouter à l’écran d’accueil ».","🎉 Installed! Find Simbis on your home screen.":"🎉 Installée ! Retrouvez Simbis sur votre écran d’accueil."
+};
+const FRW=['Mode & Wax','Téléphones & électronique','Chaussures','Épicerie fraîche','Produits emballés','Meubles','Maison & cuisine','Soins personnels','Produits agricoles'];
+const tnodes=[];
+(function(){const tw=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);let n;while(n=tw.nextNode()){const p=n.parentNode.nodeName;if(p==='SCRIPT'||p==='STYLE'||!n.nodeValue.trim())continue;tnodes.push([n,n.nodeValue])}})();
+function setLang(l){
+  LANG=l;document.documentElement.lang=l;
+  for(const [n,o] of tnodes){if(!n.isConnected)continue;const m=o.match(/^(\s*)([\s\S]*?)(\s*)$/);n.nodeValue=(l==='fr'&&FR[m[2]])?m[1]+FR[m[2]]+m[3]:o}
+  $$('[data-fr]').forEach(el=>{if(el._o===undefined)el._o=el.innerHTML;el.innerHTML=l==='fr'?el.dataset.fr:el._o});
+  $$('[data-ph-fr]').forEach(el=>{if(el._p===undefined)el._p=el.placeholder;el.placeholder=l==='fr'?el.dataset.phFr:el._p});
+  const w=l==='fr'?FRW:words;$('#tk').innerHTML=[...w,...w].map(x=>`<span>${x}</span>`).join('');
+  $$('#lang button').forEach(b=>b.classList.toggle('on',b.dataset.l===l));
+  try{localStorage.setItem('lang',l)}catch(e){}
+}
+$$('#lang button').forEach(b=>b.addEventListener('click',()=>setLang(b.dataset.l)));
+let saved=null;try{saved=localStorage.getItem('lang')}catch(e){}
+setLang(saved||(/^fr/i.test(navigator.language)?'fr':'en'));
+})();
+</script>
+</body>
+</html>
