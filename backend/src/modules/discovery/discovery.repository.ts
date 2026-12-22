@@ -35,6 +35,10 @@ export interface PublicProductFilters {
   currency?: string | undefined
   availability?: string | undefined
   q?: string | undefined
+  /** Attribute-equality filters: attr key → allowed scalar values (OR within
+   * a key, AND across keys). Keys are pre-validated as filterable definitions
+   * by the controller; values are compared as text via jsonb `->>`. */
+  attributes?: Record<string, string[]> | undefined
   sort: ProductSort
   page: number
   limit: number
@@ -109,6 +113,10 @@ export interface PublicStoreSummaryRow {
   area: string | null
   country: string | null
   logo_url: string | null
+  // DEC-0007: separate business-verification / training-certification
+  // statuses for trust badges (TP-0804).
+  verification_status: string
+  certification_status: string
 }
 
 export interface PublicStoreSearchRow {
@@ -279,6 +287,8 @@ function mapStoreSummaryRow(row: Record<string, unknown>): PublicStoreSummaryRow
     area: (row.area as string | null) ?? null,
     country: (row.country as string | null) ?? null,
     logo_url: (row.logo_url as string | null) ?? null,
+    verification_status: row.verification_status as string,
+    certification_status: row.certification_status as string,
   }
 }
 
@@ -327,6 +337,9 @@ export interface DiscoveryRepository {
   /** Resolves a category slug to its id when it is publicly listable
    * (active, physical-goods, not services). Used for metrics bucketing. */
   findPublicCategoryIdBySlug(slug: string): Promise<string | null>
+  /** Distinct attribute keys flagged is_filterable anywhere in the taxonomy —
+   * the allow-list for public `attr[...]` product filters (TP-0603). */
+  listAllFilterableAttributeKeys(): Promise<string[]>
   getConfigValue(key: string): Promise<unknown>
   /** Fire-and-forget aggregate counter (date + category + counters only). */
   recordDiscoveryMetric(categoryId: string | null, noResult: boolean): Promise<void>
@@ -394,9 +407,30 @@ export function createDiscoveryRepository(pool: Pick<Pool, 'query'>): DiscoveryR
           @@ plainto_tsquery('simple', ${placeholder})
         OR p.name % ${placeholder}
       )`)
+      // Note: q placeholder must be returned for ORDER BY; attribute clauses
+      // are appended before this point so they never disturb it.
       return placeholder
     }
     return null
+  }
+
+  /** Appends attribute-equality clauses. Runs before the `q` clause so the
+   * returned text-query placeholder stays last in the params list. */
+  function buildAttributeFilters(
+    attributes: Record<string, string[]>,
+    clauses: string[],
+    params: unknown[],
+  ): void {
+    const push = (value: unknown) => {
+      params.push(value)
+      return `$${params.length}`
+    }
+    for (const [key, values] of Object.entries(attributes)) {
+      if (values.length === 0) continue
+      const keyPlaceholder = push(key)
+      const valuePlaceholders = values.map((v) => push(v)).join(', ')
+      clauses.push(`(p.attributes ->> ${keyPlaceholder}) IN (${valuePlaceholders})`)
+    }
   }
 
   async function runProductQuery(
@@ -405,6 +439,9 @@ export function createDiscoveryRepository(pool: Pick<Pool, 'query'>): DiscoveryR
     const clauses: string[] = []
     const params: unknown[] = []
     const qPlaceholder = buildProductFilters(filters, clauses, params)
+    if (filters.attributes !== undefined) {
+      buildAttributeFilters(filters.attributes, clauses, params)
+    }
     const where = clauses.length === 0 ? '' : `AND ${clauses.join('\n    AND ')}`
     const order = orderClause(filters.sort, qPlaceholder)
 
@@ -528,8 +565,10 @@ export function createDiscoveryRepository(pool: Pick<Pool, 'query'>): DiscoveryR
     async findPublicStoreSummary(storeId) {
       const result = await pool.query<Record<string, unknown>>(
         `SELECT s.slug, s.name, s.whatsapp_e164, s.city, s.area, s.country,
-                logo.secure_url AS logo_url
+                logo.secure_url AS logo_url,
+                v.verification_status, v.certification_status
          FROM stores s
+         JOIN vendors v ON v.id = s.vendor_id AND v.deleted_at IS NULL
          LEFT JOIN media_assets logo
            ON logo.id = s.logo_media_id
           AND logo.status = 'approved'
@@ -646,6 +685,13 @@ export function createDiscoveryRepository(pool: Pick<Pool, 'query'>): DiscoveryR
         [slug],
       )
       return result.rows[0]?.id ?? null
+    },
+
+    async listAllFilterableAttributeKeys() {
+      const result = await pool.query<{ key: string }>(
+        `SELECT DISTINCT key FROM category_attribute_definitions WHERE is_filterable`,
+      )
+      return result.rows.map((row) => row.key)
     },
 
     async getConfigValue(key) {

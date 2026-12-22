@@ -30,6 +30,11 @@ export interface AppConfig {
    * products.
    */
   mediaAutoApprove?: boolean
+  /**
+   * Mounts /api-docs (Swagger UI) and /openapi.json. Defaults to enabled
+   * outside production; set API_DOCS_ENABLED=true/false to override.
+   */
+  apiDocsEnabled: boolean
 }
 
 export type Environment = Record<string, string | undefined>
@@ -132,6 +137,19 @@ function parseDatabaseUrl(raw: string | undefined, errors: string[]): string | u
   return value
 }
 
+function parseBooleanFlag(name: string, raw: string | undefined, errors: string[]): boolean | undefined {
+  if (raw === undefined || raw.trim() === '') {
+    return undefined
+  }
+
+  const value = raw.trim().toLowerCase()
+  if (value === 'true') return true
+  if (value === 'false') return false
+
+  errors.push(`${name} must be 'true' or 'false'.`)
+  return undefined
+}
+
 function optionalString(name: string, raw: string | undefined): string | undefined {
   const value = raw?.trim()
   return value === undefined || value === '' ? undefined : value
@@ -162,14 +180,19 @@ export function loadConfig(environment: Environment = process.env): AppConfig {
     errors.push(`MEDIA_UPLOAD_TTL_SECONDS must not exceed ${MAX_MEDIA_UPLOAD_TTL_SECONDS}.`)
   }
 
+  const apiDocsEnabledFlag = parseBooleanFlag('API_DOCS_ENABLED', environment.API_DOCS_ENABLED, errors)
+
   if (errors.length > 0) {
     throw new Error(`Invalid configuration: ${errors.join(' ')}`)
   }
 
+  const nodeEnv = isNodeEnv(rawNodeEnv) ? rawNodeEnv : 'development'
   const config: AppConfig = {
-    nodeEnv: isNodeEnv(rawNodeEnv) ? rawNodeEnv : 'development',
+    nodeEnv,
     port: port ?? DEFAULT_PORT,
     databaseUrl: databaseUrl ?? '',
+    // Docs surface is a development convenience; production must opt in.
+    apiDocsEnabled: apiDocsEnabledFlag ?? nodeEnv !== 'production',
   }
 
   const jwtSecret = optionalString('JWT_SECRET', environment.JWT_SECRET)

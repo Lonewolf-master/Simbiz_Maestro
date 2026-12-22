@@ -68,7 +68,7 @@ async function onboard(token, overrides = {}) {
   return api('POST', '/api/v1/vendor/onboarding', {
     token,
     body: {
-      business_name: `T5 Biz ${seq}`,
+      business_name: `T5 Biz ${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 8)}`,
       business_description: 'Test vendor business',
       consents: { terms_accepted: true },
       contact: { whatsapp_e164: '+237600000001' },
@@ -194,7 +194,7 @@ dbTest('PATCH /vendor/me updates allowed fields only while not suspended', async
 dbTest('store rules: main-store uniqueness, sub-store flag, slug, ownership', async () => {
   await setSubstoresFlag(false)
   const { tokens: tokenA } = await registerAndLogin()
-  const vendorA = await onboard(tokenA.access_token, { business_name: 'Alpha Store' })
+  const vendorA = await onboard(tokenA.access_token, { business_name: `Alpha Store ${Date.now()}-${Math.random().toString(36).slice(2, 8)}` })
   assert.equal(vendorA.status, 201)
   const mainA = vendorA.body.main_store
 
@@ -232,7 +232,7 @@ dbTest('store rules: main-store uniqueness, sub-store flag, slug, ownership', as
 
     // Same-vendor parent enforced; cross-vendor parent rejected with 404.
     const { tokens: tokenB } = await registerAndLogin()
-    const vendorB = await onboard(tokenB.access_token, { business_name: 'Beta Store' })
+    const vendorB = await onboard(tokenB.access_token, { business_name: `Beta Store ${Date.now()}-${Math.random().toString(36).slice(2, 8)}` })
     assert.equal(vendorB.status, 201)
 
     const crossVendor = await api('POST', '/api/v1/vendor/stores', {
@@ -280,7 +280,7 @@ dbTest('store rules: main-store uniqueness, sub-store flag, slug, ownership', as
 
 dbTest('store status transitions and public visibility rules', async () => {
   const { tokens } = await registerAndLogin()
-  const created = await onboard(tokens.access_token, { business_name: 'Gamma Goods' })
+  const created = await onboard(tokens.access_token, { business_name: `Gamma Goods ${Date.now()}-${Math.random().toString(36).slice(2, 8)}` })
   assert.equal(created.status, 201)
   const main = created.body.main_store
 
@@ -319,6 +319,11 @@ dbTest('store status transitions and public visibility rules', async () => {
   assert.equal(publicStore.body.published_product_count, 0)
   assert.equal(publicStore.body.vendor_id, undefined)
   assert.equal(publicStore.body.contact.whatsapp_e164, '+237600000001')
+  // DEC-0007 / TP-0804: trust statuses are exposed as two distinct keys.
+  assert.deepEqual(publicStore.body.trust, {
+    verification_status: 'unverified',
+    certification_status: 'none',
+  })
 
   const publicProducts = await api('GET', `/api/v1/stores/${main.slug}/products?page=1&limit=10`)
   assert.equal(publicProducts.status, 200)
@@ -359,7 +364,7 @@ dbTest('store status transitions and public visibility rules', async () => {
 dbTest('sub-store public URL gated by feature flag; dashboard shape', async () => {
   await setSubstoresFlag(true)
   const { tokens } = await registerAndLogin()
-  const created = await onboard(tokens.access_token, { business_name: 'Delta Dept' })
+  const created = await onboard(tokens.access_token, { business_name: `Delta Dept ${Date.now()}-${Math.random().toString(36).slice(2, 8)}` })
   assert.equal(created.status, 201)
   await setVendorStatus(created.body.vendor.id, 'active')
   const main = created.body.main_store
@@ -372,7 +377,7 @@ dbTest('sub-store public URL gated by feature flag; dashboard shape', async () =
 
   const sub = await api('POST', '/api/v1/vendor/stores', {
     token: tokens.access_token,
-    body: { name: 'Delta Sub', parent_id: main.id },
+    body: { name: `Delta Sub ${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, parent_id: main.id },
   })
   assert.equal(sub.status, 201, JSON.stringify(sub.body))
 
@@ -403,13 +408,13 @@ dbTest('sub-store public URL gated by feature flag; dashboard shape', async () =
 dbTest('store delete rules and unauthenticated access', async () => {
   await setSubstoresFlag(true)
   const { tokens } = await registerAndLogin()
-  const created = await onboard(tokens.access_token, { business_name: 'Epsilon Mart' })
+  const created = await onboard(tokens.access_token, { business_name: `Epsilon Mart ${Date.now()}-${Math.random().toString(36).slice(2, 8)}` })
   assert.equal(created.status, 201)
   const main = created.body.main_store
 
   const sub = await api('POST', '/api/v1/vendor/stores', {
     token: tokens.access_token,
-    body: { name: 'Epsilon Sub', parent_id: main.id },
+    body: { name: `Epsilon Sub ${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, parent_id: main.id },
   })
   assert.equal(sub.status, 201)
 

@@ -308,6 +308,8 @@ function mapVariantRow(row: Record<string, unknown>): ProductVariantRecord {
 export interface CatalogueRepository {
   // Categories & attribute definitions
   listActiveCategoryTree(): Promise<CategoryRecord[]>
+  /** All categories regardless of is_active — admin taxonomy views only. */
+  listAllCategories(): Promise<CategoryRecord[]>
   findCategoryById(id: string): Promise<CategoryRecord | null>
   findCategoryBySlug(slug: string): Promise<CategoryRecord | null>
   listChildCategories(parentId: string | null): Promise<CategoryRecord[]>
@@ -431,6 +433,14 @@ export function createCatalogueRepository(pool: Pick<Pool, 'query' | 'connect'>)
       const result = await pool.query<Record<string, unknown>>(
         `SELECT ${CATEGORY_COLUMNS} FROM categories
          WHERE is_active
+         ORDER BY parent_id NULLS FIRST, sort_order ASC, slug ASC`,
+      )
+      return result.rows.map(mapCategoryRow)
+    },
+
+    async listAllCategories() {
+      const result = await pool.query<Record<string, unknown>>(
+        `SELECT ${CATEGORY_COLUMNS} FROM categories
          ORDER BY parent_id NULLS FIRST, sort_order ASC, slug ASC`,
       )
       return result.rows.map(mapCategoryRow)

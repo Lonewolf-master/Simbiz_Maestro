@@ -25,8 +25,10 @@ import type { AppConfig } from '../../platform/config/config.ts'
 
 export type MediaProviderName = 'cloudinary' | 'mock'
 
+export type UploadKind = 'image' | 'video'
+
 export interface UploadTicketInput {
-  kind: 'image'
+  kind: UploadKind
   filename: string
   contentType: string
   bytes: number
@@ -48,22 +50,25 @@ export interface UploadTicket {
 
 export interface VerifiedAsset {
   publicId: string
+  kind: UploadKind
   secureUrl: string
   url: string | null
   widthPx: number | null
   heightPx: number | null
   bytes: number | null
-  /** Provider-reported format, e.g. 'jpg', 'png', 'webp'. */
+  /** Provider-reported duration in seconds (video only). */
+  durationSec: number | null
+  /** Provider-reported format, e.g. 'jpg', 'png', 'webp', 'mp4'. */
   format: string | null
 }
 
 export interface MediaProvider {
   readonly name: MediaProviderName
   createUploadTicket(input: UploadTicketInput, ttlSeconds: number): Promise<UploadTicket>
-  /** Returns null when the provider has no such asset (or it is not an image). */
-  verifyAsset(publicId: string): Promise<VerifiedAsset | null>
+  /** Returns null when the provider has no such asset of the given kind. */
+  verifyAsset(publicId: string, kind: UploadKind): Promise<VerifiedAsset | null>
   /** Best-effort remote delete; implementations must not throw. */
-  destroyAsset(publicId: string): Promise<void>
+  destroyAsset(publicId: string, kind: UploadKind): Promise<void>
 }
 
 // ---------------------------------------------------------------------------
@@ -71,8 +76,12 @@ export interface MediaProvider {
 // ---------------------------------------------------------------------------
 
 const CLOUDINARY_API_BASE = 'https://api.cloudinary.com/v1_1'
-const CLOUDINARY_UPLOAD_RESOURCE = 'image'
 const REQUEST_TIMEOUT_MS = 10_000
+
+/** Cloudinary resource_type per upload kind ('image' assets use 'image'). */
+function cloudinaryResourceType(kind: UploadKind): string {
+  return kind === 'video' ? 'video' : 'image'
+}
 
 function cloudinarySignature(params: Record<string, string>, apiSecret: string): string {
   // Cloudinary signature: SHA-1 hex of the sorted `key=value` pairs
@@ -109,7 +118,7 @@ export function createCloudinaryProvider(options: CloudinaryProviderOptions): Me
       return {
         provider: 'cloudinary',
         publicId,
-        uploadUrl: `${base}/${CLOUDINARY_UPLOAD_RESOURCE}/upload`,
+        uploadUrl: `${base}/${cloudinaryResourceType(input.kind)}/upload`,
         params: {
           ...signed,
           api_key: apiKey,
@@ -120,7 +129,8 @@ export function createCloudinaryProvider(options: CloudinaryProviderOptions): Me
       }
     },
 
-    async verifyAsset(publicId) {
+    async verifyAsset(publicId, kind) {
+      const resourceType = cloudinaryResourceType(kind)
       // Admin API resource lookup; requires a signed request like uploads.
       const params: Record<string, string> = {
         public_ids: publicId,
@@ -130,7 +140,7 @@ export function createCloudinaryProvider(options: CloudinaryProviderOptions): Me
       const signature = cloudinarySignature(params, apiSecret)
       const query = new URLSearchParams({ ...params, api_key: apiKey, signature })
       const response = await cloudinaryFetch(
-        `${base}/resources/${CLOUDINARY_UPLOAD_RESOURCE}/upload?${query.toString()}`,
+        `${base}/resources/${resourceType}/upload?${query.toString()}`,
         { method: 'GET', headers: { accept: 'application/json' } },
       )
       if (!response.ok) {
@@ -144,18 +154,21 @@ export function createCloudinaryProvider(options: CloudinaryProviderOptions): Me
       const width = resource.width
       const height = resource.height
       const bytes = resource.bytes
+      const duration = resource.duration
       return {
         publicId: String(resource.public_id ?? publicId),
+        kind,
         secureUrl: String(resource.secure_url ?? ''),
         url: typeof resource.url === 'string' ? resource.url : null,
         widthPx: typeof width === 'number' && width > 0 ? width : null,
         heightPx: typeof height === 'number' && height > 0 ? height : null,
         bytes: typeof bytes === 'number' && bytes >= 0 ? bytes : null,
+        durationSec: typeof duration === 'number' && duration >= 0 ? duration : null,
         format: typeof resource.format === 'string' ? resource.format : null,
       }
     },
 
-    async destroyAsset(publicId) {
+    async destroyAsset(publicId, kind) {
       try {
         const params: Record<string, string> = {
           public_id: publicId,
@@ -163,7 +176,7 @@ export function createCloudinaryProvider(options: CloudinaryProviderOptions): Me
         }
         const signature = cloudinarySignature(params, apiSecret)
         const body = new URLSearchParams({ ...params, api_key: apiKey, signature })
-        const response = await cloudinaryFetch(`${base}/${CLOUDINARY_UPLOAD_RESOURCE}/destroy`, {
+        const response = await cloudinaryFetch(`${base}/${cloudinaryResourceType(kind)}/destroy`, {
           method: 'POST',
           headers: { 'content-type': 'application/x-www-form-urlencoded' },
           body: body.toString(),
@@ -193,7 +206,7 @@ export function createCloudinaryProvider(options: CloudinaryProviderOptions): Me
 // ---------------------------------------------------------------------------
 
 interface MockUploadRecord {
-  kind: 'image'
+  kind: UploadKind
   filename: string
   contentType: string
   bytes: number
@@ -233,16 +246,19 @@ export function createMockMediaProvider(): MediaProvider {
       }
     },
 
-    async verifyAsset(publicId) {
+    async verifyAsset(publicId, kind) {
       const record = uploads.get(publicId)
-      if (record === undefined) return null
+      if (record === undefined || record.kind !== kind) return null
+      const resourcePath = kind === 'video' ? 'video' : 'image'
       return {
         publicId,
-        secureUrl: `https://mock-media.invalid/image/upload/${encodeURIComponent(publicId)}`,
-        url: `http://mock-media.invalid/image/upload/${encodeURIComponent(publicId)}`,
+        kind,
+        secureUrl: `https://mock-media.invalid/${resourcePath}/upload/${encodeURIComponent(publicId)}`,
+        url: `http://mock-media.invalid/${resourcePath}/upload/${encodeURIComponent(publicId)}`,
         widthPx: null,
         heightPx: null,
         bytes: record.bytes,
+        durationSec: null,
         format: record.contentType.split('/')[1] ?? null,
       }
     },

@@ -10,17 +10,40 @@ import { Badge, Card, MediaPlaceholder, ProductCard, StoreCard } from '../../com
 import { Button } from '../../components/Button.tsx'
 import { Icon } from '../../components/icons.tsx'
 import type { IconName } from '../../components/icons.tsx'
-import type { ProductListItem, StoreSearchItem } from '../types.ts'
+import type { ProductListItem, StoreSearchItem, TrustStatus } from '../types.ts'
 import { AVAILABILITY_LABELS, formatPrice, localizedName } from '../types.ts'
 import { ApiError } from '../../app/api.ts'
+import { MaestroProductGrid, StoreAvatar } from '../discovery/maestro.tsx'
 
 /* ---------- Copy (extracted per AGENTS i18n rule; T14 owns full i18n) ---------- */
 
-export const COPY = {
+const COPY = {
   loadErrorTitle: 'Something went wrong',
   loadErrorDescription: 'We could not load this content. Check your connection and try again.',
   retry: 'Try again',
+  verifiedBusiness: 'Verified business',
+  certifiedVendor: 'Certified vendor',
+  trustDisclaimer: 'Trust badges reflect platform checks only — they do not guarantee product quality, fulfilment, or payment protection.',
 } as const
+
+/**
+ * DEC-0007 / TP-0804: "Verified business" (identity verification) and
+ * "Certified vendor" (training certification) are separate badges with
+ * separate labels. Neither implies product quality or fulfilment; the
+ * disclaimer renders alongside whenever any badge is shown.
+ */
+export function TrustBadges({ trust }: { trust: TrustStatus | null | undefined }) {
+  const verified = trust?.verification_status === 'verified'
+  const certified = trust?.certification_status === 'certified'
+  if (!verified && !certified) return null
+  return (
+    <span className="row row--wrap" style={{ gap: '0.375rem' }}>
+      {verified ? <Badge variant="primary">{COPY.verifiedBusiness}</Badge> : null}
+      {certified ? <Badge variant="accent">{COPY.certifiedVendor}</Badge> : null}
+      <span className="small faint" style={{ flexBasis: '100%' }}>{COPY.trustDisclaimer}</span>
+    </span>
+  )
+}
 
 /* ---------- Image with graceful fallback ---------- */
 
@@ -92,20 +115,26 @@ export function StoreCardLink({ item }: { item: StoreSearchItem }) {
 /* ---------- Grids ---------- */
 
 export function ProductGrid({ items }: { items: ProductListItem[] }) {
-  return (
-    <div className="grid grid--3">
-      {items.map((item) => (
-        <ProductCardLink key={item.id} item={item} />
-      ))}
-    </div>
-  )
+  return <MaestroProductGrid items={items} />
 }
 
 export function StoreGrid({ items }: { items: StoreSearchItem[] }) {
   return (
-    <div className="grid grid--2">
+    <div className="updates-list">
       {items.map((item) => (
-        <StoreCardLink key={item.slug} item={item} />
+        <Link key={item.slug} to={`/store/${item.slug}`} className="update-row" style={{ textDecoration: 'none' }}>
+          <span className="update-avatar">
+            <StoreAvatar name={item.name} logoUrl={item.logo_url} />
+          </span>
+          <span className="update-copy">
+            <strong>
+              {item.name}
+              {item.is_main ? null : <span style={{ color: '#8e8799', fontWeight: 500 }}> · Branch</span>}
+            </strong>
+            <span>{item.published_product_count} {item.published_product_count === 1 ? 'product' : 'products'}</span>
+          </span>
+          <Icon name="chevron-right" size={19} className="update-chevron" />
+        </Link>
       ))}
     </div>
   )

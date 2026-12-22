@@ -1,0 +1,298 @@
+/**
+ * Runtime OpenAPI catalogue for the implemented HTTP surface. The detailed
+ * request/response contracts remain in docs/03-interfaces/api.md; this
+ * document makes every mounted endpoint discoverable and executable in Swagger
+ * UI without duplicating business logic in route handlers.
+ */
+
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete'
+type Endpoint = readonly [path: string, method: Method, summary: string, tag: string, secured?: boolean]
+type Schema = Record<string, unknown>
+
+const str = { type: 'string' }
+const uuid = { type: 'string', format: 'uuid' }
+const strList = { type: 'array', items: str }
+const bool = { type: 'boolean' }
+const int = { type: 'integer' }
+const obj = (properties: Record<string, Schema>, required: string[] = []): Schema => ({
+  type: 'object',
+  properties,
+  ...(required.length > 0 ? { required } : {}),
+  additionalProperties: false,
+})
+/** Truly open-ended JSON objects (dynamic keys). */
+const free = { type: 'object', additionalProperties: true }
+const strMap = { type: 'object', additionalProperties: str }
+
+const contactFields = {
+  whatsapp_e164: str, phone: str, email: str, website: str,
+}
+const locationFields = {
+  country: str, city: str, area: str, latitude: { type: 'number' }, longitude: { type: 'number' },
+}
+const storeProfileFields = {
+  name: str,
+  description: str,
+  category_id: uuid,
+  slug: str,
+  logo_media_id: uuid,
+  banner_media_id: uuid,
+  opening_hours: { type: 'object', additionalProperties: true },
+  whatsapp_e164: str, phone: str, email: str, website: str,
+  ...locationFields,
+}
+const storeStatus = { type: 'string', enum: ['draft', 'active', 'suspended', 'closed'] }
+const productWriteFields = {
+  name: str,
+  description: str,
+  price_minor_units: int,
+  currency: str,
+  category_id: uuid,
+  sku: str,
+  availability: { type: 'string', enum: ['available', 'on_request', 'out_of_stock', 'discontinued'] },
+  attributes: free,
+  media: { type: 'array', items: obj({ media_id: uuid, sort_order: int, is_primary: bool }, ['media_id']) },
+}
+
+/** Request body schemas keyed by `METHOD /path`. Unmapped body endpoints get a free-form object. */
+const bodies: Record<string, Schema> = {
+  'POST /auth/register': obj({
+    email: str, password: str, display_name: str, full_name: str, phone: str, locale: str, preferred_language: str,
+  }, ['email', 'password']),
+  'POST /auth/login': obj({ identifier: str, email: str, password: str }, ['password']),
+  'POST /auth/refresh': obj({ refresh_token: str }, ['refresh_token']),
+  'POST /auth/logout': obj({ refresh_token: str }),
+  'POST /auth/forgot-password': obj({ identifier: str, email: str }),
+  'POST /auth/reset-password': obj({ token: str, password: str, new_password: str }, ['token']),
+  'PATCH /users/me': obj({
+    display_name: str, locale: str, preferred_currency: str, privacy: free,
+  }),
+  'PUT /users/me/notification-preferences': obj({
+    in_app: bool, disabled_types: strList, preferences: free,
+  }),
+
+  'POST /vendor/onboarding': obj({
+    business_name: str,
+    business_description: str,
+    category_id: uuid,
+    consents: obj({ terms_accepted: bool }, ['terms_accepted']),
+    contact: obj(contactFields),
+    location: obj(locationFields),
+  }, ['business_name', 'consents']),
+  'PATCH /vendor/me': obj({
+    business_name: str,
+    business_description: str,
+    description: str,
+  }),
+  'POST /vendor/stores': obj({
+    parent_id: uuid, parent_store_id: uuid, ...storeProfileFields,
+  }, ['name']),
+  'PATCH /vendor/stores/{id}': obj({
+    ...storeProfileFields, status: storeStatus,
+  }),
+  'PUT /vendor/contact': obj(contactFields),
+
+  'POST /admin/categories': obj({
+    slug: str,
+    names: strMap,
+    name_i18n: strMap,
+    parent_id: uuid,
+    is_physical_goods: bool,
+    allows_services: bool,
+    sort_order: int,
+  }),
+  'PATCH /admin/categories/{id}': obj({
+    slug: str,
+    names: strMap,
+    name_i18n: strMap,
+    parent_id: uuid,
+    is_physical_goods: bool,
+    allows_services: bool,
+    sort_order: int,
+  }),
+  'POST /admin/categories/{id}/attributes': obj({
+    key: str,
+    label: { type: 'object', additionalProperties: str },
+    labels: { type: 'object', additionalProperties: str },
+    type: { type: 'string', enum: ['string', 'enum', 'integer', 'decimal', 'boolean', 'list'] },
+    required: bool,
+    allowed_values: strList,
+    unit: str,
+    sort_order: int,
+    is_filterable: bool,
+    validation: free,
+  }, ['key', 'type']),
+  'PATCH /admin/categories/{id}/attributes/{attributeId}': obj({
+    label: { type: 'object', additionalProperties: str },
+    labels: { type: 'object', additionalProperties: str },
+    type: { type: 'string', enum: ['string', 'enum', 'integer', 'decimal', 'boolean', 'list'] },
+    required: bool,
+    allowed_values: strList,
+    unit: str,
+    sort_order: int,
+    is_filterable: bool,
+    validation: free,
+  }),
+  'PATCH /admin/media/{id}': obj({
+    action: { type: 'string', enum: ['approve', 'reject'] },
+    status: { type: 'string', enum: ['approved', 'rejected'] },
+    reason: str,
+  }),
+
+  'POST /vendor/stores/{storeId}/products': obj(productWriteFields, ['name', 'description', 'price_minor_units', 'category_id']),
+  'PATCH /vendor/products/{id}': obj(productWriteFields),
+  'POST /vendor/products/{id}/availability': obj({
+    availability: { type: 'string', enum: ['available', 'on_request', 'out_of_stock', 'discontinued'] },
+  }, ['availability']),
+  'POST /vendor/products/{id}/variants': obj({
+    name: str, sku: str, price_minor_units: int, currency: str,
+    option_values: strMap,
+    attributes: free,
+    is_active: bool,
+  }),
+  'PATCH /vendor/products/{id}/variants/{variantId}': obj({
+    name: str, sku: str, price_minor_units: int, currency: str,
+    option_values: strMap,
+    attributes: free,
+    is_active: bool,
+  }),
+  'PUT /vendor/products/{id}/media': obj({
+    items: {
+      type: 'array',
+      items: obj({ media_id: uuid, sort_order: int, is_primary: bool }, ['media_id']),
+    },
+  }, ['items']),
+  'POST /products/{id}/report': obj({ reason: str, details: str }, ['reason']),
+
+  'POST /likes': obj({
+    target_type: { type: 'string', enum: ['product', 'store', 'post'] },
+    target_id: uuid,
+  }, ['target_type', 'target_id']),
+  'DELETE /likes': obj({
+    target_type: { type: 'string', enum: ['product', 'store', 'post'] },
+    target_id: uuid,
+  }, ['target_type', 'target_id']),
+  'PUT /saves': obj({
+    target_type: { type: 'string', enum: ['product', 'store', 'post'] },
+    target_id: uuid,
+    folder: str,
+  }, ['target_type', 'target_id']),
+  'DELETE /saves': obj({
+    target_type: { type: 'string', enum: ['product', 'store', 'post'] },
+    target_id: uuid,
+  }, ['target_type', 'target_id']),
+  'POST /reports': obj({
+    target_type: str, target_id: uuid, reason: str, details: str,
+  }, ['target_type', 'target_id', 'reason']),
+  'POST /products/{id}/comments': obj({ body: str }, ['body']),
+  'PATCH /comments/{id}': obj({ body: str }, ['body']),
+  'POST /products/{id}/reviews': obj({ rating: int, title: str, body: str }, ['rating']),
+  'PUT /products/{id}/reviews/{reviewId}': obj({ rating: int, title: str, body: str }),
+  'POST /stores/{id}/reviews': obj({ rating: int, title: str, body: str }, ['rating']),
+  'PUT /stores/{id}/reviews/{reviewId}': obj({ rating: int, title: str, body: str }),
+
+  'POST /posts/{id}/comments': obj({ body: str }, ['body']),
+  'POST /vendor/stores/{storeId}/posts': obj({ body: str, media_ids: { type: 'array', items: uuid } }, ['body']),
+  'PATCH /vendor/stores/{storeId}/posts/{postId}': obj({ body: str, media_ids: { type: 'array', items: uuid } }),
+  'POST /vendor/stores/{storeId}/posts/{postId}/status': obj({
+    status: { type: 'string', enum: ['published', 'hidden'] },
+  }, ['status']),
+
+  'POST /events/ingest': obj({
+    event_name: str,
+    event_version: int,
+    occurred_at: str,
+    anonymous_session_id: str,
+    target_type: str,
+    target_id: uuid,
+    vendor_id: uuid,
+    store_id: uuid,
+    source_surface: str,
+    properties: free,
+  }, ['event_name']),
+
+  'POST /contact/click': obj({
+    target_type: { type: 'string', enum: ['product', 'store'] },
+    target_id: uuid,
+    anonymous_session_id: str,
+    client_event_id: str,
+  }, ['target_type', 'target_id']),
+  'POST /vendor/inquiries': obj({
+    store_id: uuid,
+    product_id: uuid,
+    customer_user_id: uuid,
+    source_contact_click_id: uuid,
+    notes: str,
+  }, ['store_id']),
+  'PATCH /vendor/inquiries/{id}': obj({ status: str, notes: str }),
+
+  'POST /media/upload-url': obj({
+    kind: { type: 'string', enum: ['image', 'video'] },
+    content_type: str,
+    filename: str,
+    bytes: int,
+    rights_confirmed: bool,
+    store_id: uuid,
+  }, ['kind', 'content_type']),
+  'POST /media/confirm': obj({
+    public_id: str,
+    kind: { type: 'string', enum: ['image', 'video'] },
+    store_id: uuid,
+  }, ['public_id']),
+}
+
+const endpoints: readonly Endpoint[] = [
+  ['/live', 'get', 'Liveness probe', 'Health'], ['/health', 'get', 'Readiness probe', 'Health'],
+  ['/auth/register', 'post', 'Register an account', 'Identity'], ['/auth/login', 'post', 'Sign in', 'Identity'], ['/auth/refresh', 'post', 'Rotate a refresh token', 'Identity'], ['/auth/logout', 'post', 'End a session', 'Identity'], ['/auth/forgot-password', 'post', 'Request password reset', 'Identity'], ['/auth/reset-password', 'post', 'Reset password', 'Identity'], ['/auth/me', 'get', 'Get current account', 'Identity', true],
+  ['/users/me', 'patch', 'Update current account', 'Identity', true], ['/users/me/deactivate', 'post', 'Deactivate current account', 'Identity', true], ['/users/me/delete-request', 'post', 'Request account deletion', 'Identity', true], ['/users/{id}/public', 'get', 'Get public profile', 'Identity'],
+  ['/vendor/onboarding', 'post', 'Start vendor onboarding', 'Vendor', true], ['/vendor/onboarding/status', 'get', 'Get vendor onboarding status', 'Vendor', true], ['/vendor/me', 'get', 'Get vendor profile', 'Vendor', true], ['/vendor/me', 'patch', 'Update vendor profile', 'Vendor', true], ['/vendor/dashboard', 'get', 'Get vendor dashboard', 'Vendor', true],
+  ['/vendor/stores', 'post', 'Create a store', 'Vendor', true], ['/vendor/stores', 'get', 'List owned stores', 'Vendor', true], ['/vendor/stores/{id}', 'get', 'Get owned store', 'Vendor', true], ['/vendor/stores/{id}', 'patch', 'Update owned store', 'Vendor', true], ['/vendor/stores/{id}', 'delete', 'Archive owned store', 'Vendor', true], ['/stores/{slug}', 'get', 'Get public store', 'Discovery'],
+  ['/categories', 'get', 'List categories', 'Catalogue'], ['/categories/{slug}', 'get', 'Get category', 'Catalogue'], ['/categories/{slug}/attributes', 'get', 'Get category attributes', 'Catalogue'],
+  ['/admin/categories', 'get', 'List categories for administration', 'Admin', true], ['/admin/categories/{id}', 'get', 'Get category for administration', 'Admin', true], ['/admin/categories', 'post', 'Create category', 'Admin', true], ['/admin/categories/{id}', 'patch', 'Update category', 'Admin', true], ['/admin/categories/{id}/attributes', 'post', 'Create category attribute', 'Admin', true], ['/admin/categories/{id}/attributes/{attributeId}', 'patch', 'Update category attribute', 'Admin', true], ['/admin/categories/{id}/attributes/{attributeId}', 'delete', 'Delete category attribute', 'Admin', true],
+  ['/vendor/stores/{storeId}/products', 'post', 'Create product', 'Vendor catalogue', true], ['/vendor/stores/{storeId}/products', 'get', 'List store products', 'Vendor catalogue', true], ['/vendor/products/{id}', 'get', 'Get owned product', 'Vendor catalogue', true], ['/vendor/products/{id}', 'patch', 'Update owned product', 'Vendor catalogue', true], ['/vendor/products/{id}', 'delete', 'Archive owned product', 'Vendor catalogue', true], ['/vendor/products/{id}/availability', 'post', 'Set product availability', 'Vendor catalogue', true], ['/vendor/products/{id}/publish', 'post', 'Publish product', 'Vendor catalogue', true], ['/vendor/products/{id}/unpublish', 'post', 'Unpublish product', 'Vendor catalogue', true], ['/vendor/products/{id}/history', 'get', 'Get product history', 'Vendor catalogue', true], ['/vendor/products/{id}/variants', 'post', 'Create product variant', 'Vendor catalogue', true], ['/vendor/products/{id}/variants/{variantId}', 'patch', 'Update product variant', 'Vendor catalogue', true], ['/vendor/products/{id}/variants/{variantId}', 'delete', 'Delete product variant', 'Vendor catalogue', true], ['/vendor/products/{id}/media', 'put', 'Replace product media', 'Vendor catalogue', true], ['/products/{id}/report', 'post', 'Report a product', 'Safety', true],
+  ['/products', 'get', 'List public products', 'Discovery'], ['/products/{slugOrId}', 'get', 'Get public product', 'Discovery'], ['/search', 'get', 'Search products and stores', 'Discovery'], ['/stores/{slug}/products', 'get', 'List public store products', 'Discovery'], ['/collections/{kind}', 'get', 'Get collection', 'Discovery'],
+  ['/stores/{id}/follow', 'put', 'Follow store', 'Social', true], ['/stores/{id}/follow', 'delete', 'Unfollow store', 'Social', true], ['/users/me/following', 'get', 'List followed stores', 'Social', true], ['/likes', 'post', 'Like target', 'Social', true], ['/likes', 'delete', 'Remove like', 'Social', true], ['/saves', 'put', 'Save target', 'Social', true], ['/saves', 'delete', 'Remove saved target', 'Social', true], ['/users/me/saved', 'get', 'List saved products', 'Social', true], ['/reports', 'post', 'Report social content', 'Safety', true],
+  ['/products/{id}/comments', 'get', 'List product comments', 'Social'], ['/products/{id}/comments', 'post', 'Create product comment', 'Social', true], ['/comments/{id}', 'patch', 'Update comment', 'Social', true], ['/comments/{id}', 'delete', 'Delete comment', 'Social', true], ['/products/{id}/reviews', 'get', 'List product reviews', 'Social'], ['/products/{id}/reviews', 'post', 'Create product review', 'Social', true], ['/products/{id}/reviews/{reviewId}', 'put', 'Update product review', 'Social', true], ['/products/{id}/reviews/{reviewId}', 'delete', 'Delete product review', 'Social', true], ['/stores/{id}/reviews', 'get', 'List store reviews', 'Social'], ['/stores/{id}/reviews', 'post', 'Create store review', 'Social', true], ['/stores/{id}/reviews/{reviewId}', 'put', 'Update store review', 'Social', true], ['/stores/{id}/reviews/{reviewId}', 'delete', 'Delete store review', 'Social', true], ['/products/{id}/engagement', 'get', 'Get product engagement', 'Social'], ['/stores/{id}/engagement', 'get', 'Get store engagement', 'Social'],
+  ['/posts/reels', 'get', 'List reels', 'Posts'], ['/posts', 'get', 'List posts', 'Posts'], ['/posts/{id}', 'get', 'Get post', 'Posts'], ['/posts/{id}/comments', 'get', 'List post comments', 'Posts'], ['/posts/{id}/comments', 'post', 'Create post comment', 'Posts', true], ['/vendor/stores/{storeId}/posts', 'get', 'List vendor posts', 'Posts', true], ['/vendor/stores/{storeId}/posts', 'post', 'Create post', 'Posts', true], ['/vendor/stores/{storeId}/posts/{postId}', 'patch', 'Update post', 'Posts', true], ['/vendor/stores/{storeId}/posts/{postId}/status', 'post', 'Set post status', 'Posts', true], ['/vendor/stores/{storeId}/posts/{postId}', 'delete', 'Delete post', 'Posts', true],
+  ['/events/ingest', 'post', 'Ingest analytics events', 'Analytics'], ['/vendor/analytics/overview', 'get', 'Get vendor analytics overview', 'Analytics', true], ['/vendor/analytics/products', 'get', 'Get vendor product analytics', 'Analytics', true], ['/vendor/analytics/stores', 'get', 'Get vendor store analytics', 'Analytics', true], ['/admin/analytics/platform', 'get', 'Get aggregate platform analytics', 'Admin', true], ['/notifications', 'get', 'List notifications', 'Notifications', true], ['/notifications/read-all', 'post', 'Mark all notifications read', 'Notifications', true], ['/notifications/{id}/read', 'post', 'Mark notification read', 'Notifications', true], ['/users/me/notification-preferences', 'get', 'Get notification preferences', 'Notifications', true], ['/users/me/notification-preferences', 'put', 'Update notification preferences', 'Notifications', true],
+  ['/vendor/contact', 'put', 'Update vendor contact details', 'Contact', true], ['/contact/click', 'post', 'Record vendor contact click', 'Contact'], ['/vendor/inquiries', 'get', 'List vendor inquiries', 'Contact', true], ['/vendor/inquiries', 'post', 'Create vendor inquiry', 'Contact', true], ['/vendor/inquiries/{id}', 'patch', 'Update vendor inquiry', 'Contact', true], ['/vendor/analytics/contact', 'get', 'Get contact analytics', 'Contact', true],
+  ['/media/upload-url', 'post', 'Create media upload ticket', 'Media', true], ['/media/confirm', 'post', 'Confirm media upload', 'Media', true], ['/media/mine', 'get', 'List my media', 'Media', true], ['/media/{id}', 'get', 'Get public media', 'Media'], ['/media/{id}', 'delete', 'Delete own media', 'Media', true], ['/admin/media', 'get', 'List media for moderation', 'Admin', true], ['/admin/media/{id}', 'patch', 'Moderate media', 'Admin', true],
+]
+
+const pathParams = (path: string): Schema[] =>
+  [...path.matchAll(/\{(\w+)\}/g)].map((match) => ({
+    name: match[1], in: 'path', required: true,
+    schema: { type: 'string' },
+  }))
+
+export function createOpenApiDocument() {
+  const paths: Record<string, Record<string, unknown>> = {}
+  for (const [path, method, summary, tag, secured] of endpoints) {
+    paths[path] ??= {}
+    const parameters = pathParams(path)
+    const operation: Record<string, unknown> = {
+      tags: [tag], summary,
+      ...(parameters.length > 0 ? { parameters } : {}),
+      ...(secured ? { security: [{ bearerAuth: [] }] } : {}),
+      responses: { 200: { description: 'Successful response' }, 400: { description: 'Invalid request' }, 401: { description: 'Authentication required' }, 403: { description: 'Permission denied' } },
+    }
+    if (method === 'post' || method === 'put' || method === 'patch') {
+      operation.requestBody = {
+        required: true,
+        content: {
+          'application/json': {
+            schema: bodies[`${method.toUpperCase()} ${path}`] ?? free,
+          },
+        },
+      }
+    }
+    paths[path][method] = operation
+  }
+  return {
+    openapi: '3.1.0',
+    info: { title: 'Simbiz Maestro API', version: 'v1', description: 'Interactive index of implemented endpoints. Full field contracts: docs/03-interfaces/api.md.' },
+    servers: [{ url: '/api/v1', description: 'Same origin as this documentation page' }],
+    components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } },
+    paths,
+  }
+}

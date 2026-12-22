@@ -75,6 +75,10 @@ export interface PublicStoreRecord extends StoreRecord {
   banner_url: string | null
   business_name: string | null
   published_product_count: number
+  // DEC-0007: business verification and training certification are distinct
+  // vendor-level statuses surfaced publicly under separate keys (TP-0804).
+  verification_status: string
+  certification_status: string
 }
 
 export interface StoreListItem extends StoreRecord {
@@ -386,6 +390,8 @@ export function createVendorRepository(pool: Pick<Pool, 'query' | 'connect'>): V
                 logo.secure_url AS logo_url,
                 banner.secure_url AS banner_url,
                 v.business_name,
+                v.verification_status,
+                v.certification_status,
                 (SELECT count(*) FROM products p
                   WHERE p.store_id = s.id AND p.status = 'published'
                     AND p.deleted_at IS NULL) AS published_product_count
@@ -408,6 +414,8 @@ export function createVendorRepository(pool: Pick<Pool, 'query' | 'connect'>): V
         banner_url: (row.banner_url as string | null) ?? null,
         business_name: (row.business_name as string | null) ?? null,
         published_product_count: Number(row.published_product_count ?? 0),
+        verification_status: row.verification_status as string,
+        certification_status: row.certification_status as string,
       }
     },
 

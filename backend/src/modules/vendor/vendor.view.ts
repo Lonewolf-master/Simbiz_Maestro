@@ -91,6 +91,14 @@ export function publicStoreView(store: PublicStoreRecord) {
     vendor: {
       business_name: store.business_name,
     },
+    // DEC-0007 / TP-0804: the two trust concepts stay separate keys so
+    // clients can never conflate business verification with training
+    // certification. Raw statuses are exposed; display rules (which states
+    // earn a badge, disclaimers) live in moderation-trust-safety.md.
+    trust: {
+      verification_status: store.verification_status,
+      certification_status: store.certification_status,
+    },
     published_product_count: store.published_product_count,
   }
 }

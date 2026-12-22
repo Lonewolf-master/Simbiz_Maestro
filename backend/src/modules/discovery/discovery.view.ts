@@ -165,6 +165,11 @@ export function publicStoreSummaryView(store: PublicStoreSummaryRow) {
       city: store.city,
       area: store.area,
     },
+    // DEC-0007 / TP-0804: verification and certification stay separate.
+    trust: {
+      verification_status: store.verification_status,
+      certification_status: store.certification_status,
+    },
     share_url: storeSharePath(store.slug),
   }
 }

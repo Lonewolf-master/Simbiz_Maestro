@@ -24,17 +24,16 @@ export function Skeleton({ className = '', style }: { className?: string; style?
   return <div className={`skeleton ${className}`} style={style} aria-hidden="true" />
 }
 
-/** Skeleton grid mimicking product cards while real data loads. */
+/** Skeleton grid mimicking maestro product cards while real data loads. */
 export function ProductGridSkeleton({ count = 8 }: { count?: number }) {
   return (
-    <div className="grid grid--3" role="status" aria-label="Loading products">
+    <div className="product-grid" role="status" aria-label="Loading products">
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="card">
-          <Skeleton className="skeleton--media" />
-          <div className="card__body stack" style={{ gap: '0.5rem' }}>
+        <div key={i} className="product-card">
+          <Skeleton style={{ aspectRatio: '0.84', borderRadius: 0 }} />
+          <div style={{ padding: '9px 9px 10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
             <Skeleton className="skeleton--title" />
-            <Skeleton className="skeleton--text" style={{ width: '40%' }} />
-            <Skeleton className="skeleton--text" style={{ width: '70%' }} />
+            <Skeleton className="skeleton--text" style={{ width: '45%' }} />
           </div>
         </div>
       ))}
@@ -53,11 +52,9 @@ export interface EmptyStateProps {
 export function EmptyState({ icon = 'package', title, description, action }: EmptyStateProps) {
   return (
     <div className="empty-state">
-      <div className="empty-state__icon">
-        <Icon name={icon} size={28} />
-      </div>
-      <h3 className="empty-state__title">{title}</h3>
-      {description ? <p className="empty-state__description">{description}</p> : null}
+      <Icon name={icon} size={22} />
+      <p><strong>{title}</strong></p>
+      {description ? <p>{description}</p> : null}
       {action}
     </div>
   )

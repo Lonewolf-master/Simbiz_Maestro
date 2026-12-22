@@ -19,7 +19,7 @@ import type { Pool } from 'pg'
  * - `platform_config` — `social.min_reviews_for_rating` threshold
  *   (FR-SOC-009; default 3 when unset).
  * - `users` — public display_name for comment/review author rendering.
- * - `audit_log` — not used here; engagement writes are self-evident events.
+ * - `audit_log` — append-only report-intake audit records.
  *
  * Hard rules honoured in SQL/logic:
  * - A WhatsApp/contact click is NEVER treated as an inquiry or sale here;
@@ -163,6 +163,9 @@ export interface SocialRepository {
   /** Public-visibility gate for a store (active store+vendor; sub-stores
    * gated by feature.substores, same as the public storefront). */
   findPublicStore(id: string): Promise<PublicStoreGate | null>
+  /** Public-visibility gate for a post (published + active store/vendor;
+   * same invariant as the posts module public feed). */
+  findPublicPost(id: string): Promise<{ id: string } | null>
   /** Owning vendor's user id for a store (any status — used for ownership
    * checks like self-review blocking where the store need not be public). */
   findStoreVendorUserId(storeId: string): Promise<string | null>
@@ -216,6 +219,36 @@ export interface SocialRepository {
 
   /** Deduped in-app notification insert (notifications.dedupe_key unique). */
   insertNotification(input: NotificationInput): Promise<void>
+
+  /** User report against a social content row (reports table is generic). */
+  insertReport(input: {
+    reporterUserId: string
+    targetType: string
+    targetId: string
+    reason: string
+    details: string | null
+  }): Promise<string>
+  /** Append-only audit record for a social-content report submission. */
+  insertAudit(input: {
+    actorUserId: string
+    action: string
+    targetType: string
+    targetId: string
+    metadata: Record<string, unknown>
+  }): Promise<void>
+  /** Minimal lookup for report validation: any non-deleted comment/review. */
+  findReportableContent(
+    type: 'comment' | 'product_review' | 'store_review',
+    id: string,
+  ): Promise<{ id: string; user_id: string; status: string } | null>
+  /** Vendor profile id owned by a user (any non-deleted status). */
+  vendorIdByUserId(userId: string): Promise<string | null>
+  /**
+   * BR-0019 reciprocity probe: has `ownerUserId` (the reviewed store's vendor
+   * owner) authored a review on any product/store belonging to
+   * `reviewerVendorId`? Flag-only signal — never blocks the review.
+   */
+  hasVendorReviewReciprocity(input: { ownerUserId: string; reviewerVendorId: string }): Promise<boolean>
 }
 
 export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialRepository {
@@ -286,6 +319,20 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
         store_name: (row.store_name as string | null) ?? null,
         vendor_user_id: row.vendor_user_id as string,
       }
+    },
+
+    async findPublicPost(id) {
+      const result = await pool.query<{ id: string }>(
+        `SELECT p.id
+         FROM posts p
+         JOIN stores s ON s.id = p.store_id AND s.deleted_at IS NULL AND s.status = 'active'
+         JOIN vendors v ON v.id = s.vendor_id AND v.deleted_at IS NULL AND v.status = 'active'
+         WHERE p.id = $1 AND p.status = 'published' AND p.deleted_at IS NULL
+         LIMIT 1`,
+        [id],
+      )
+      const row = result.rows[0]
+      return row === undefined ? null : { id: row.id }
     },
 
     async findPublicStore(id) {
@@ -867,6 +914,84 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
           dedupeKey,
         ],
       )
+    },
+
+    async insertReport(input) {
+      const result = await pool.query<{ id: string }>(
+        `INSERT INTO reports (reporter_user_id, target_type, target_id, reason, details)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id`,
+        [input.reporterUserId, input.targetType, input.targetId, input.reason, input.details],
+      )
+      const id = result.rows[0]?.id
+      if (id === undefined) throw new Error('report insert returned no id')
+      return id
+    },
+
+    async insertAudit(input) {
+      await pool.query(
+        `INSERT INTO audit_log (actor_user_id, action, target_type, target_id, metadata)
+         VALUES ($1, $2, $3, $4, $5::jsonb)`,
+        [
+          input.actorUserId,
+          input.action,
+          input.targetType,
+          input.targetId,
+          JSON.stringify(input.metadata),
+        ],
+      )
+    },
+
+    async findReportableContent(type, id) {
+      const table = type === 'comment'
+        ? 'comments'
+        : type === 'product_review'
+          ? 'product_reviews'
+          : 'store_reviews'
+      const result = await pool.query<Record<string, unknown>>(
+        `SELECT id, user_id, status FROM ${table}
+         WHERE id = $1 AND deleted_at IS NULL
+         LIMIT 1`,
+        [id],
+      )
+      const row = result.rows[0]
+      if (row === undefined) return null
+      return {
+        id: row.id as string,
+        user_id: row.user_id as string,
+        status: row.status as string,
+      }
+    },
+
+    async vendorIdByUserId(userId) {
+      const result = await pool.query<{ id: string }>(
+        `SELECT id FROM vendors
+         WHERE user_id = $1 AND deleted_at IS NULL
+         ORDER BY created_at
+         LIMIT 1`,
+        [userId],
+      )
+      return result.rows[0]?.id ?? null
+    },
+
+    async hasVendorReviewReciprocity(input) {
+      const result = await pool.query<{ reciprocal: boolean }>(
+        `SELECT (
+           EXISTS (
+             SELECT 1 FROM product_reviews pr
+             JOIN products p ON p.id = pr.product_id
+             JOIN stores s ON s.id = p.store_id
+             WHERE pr.user_id = $1 AND s.vendor_id = $2 AND pr.deleted_at IS NULL
+           )
+           OR EXISTS (
+             SELECT 1 FROM store_reviews sr
+             JOIN stores s ON s.id = sr.store_id
+             WHERE sr.user_id = $1 AND s.vendor_id = $2 AND sr.deleted_at IS NULL
+           )
+         ) AS reciprocal`,
+        [input.ownerUserId, input.reviewerVendorId],
+      )
+      return result.rows[0]?.reciprocal === true
     },
   }
 }

@@ -26,8 +26,9 @@ export interface SocialModuleDeps {
  * - Read-only SQL over `products`/`stores`/`vendors`/`categories`/
  *   `media_assets`/`users`/`platform_config` mirrors the discovery public
  *   visibility invariant — documented in social.repository.ts.
- * - The 'post' engagement target is schema-reserved but unsupported (no
- *   post entity exists); requests return 400 TARGET_UNSUPPORTED.
+ * - The 'post' engagement target is live: likes/saves resolve posts via
+ *   `findPublicPost` (published + active store/vendor gate); comments on
+ *   posts are served by the posts module (`/posts/:id/comments`).
  * - Rating aggregates honour `social.min_reviews_for_rating`
  *   (platform_config, default 3) per FR-SOC-009.
  * - Contact clicks, WhatsApp links, and vendor inquiries live in the

@@ -7,6 +7,7 @@ import { createHealthRouter } from '../../modules/health/health.routes.ts'
 import type { ReadinessRepository } from '../../modules/health/health.repository.ts'
 import { createIdentityModule } from '../../modules/identity/index.ts'
 import { createMediaModule } from '../../modules/media/index.ts'
+import { createPostsModule } from '../../modules/posts/index.ts'
 import { createSocialModule } from '../../modules/social/index.ts'
 import { createVendorModule } from '../../modules/vendor/index.ts'
 import type { AppServices } from '../../app.ts'
@@ -22,6 +23,7 @@ export function createApiV1Router(readinessRepository: ReadinessRepository, serv
     router.use(createCatalogueModule(services).router)
     router.use(createDiscoveryModule(services).router)
     router.use(createSocialModule(services).router)
+    router.use(createPostsModule(services).router)
     router.use(createContactModule(services).router)
     router.use(createAnalyticsModule(services).router)
     router.use(createMediaModule(services).router)

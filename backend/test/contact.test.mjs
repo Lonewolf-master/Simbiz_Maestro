@@ -74,7 +74,7 @@ async function seedStore({ withWhatsapp = true } = {}) {
   const created = await api('POST', '/api/v1/vendor/onboarding', {
     token: vendorTokens.access_token,
     body: {
-      business_name: `T8C Biz ${seq}`,
+      business_name: `T8C Biz ${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 8)}`,
       consents: { terms_accepted: true },
       ...(withWhatsapp ? { contact: { whatsapp_e164: '+237600000099' } } : {}),
     },

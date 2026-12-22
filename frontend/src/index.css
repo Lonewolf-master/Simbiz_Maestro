@@ -1,52 +1,50 @@
 /* ==========================================================================
-   Design tokens — Local Goods Platform
-   Light theme is the default; dark theme via [data-theme="dark"].
-   A pre-paint script in index.html applies the saved/system preference.
+   Design tokens — Simbiz Maestro (dark-first, per simbiz-maestro-mobile-ui)
    ========================================================================== */
 
 :root {
-  /* Brand palette */
-  --color-primary: #1f6f4a;
-  --color-primary-strong: #17573a;
-  --color-primary-soft: #e7f2ec;
+  /* Brand palette — Simbiz Maestro dark-first design (simbiz-maestro-mobile-ui) */
+  --color-primary: #7900ff;
+  --color-primary-strong: #5c00d6;
+  --color-primary-soft: #2a1045;
   --color-primary-ink: #ffffff;
-  --color-accent: #c98a2d;
-  --color-accent-strong: #a56f1b;
-  --color-accent-soft: #faf0dd;
-  --color-danger: #b3261e;
-  --color-danger-soft: #fdeceb;
+  --color-accent: #a51aff;
+  --color-accent-strong: #c86bff;
+  --color-accent-soft: #3d1560;
+  --color-danger: #f04452;
+  --color-danger-soft: #3d1620;
 
-  /* Surfaces & text (light) */
-  --color-bg: #faf8f5;
-  --color-bg-subtle: #f3efe8;
-  --color-surface: #ffffff;
-  --color-surface-raised: #ffffff;
-  --color-border: #e7e1d7;
-  --color-border-strong: #d5cdbf;
-  --color-text: #1c2420;
-  --color-text-muted: #5f6b64;
-  --color-text-faint: #8a948e;
-  --color-focus-ring: #2e8f63;
+  /* Surfaces & text (dark, per mockup globals.css) */
+  --color-bg: #08090d;
+  --color-bg-subtle: #0b0a10;
+  --color-surface: #171720;
+  --color-surface-raised: #1d1c26;
+  --color-border: #2a2934;
+  --color-border-strong: #3a3750;
+  --color-text: #f7f5fb;
+  --color-text-muted: #aaa7bb;
+  --color-text-faint: #7d7890;
+  --color-focus-ring: #8f27ff;
 
   /* Overlays */
-  --color-overlay: rgba(18, 26, 21, 0.5);
+  --color-overlay: rgba(0, 0, 0, 0.6);
 
   /* Radius */
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 20px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 17px;
+  --radius-xl: 21px;
   --radius-full: 999px;
 
   /* Shadows */
-  --shadow-sm: 0 1px 2px rgba(28, 36, 32, 0.06);
-  --shadow-md: 0 4px 14px rgba(28, 36, 32, 0.08);
-  --shadow-lg: 0 12px 32px rgba(28, 36, 32, 0.14);
-  --shadow-card-hover: 0 10px 28px rgba(28, 36, 32, 0.12);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5);
+  --shadow-card-hover: 0 10px 28px rgba(0, 0, 0, 0.45);
 
-  /* Type */
-  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
-    "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  /* Type — Geist (mockup font family) */
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-display: var(--font-sans);
   --text-xs: 0.75rem;
   --text-sm: 0.875rem;
@@ -65,34 +63,11 @@
   --transition-base: 220ms ease;
 }
 
-[data-theme="dark"] {
-  --color-primary: #4cb384;
-  --color-primary-strong: #6cc99c;
-  --color-primary-soft: #17332a;
-  --color-primary-ink: #0f1f18;
-  --color-accent: #e0a94e;
-  --color-accent-strong: #f0bd72;
-  --color-accent-soft: #33291a;
-  --color-danger: #f08a80;
-  --color-danger-soft: #3a1d1a;
-
-  --color-bg: #121614;
-  --color-bg-subtle: #1a1e1b;
-  --color-surface: #1d2320;
-  --color-surface-raised: #242b27;
-  --color-border: #2c3530;
-  --color-border-strong: #3a453f;
-  --color-text: #edf2ee;
-  --color-text-muted: #a7b2ac;
-  --color-text-faint: #7c8881;
-  --color-focus-ring: #6cc99c;
-
-  --color-overlay: rgba(0, 0, 0, 0.62);
-
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.35);
-  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.45);
-  --shadow-card-hover: 0 10px 28px rgba(0, 0, 0, 0.4);
+/* The Simbiz Maestro design is dark-first; the light theme resolves to the
+   same dark palette so the approved aesthetic stays consistent everywhere. */
+[data-theme="dark"],
+[data-theme="light"] {
+  color-scheme: dark;
 }
 
 /* ---------- Base ---------- */
@@ -104,10 +79,6 @@
 }
 
 html {
-  color-scheme: light;
-}
-
-[data-theme="dark"] {
   color-scheme: dark;
 }
 

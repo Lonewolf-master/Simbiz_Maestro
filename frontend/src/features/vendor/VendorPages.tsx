@@ -3,8 +3,8 @@
  * - `/vendor/onboarding`: public landing + application form. Submits the real
  *   POST /vendor/onboarding (creates pending vendor + draft main store).
  *   Auth required — anonymous users are sent to sign-in first.
- * - `/vendor/*` studio routes are guarded by RequireVendor and render a
- *   placeholder until T12 builds the vendor dashboard.
+ * - `/vendor/*` studio routes are guarded by RequireVendor and render the
+ *   vendor dashboard / store / product management pages (T12+).
  */
 
 import { useEffect, useState, type FormEvent } from 'react'
@@ -12,9 +12,9 @@ import { Link } from 'react-router-dom'
 import { Card, Badge } from '../../components/Cards.tsx'
 import { Button } from '../../components/Button.tsx'
 import { Input } from '../../components/FormControls.tsx'
-import { ComingSoonState, LoadingBlock } from '../../components/Feedback.tsx'
+import { LoadingBlock } from '../../components/Feedback.tsx'
 import { ApiError } from '../../app/api.ts'
-import { useAuth } from '../../app/auth.tsx'
+import { useAuth } from '../../app/auth-context.ts'
 import { getOnboardingStatus, submitVendorOnboarding } from '../api.ts'
 import type { OnboardingStatus } from '../api.ts'
 
@@ -63,7 +63,7 @@ const STATUS_LABELS: Record<string, string> = {
 export function VendorOnboardingPage() {
   const { status, isVendor, vendorStatus } = useAuth()
   const [existing, setExisting] = useState<OnboardingStatus | null>(null)
-  const [loadingStatus, setLoadingStatus] = useState(false)
+  const [statusChecked, setStatusChecked] = useState(false)
 
   const [businessName, setBusinessName] = useState('')
   const [description, setDescription] = useState('')
@@ -82,15 +82,15 @@ export function VendorOnboardingPage() {
   useEffect(() => {
     if (status !== 'authenticated' || isVendor) return
     let cancelled = false
-    setLoadingStatus(true)
     getOnboardingStatus()
       .then((s) => { if (!cancelled) setExisting(s) })
       .catch(() => { /* 404 = no vendor yet */ })
-      .finally(() => { if (!cancelled) setLoadingStatus(false) })
+      .finally(() => { if (!cancelled) setStatusChecked(true) })
     return () => { cancelled = true }
   }, [status, isVendor])
 
-  if (status === 'loading' || loadingStatus) {
+  const checkingStatus = status === 'authenticated' && !isVendor && !statusChecked
+  if (status === 'loading' || checkingStatus) {
     return <div className="page"><LoadingBlock label="Loading…" /></div>
   }
 
@@ -220,15 +220,6 @@ export function VendorOnboardingPage() {
           </Card>
         </div>
       )}
-    </div>
-  )
-}
-
-/** Guarded vendor studio — placeholder until T12. */
-export function VendorStudioPage() {
-  return (
-    <div className="page">
-      <ComingSoonState icon="store" title={COPY.studioTitle} description={COPY.studioBody} />
     </div>
   )
 }

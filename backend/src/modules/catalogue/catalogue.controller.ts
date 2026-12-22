@@ -388,15 +388,18 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
         sendError(response, request, 404, 'NOT_FOUND', 'The requested resource was not found.')
         return
       }
-      const [definitions, children] = await Promise.all([
+      const [definitions, effective, children] = await Promise.all([
         repository.listAttributeDefinitions(category.id),
+        repository.listEffectiveAttributeDefinitions(category.id),
         repository.listChildCategories(category.id),
       ])
       const activeChildren = children.filter((c) => c.is_active)
       response.status(200).json({
         ...categoryView(category),
         attribute_definitions: definitions.map(attributeDefinitionView),
-        filterable_attributes: definitions.filter((d) => d.is_filterable).map(attributeDefinitionView),
+        // Effective (ancestor-inherited) filterable defs: products in this
+        // category and its subcategories carry inherited attribute values.
+        filterable_attributes: effective.filter((d) => d.is_filterable).map(attributeDefinitionView),
         children: activeChildren.map(categoryView),
       })
     },
@@ -413,8 +416,35 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
     },
 
     // ------------------------------------------------------------------
-    // Admin taxonomy writes (seed of the Wave K admin portal)
+    // Admin taxonomy reads & writes (seed of the Wave K admin portal)
     // ------------------------------------------------------------------
+
+    async adminListCategories(request: Request, response: Response) {
+      const userId = await requireAuthUser(request, response)
+      if (userId === null) return
+      const categories = await repository.listAllCategories()
+      response.status(200).json({ items: categories.map(categoryView) })
+    },
+
+    async adminGetCategory(request: Request, response: Response) {
+      const userId = await requireAuthUser(request, response)
+      if (userId === null) return
+      const categoryId = String(request.params.id ?? '')
+      if (!UUID_PATTERN.test(categoryId)) {
+        sendError(response, request, 404, 'NOT_FOUND', 'The requested resource was not found.')
+        return
+      }
+      const category = await repository.findCategoryById(categoryId)
+      if (category === null) {
+        sendError(response, request, 404, 'NOT_FOUND', 'The requested resource was not found.')
+        return
+      }
+      const definitions = await repository.listAttributeDefinitions(category.id)
+      response.status(200).json({
+        ...categoryView(category),
+        attribute_definitions: definitions.map(attributeDefinitionView),
+      })
+    },
 
     async adminCreateCategory(request: Request, response: Response) {
       const userId = await requireAuthUser(request, response)

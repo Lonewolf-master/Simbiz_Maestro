@@ -47,6 +47,7 @@ export interface CreateMediaAssetInput {
   widthPx: number | null
   heightPx: number | null
   fileSizeBytes: number | null
+  durationSec?: number | null
   status: MediaStatus
 }
 
@@ -117,9 +118,9 @@ export function createMediaRepository(pool: Pick<Pool, 'query'>): MediaRepositor
       const result = await pool.query<Record<string, unknown>>(
         `INSERT INTO media_assets (
            provider, provider_public_id, url, secure_url, owner_user_id, store_id,
-           kind, mime_type, width_px, height_px, file_size_bytes, status,
+           kind, mime_type, width_px, height_px, duration_sec, file_size_bytes, status,
            rights_attested, rights_attested_at
-         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,true,now())
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,true,now())
          RETURNING ${ASSET_COLUMNS}`,
         [
           input.provider,
@@ -132,6 +133,7 @@ export function createMediaRepository(pool: Pick<Pool, 'query'>): MediaRepositor
           input.mimeType,
           input.widthPx,
           input.heightPx,
+          input.durationSec ?? null,
           input.fileSizeBytes,
           input.status,
         ],

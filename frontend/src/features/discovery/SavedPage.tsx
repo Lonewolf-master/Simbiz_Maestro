@@ -7,8 +7,7 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Card } from '../../components/Cards.tsx'
-import { EmptyState, Skeleton } from '../../components/Feedback.tsx'
+import { Skeleton } from '../../components/Feedback.tsx'
 import { Icon } from '../../components/icons.tsx'
 import { Pagination } from '../../components/Navigation.tsx'
 import { listSaved } from '../api.ts'
@@ -31,60 +30,69 @@ function SavedRow({ item }: { item: SavedItem }) {
   const to = product ? `/product/${product.slug}` : '#'
   const when = new Date(item.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
   return (
-    <Card>
-      <div className="card__body row" style={{ gap: '1rem' }}>
-        <span className="badge badge--primary" style={{ padding: '0.5rem' }} aria-hidden="true">
-          <Icon name="bookmark" size={18} />
-        </span>
-        <div style={{ minWidth: 0, flex: 1 }}>
+    <div className="updates-list">
+      <article className="update-row" style={{ cursor: 'default' }}>
+        <span className="update-avatar"><Icon name="bookmark" size={18} /></span>
+        <div className="update-copy">
           {product ? (
             <>
-              <Link to={to} style={{ fontWeight: 700, color: 'var(--color-text)' }}>{product.name}</Link>
-              <p className="card__subtitle small" style={{ marginTop: '0.125rem' }}>
-                {[product.store_name, when].filter(Boolean).join(' · ')}
-              </p>
+              <Link to={to} style={{ color: 'inherit', textDecoration: 'none' }}>
+                <strong>{product.name}</strong>
+              </Link>
+              <span>{[product.store_name, when].filter(Boolean).join(' · ')}</span>
             </>
           ) : (
             <>
-              <p className="card__title" style={{ marginTop: 0 }}>{COPY.removedItem}</p>
-              <p className="card__subtitle small">{when}</p>
+              <strong>{COPY.removedItem}</strong>
+              <span>{when}</span>
             </>
           )}
         </div>
         {product ? (
-          <Link to={to} className="btn btn--secondary btn--sm">{COPY.viewProduct}</Link>
+          <span className="update-trailing">
+            <Link to={to} className="text-link" style={{ fontSize: 10 }}>{COPY.viewProduct}</Link>
+          </span>
         ) : null}
-      </div>
-    </Card>
+      </article>
+    </div>
   )
 }
 
 export function SavedPage() {
-  const [data, setData] = useState<SavedPageData | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<unknown>(null)
   const [page, setPage] = useState(1)
   const [reloadKey, setReloadKey] = useState(0)
+  // Tagged-state pattern: the result carries the page+reload key it belongs
+  // to, so stale pages are derived-away instead of reset in the effect
+  // (react-hooks/set-state-in-effect).
+  const stateKey = `${page}#${reloadKey}`
+  const [state, setState] = useState<{
+    key: string
+    data?: SavedPageData
+    error?: unknown
+  } | null>(null)
 
   useEffect(() => {
     let cancelled = false
-    setLoading(true)
-    setError(null)
     listSaved(page, 20)
-      .then((d) => { if (!cancelled) setData(d) })
-      .catch((err: unknown) => { if (!cancelled) setError(err) })
-      .finally(() => { if (!cancelled) setLoading(false) })
+      .then((d) => { if (!cancelled) setState({ key: stateKey, data: d }) })
+      .catch((err: unknown) => { if (!cancelled) setState({ key: stateKey, error: err }) })
     return () => { cancelled = true }
-  }, [page, reloadKey])
+  }, [page, stateKey])
 
   const retry = useCallback(() => setReloadKey((k) => k + 1), [])
 
+  const current = state !== null && state.key === stateKey ? state : null
+  const data = current?.data ?? null
+  const loading = current === null
+  const error = current !== null && 'error' in current ? current.error : null
+
   return (
-    <div className="page stack" style={{ gap: '1.5rem' }}>
-      <header>
+    <div>
+      <div className="page-heading">
+        <p className="eyebrow">YOUR COLLECTION</p>
         <h1>{COPY.title}</h1>
-        <p className="muted" style={{ marginTop: '0.25rem' }}>{COPY.subtitle}</p>
-      </header>
+        <p>{COPY.subtitle}</p>
+      </div>
 
       {loading ? (
         <div className="stack" style={{ gap: '0.75rem' }} role="status" aria-label="Loading saved items">
@@ -97,12 +105,12 @@ export function SavedPage() {
       {!loading && error ? <ErrorBlock error={error} onRetry={retry} /> : null}
 
       {!loading && !error && data && data.items.length === 0 ? (
-        <EmptyState
-          icon="bookmark"
-          title={COPY.emptyTitle}
-          description={COPY.emptyDescription}
-          action={<Link to="/explore" className="btn btn--primary btn--md">{COPY.browse}</Link>}
-        />
+        <div className="empty-state">
+          <Icon name="bookmark" size={26} />
+          <strong>{COPY.emptyTitle}</strong>
+          <p>{COPY.emptyDescription}</p>
+          <Link to="/explore" className="text-link">{COPY.browse}</Link>
+        </div>
       ) : null}
 
       {!loading && !error && data && data.items.length > 0 ? (

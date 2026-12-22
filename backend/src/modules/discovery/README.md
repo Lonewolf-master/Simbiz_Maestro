@@ -11,7 +11,7 @@ or non-physical/service categories can never leak.
 
 | Route | Notes |
 |---|---|
-| `GET /api/v1/products` | Public product browse. Query: `category` (slug), `include_subcategories=true`, `store` (slug), `min_price`/`max_price` (minor units), `currency` (ISO 4217; defaults to `platform.default_currency` = XAF), `availability`, `q` (text search), `sort`, `page`, `limit` (max 50). |
+| `GET /api/v1/products` | Public product browse. Query: `category` (slug), `include_subcategories=true`, `store` (slug), `min_price`/`max_price` (minor units), `currency` (ISO 4217; defaults to `platform.default_currency` = XAF), `availability`, `q` (text search), `sort`, `attr[<key>]=<value>` (repeatable, OR within a key — see Attribute filters), `page`, `limit` (max 50). |
 | `GET /api/v1/products/:slugOrId` | Public product detail by slug **or** UUID. 404 for anything not publicly visible. |
 | `GET /api/v1/search` | `q` (required, ≤200 chars), `type=products\|stores\|all` (default `all`), `page`, `limit`. Rate-limited 30 req/min/IP. `type=all` returns `{products: {...}, stores: {...}}` envelopes. |
 | `GET /api/v1/stores/:slug/products` | Store catalogue for the public storefront. Same visibility gate as `GET /stores/:slug` (active store + active vendor; sub-stores need `feature.substores`). Accepts the same filters as `/products` except `store`. Owns the path formerly stubbed by the vendor module (T5 placeholder removed). |
@@ -68,6 +68,23 @@ as the abuse surface.
   physical non-services `categories`, `stores.status='active'`,
   `vendors.status='active'`, both `deleted_at IS NULL`.
 
+## Attribute filters (TP-0603)
+
+`attr[<key>]=<value>` params filter products by exact attribute equality
+(`p.attributes ->> key IN (values)`). Repeated params OR within a key; distinct
+keys AND. Max 10 keys, 20 values/key, 100 chars/value.
+
+- Keys must be `is_filterable` attribute definitions — with `category`, the
+  category's *effective* schema (ancestors inherited, nearest wins); without
+  it, the taxonomy-wide filterable set. Unknown/non-filterable keys → `400`.
+- With `category`, values are validated against the definition: enum
+  membership, `true`/`false` for booleans, numeric parse + `validation.min/max`
+  for integer/decimal. The global scope validates keys only (the same key may
+  be defined differently across categories).
+- Only scalar types are meaningful; `list` attributes should not be flagged
+  `is_filterable` (the admin UI does not prevent it — equality on lists simply
+  matches the serialized JSON text).
+
 ## Collections & ranking honesty
 
 - `new` = `published_at DESC NULLS LAST, created_at DESC` — real rule.
@@ -108,4 +125,4 @@ removed in T7 so this module owns the path.
 - Real trending/popular ranking — TODO-0051 pending engagement events.
 - Rating aggregates — T8 (social engagement & reviews).
 - Sponsored placements — Wave N advertising.
-- Attribute-value (`attribute=key:value`) public filtering — TODO-0050 partial.
+- Location filtering and richer no-result intelligence — TODO-0050 remainder.

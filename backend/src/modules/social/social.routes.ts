@@ -31,6 +31,7 @@ export function createSocialRouter(deps: SocialRouterDeps) {
 
   const engageLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 60 })
   const reviewLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 20 })
+  const reportLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 10 })
 
   const engageGuard = (handler: typeof controller.followStore) => [
     authGuard,
@@ -56,6 +57,9 @@ export function createSocialRouter(deps: SocialRouterDeps) {
   router.put('/saves', ...engageGuard(controller.save))
   router.delete('/saves', ...engageGuard(controller.unsave))
   router.get('/users/me/saved', authGuard, controller.listSaved)
+
+  // Reports against social content (TP-0805; Wave K owns the queue).
+  router.post('/reports', authGuard, reportLimiter('social-report'), controller.reportContent)
 
   // Comments on public products (moderation status visible by default;
   // reports/moderation actions are Wave K).

@@ -1,263 +1,227 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { IconButton } from '../components/Button.tsx'
-import { Drawer } from '../components/Modal.tsx'
-import { Dropdown, LogoLink } from '../components/Navigation.tsx'
 import { Icon } from '../components/icons.tsx'
-import type { IconName } from '../components/icons.tsx'
-import { useToast } from '../components/toast-context.ts'
 import { OfflineBanner } from '../components/Feedback.tsx'
-import { useTheme } from './theme.ts'
-import { useAuth } from './auth.tsx'
+import { Drawer } from '../components/Modal.tsx'
+import { useAuth } from './auth-context.ts'
+import { listVendorStores } from '../features/api.ts'
+import type { VendorStore } from '../features/types.ts'
+import { PostComposer } from '../features/discovery/maestro.tsx'
 
-interface NavItem {
-  to: string
-  label: string
-  icon: IconName
-  end?: boolean
-}
+/**
+ * Simbiz Maestro app shell — mobile-app frame with status bar, brand top bar,
+ * bottom nav (Home / Explore / Create / Updates / Profile), matching the
+ * approved simbiz-maestro-mobile-ui design. Vendor/admin tooling routes get
+ * a wider frame; consumer routes keep the 620px app column.
+ */
 
-const PRIMARY_NAV: NavItem[] = [
-  { to: '/', label: 'Home', icon: 'home', end: true },
-  { to: '/explore', label: 'Explore', icon: 'compass' },
-  { to: '/saved', label: 'Saved', icon: 'bookmark' },
-  { to: '/account', label: 'Account', icon: 'user' },
-]
+const WIDE_PREFIXES = ['/vendor', '/admin']
+/* Routes rendered full-bleed with their own chrome (mockup hides nav/status there) */
+const CHROMELESS_PREFIXES = ['/reels']
+const NAV_HIDDEN_PREFIXES = ['/product', '/reels']
+const TOPBAR_HIDDEN_PREFIXES = ['/product', '/reels']
 
-const BOTTOM_NAV: NavItem[] = [
-  { to: '/', label: 'Home', icon: 'home', end: true },
-  { to: '/explore', label: 'Explore', icon: 'compass' },
-  { to: '/search', label: 'Search', icon: 'search' },
-  { to: '/saved', label: 'Saved', icon: 'bookmark' },
-  { to: '/account', label: 'Account', icon: 'user' },
-]
-
-const COPY = {
-  signIn: 'Sign in',
-  createAccount: 'Create account',
-  signOut: 'Sign out',
-  vendorStudio: 'Vendor studio',
-  becomeVendor: 'Become a vendor',
-  notificationsSoon: 'Notifications are not available yet.',
-} as const
-
-function LanguageSwitcher() {
-  const { toast } = useToast()
+function BrandMark() {
   return (
-    <Dropdown
-      label="Change language"
-      trigger={<IconButton icon={<Icon name="globe" size={20} />} aria-label="Change language" />}
-      items={[
-        { label: 'English', onSelect: () => toast('Language switching arrives with the i18n milestone.', 'info') },
-        { label: 'Français', onSelect: () => toast('Language switching arrives with the i18n milestone.', 'info') },
-      ]}
-    />
+    <span className="brand-mark" aria-hidden="true">
+      <span>S</span>
+    </span>
   )
 }
 
-function ThemeToggle() {
-  const { theme, toggleTheme } = useTheme()
-  return (
-    <IconButton
-      icon={<Icon name={theme === 'dark' ? 'sun' : 'moon'} size={20} />}
-      aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
-      onClick={toggleTheme}
-    />
+function StatusBar() {
+  const [time, setTime] = useState(() =>
+    new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M/i, ''),
   )
-}
-
-function NotificationsButton() {
-  const { toast } = useToast()
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setTime(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M/i, ''))
+    }, 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
   return (
-    <IconButton
-      icon={<Icon name="bell" size={20} />}
-      aria-label="Notifications"
-      onClick={() => toast(COPY.notificationsSoon, 'info')}
-    />
-  )
-}
-
-function Sidebar() {
-  const { status, user, logout } = useAuth()
-  const authed = status === 'authenticated'
-
-  return (
-    <aside className="sidebar" aria-label="Primary">
-      <LogoLink />
-      <nav className="sidebar__nav" aria-label="Main">
-        {PRIMARY_NAV.map((item) => (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.end}
-            className={({ isActive }) => `sidebar__link${isActive ? ' sidebar__link--active' : ''}`}
-          >
-            <Icon name={item.icon} size={20} />
-            {item.label}
-          </NavLink>
-        ))}
-      </nav>
-      <div className="sidebar__section">For vendors</div>
-      <nav className="sidebar__nav" aria-label="Vendor">
-        <NavLink
-          to="/vendor/onboarding"
-          className={({ isActive }) => `sidebar__link${isActive ? ' sidebar__link--active' : ''}`}
-        >
-          <Icon name="store" size={20} />
-          {COPY.becomeVendor}
-        </NavLink>
-        {authed ? (
-          <NavLink
-            to="/vendor"
-            className={({ isActive }) => `sidebar__link${isActive ? ' sidebar__link--active' : ''}`}
-          >
-            <Icon name="grid" size={20} />
-            {COPY.vendorStudio}
-          </NavLink>
-        ) : null}
-      </nav>
-      <div className="sidebar__footer stack" style={{ gap: '0.5rem' }}>
-        <div className="row">
-          <LanguageSwitcher />
-          <ThemeToggle />
-        </div>
-        {authed ? (
-          <>
-            <div className="small muted" style={{ padding: '0 0.25rem' }}>
-              {user?.display_name}
-            </div>
-            <button
-              type="button"
-              className="btn btn--secondary btn--md btn--block"
-              onClick={() => void logout()}
-            >
-              {COPY.signOut}
-            </button>
-          </>
-        ) : (
-          <>
-            <NavLink to="/auth/sign-in" className="btn btn--primary btn--md btn--block">
-              {COPY.signIn}
-            </NavLink>
-            <NavLink to="/auth/sign-up" className="btn btn--ghost btn--md btn--block">
-              {COPY.createAccount}
-            </NavLink>
-          </>
-        )}
-      </div>
-    </aside>
-  )
-}
-
-function MobileMenu() {
-  const [open, setOpen] = useState(false)
-  const navigate = useNavigate()
-  const { status, user, logout } = useAuth()
-  const close = () => setOpen(false)
-
-  const items: { to: string; label: string; icon: IconName; end?: boolean }[] = [
-    ...PRIMARY_NAV,
-    { to: '/vendor/onboarding', label: COPY.becomeVendor, icon: 'store' as IconName },
-  ]
-  if (status === 'authenticated') {
-    items.push({ to: '/vendor', label: COPY.vendorStudio, icon: 'grid' as IconName })
-  } else {
-    items.push({ to: '/auth/sign-in', label: COPY.signIn, icon: 'user' as IconName })
-  }
-
-  return (
-    <>
-      <IconButton
-        icon={<Icon name="menu" size={22} />}
-        aria-label="Open menu"
-        onClick={() => setOpen(true)}
-      />
-      <Drawer open={open} onClose={close} title="Menu" side="right">
-        <nav className="stack" style={{ gap: '0.25rem' }} aria-label="Mobile menu">
-          {items.map((item) => (
-            <NavLink
-              key={item.to + item.label}
-              to={item.to}
-              end={item.end}
-              onClick={() => {
-                close()
-                navigate(item.to)
-              }}
-              className="sidebar__link"
-              style={{ fontSize: 'var(--text-base)', padding: '0.75rem' }}
-            >
-              <Icon name={item.icon} size={22} />
-              {item.label}
-            </NavLink>
-          ))}
-          {status === 'authenticated' ? (
-            <button
-              type="button"
-              className="sidebar__link"
-              style={{ border: 'none', background: 'none', cursor: 'pointer', width: '100%', textAlign: 'left', fontSize: 'var(--text-base)', padding: '0.75rem' }}
-              onClick={() => {
-                close()
-                void logout().then(() => navigate('/', { replace: true }))
-              }}
-            >
-              <Icon name="logout" size={22} />
-              {COPY.signOut}
-              {user ? ` (${user.display_name})` : ''}
-            </button>
-          ) : null}
-        </nav>
-        <hr className="divider" />
-        <div className="row row--between">
-          <span className="small muted">Appearance</span>
-          <ThemeToggle />
-        </div>
-        <div className="row row--between" style={{ marginTop: '0.75rem' }}>
-          <span className="small muted">Language</span>
-          <LanguageSwitcher />
-        </div>
-      </Drawer>
-    </>
+    <div className="status-bar" aria-hidden="true">
+      <span>{time}</span>
+      <span className="status-indicators">
+        <i />
+        <i />
+        <b>24</b>
+      </span>
+    </div>
   )
 }
 
 function TopBar() {
   const navigate = useNavigate()
-  const { status } = useAuth()
+  const { status, user } = useAuth()
+  const initials = (user?.display_name ?? 'G')
+    .split(/\s+/)
+    .map((part) => part[0])
+    .filter(Boolean)
+    .slice(0, 2)
+    .join('')
+    .toUpperCase()
+
   return (
-    <header className="topbar">
-      <MobileMenu />
-      <LogoLink withWordmark={false} />
-      <button type="button" className="topbar__search" onClick={() => navigate('/search')} aria-label="Search">
-        <Icon name="search" size={18} />
-        <span>Search Cameroon goods…</span>
-      </button>
-      <div className="topbar__actions">
-        {status === 'authenticated' ? (
-          <NavLink to="/account" className="icon-btn" aria-label="Account" style={{ textDecoration: 'none', color: 'inherit' }}>
-            <Icon name="user" size={20} />
-          </NavLink>
-        ) : null}
-        <NotificationsButton />
+    <header className="topbar-maestro">
+      <NavLink to="/" className="brand-lockup" aria-label="Simbiz home">
+        <BrandMark />
+        <div>
+          <strong>Simbiz</strong>
+          <span>maestro</span>
+        </div>
+      </NavLink>
+      <div className="top-actions">
+        <button
+          type="button"
+          className="icon-button"
+          aria-label="Search"
+          onClick={() => navigate('/search')}
+        >
+          <Icon name="search" size={21} />
+        </button>
+        <NavLink to="/updates" className="icon-button notification-button" aria-label="Updates">
+          <Icon name="bell" size={21} />
+          <i />
+        </NavLink>
+        <NavLink to="/account" className="profile-avatar" aria-label="Open profile">
+          {status === 'authenticated' ? initials : 'AM'}
+        </NavLink>
       </div>
     </header>
   )
 }
 
-function BottomNav() {
+function BottomNav({ onCreate }: { onCreate: () => void }) {
+  const items = [
+    { to: '/', label: 'Home', icon: 'home' as const, end: true },
+    { to: '/explore', label: 'Explore', icon: 'compass' as const },
+    { to: '/updates', label: 'Updates', icon: 'chat' as const },
+    { to: '/account', label: 'Profile', icon: 'user' as const },
+  ]
   return (
-    <nav className="bottomnav" aria-label="Mobile">
-      {BOTTOM_NAV.map((item) => (
+    <nav className="bottom-nav" aria-label="Main navigation">
+      {items.slice(0, 2).map(({ to, label, icon, end }) => (
         <NavLink
-          key={item.to}
-          to={item.to}
-          end={item.end}
-          className={({ isActive }) => `bottomnav__item${isActive ? ' bottomnav__item--active' : ''}`}
+          key={to}
+          to={to}
+          end={end}
+          className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
         >
-          <Icon name={item.icon} size={22} />
-          <span>{item.label}</span>
+          <Icon name={icon} size={21} />
+          <span>{label}</span>
+        </NavLink>
+      ))}
+      <button type="button" className="create-button" aria-label="Create" onClick={onCreate}>
+        <Icon name="plus" size={28} />
+      </button>
+      {items.slice(2).map(({ to, label, icon }) => (
+        <NavLink
+          key={to}
+          to={to}
+          className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
+        >
+          <span className="nav-dot" />
+          <Icon name={icon} size={21} />
+          <span>{label}</span>
         </NavLink>
       ))}
     </nav>
+  )
+}
+
+function CreateSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const navigate = useNavigate()
+  const { status, isVendor } = useAuth()
+  const [composerOpen, setComposerOpen] = useState(false)
+  const [stores, setStores] = useState<VendorStore[]>([])
+
+  // Load vendor stores lazily when the composer is requested.
+  useEffect(() => {
+    if (!composerOpen || !isVendor) return
+    let cancelled = false
+    listVendorStores()
+      .then((data) => { if (!cancelled) setStores(data.items) })
+      .catch(() => { if (!cancelled) setStores([]) })
+    return () => { cancelled = true }
+  }, [composerOpen, isVendor])
+
+  if (!open && !composerOpen) return null
+
+  const goTo = (path: string) => {
+    onClose()
+    if (status === 'anonymous') {
+      navigate(`/auth/sign-in?from=${encodeURIComponent(path)}`)
+      return
+    }
+    if (!isVendor) {
+      navigate('/vendor/onboarding')
+      return
+    }
+    navigate(path)
+  }
+
+  const openComposer = () => {
+    onClose()
+    if (status === 'anonymous') {
+      navigate(`/auth/sign-in?from=${encodeURIComponent('/updates')}`)
+      return
+    }
+    if (!isVendor) {
+      navigate('/vendor/onboarding')
+      return
+    }
+    setComposerOpen(true)
+  }
+
+  const options = [
+    {
+      icon: 'play' as const,
+      title: 'Post a status',
+      subtitle: 'Share what’s happening today',
+      run: openComposer,
+    },
+    {
+      icon: 'shopping-bag' as const,
+      title: 'Add a product',
+      subtitle: 'Showcase a new local find',
+      run: () => goTo('/vendor/products/new'),
+    },
+    {
+      icon: 'image' as const,
+      title: 'Share a photo',
+      subtitle: 'Capture a moment worth sharing',
+      run: openComposer,
+    },
+  ]
+
+  return (
+    <>
+      {open ? (
+        <Drawer open={open} onClose={onClose} title="Create something" className="create-drawer">
+          <div className="create-sheet-content">
+            <p className="sheet-intro">Share a moment or add a product to the community.</p>
+            <div className="create-options">
+              {options.map((option) => (
+                <button key={option.title} type="button" onClick={option.run}>
+                  <span>
+                    <Icon name={option.icon} size={20} />
+                  </span>
+                  <strong>{option.title}</strong>
+                  <small>{option.subtitle}</small>
+                  <Icon name="chevron-right" size={18} />
+                </button>
+              ))}
+            </div>
+          </div>
+        </Drawer>
+      ) : null}
+      <PostComposer
+        open={composerOpen}
+        onClose={() => { setComposerOpen(false); onClose() }}
+        stores={stores}
+      />
+    </>
   )
 }
 
@@ -279,21 +243,40 @@ function useOnlineStatus(): boolean {
 export function AppShell() {
   const online = useOnlineStatus()
   const location = useLocation()
+  const [createOpen, setCreateOpen] = useState(false)
+
   useEffect(() => {
     window.scrollTo({ top: 0 })
   }, [location.pathname])
 
+  // Pages (e.g. the home stories rail) can request the create sheet.
+  useEffect(() => {
+    const open = () => setCreateOpen(true)
+    window.addEventListener('simbiz:create', open)
+    return () => window.removeEventListener('simbiz:create', open)
+  }, [])
+
+  const path = location.pathname
+  const wide = WIDE_PREFIXES.some((prefix) => path.startsWith(prefix))
+  const chromeless = CHROMELESS_PREFIXES.some((prefix) => path.startsWith(prefix))
+  const navHidden = NAV_HIDDEN_PREFIXES.some((prefix) => path.startsWith(prefix))
+  const topbarHidden = TOPBAR_HIDDEN_PREFIXES.some((prefix) => path.startsWith(prefix))
+
   return (
-    <div className="app-shell">
-      <Sidebar />
-      <div className="app-shell__main">
+    <div className="app-frame-wrap">
+      <div className={`app-frame${wide ? ' app-frame--wide' : ''}`}>
         {!online ? <OfflineBanner /> : null}
-        <TopBar />
-        <main className="app-shell__content">
-          <Outlet />
+        {!chromeless ? <StatusBar /> : null}
+        {!chromeless && !topbarHidden ? <TopBar /> : null}
+        <main className="page-content" style={{ paddingTop: 0 }}>
+          <div className="screen-content" key={path}>
+            <Outlet />
+          </div>
         </main>
+        {!navHidden ? <BottomNav onCreate={() => setCreateOpen(true)} /> : null}
+        <div className="home-indicator" />
+        <CreateSheet open={createOpen} onClose={() => setCreateOpen(false)} />
       </div>
-      <BottomNav />
     </div>
   )
 }

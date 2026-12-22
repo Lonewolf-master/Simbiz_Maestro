@@ -5,12 +5,12 @@
  */
 
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Button } from '../../components/Button.tsx'
 import { Input, Select } from '../../components/FormControls.tsx'
-import { LogoLink } from '../../components/Navigation.tsx'
+import { Icon } from '../../components/icons.tsx'
 import { ApiError, apiPost } from '../../app/api.ts'
-import { useAuth } from '../../app/auth.tsx'
+import { useAuth } from '../../app/auth-context.ts'
 
 /* ---------- Copy ---------- */
 
@@ -24,7 +24,7 @@ const COPY = {
   hidePassword: 'Hide password',
   signInSubmit: 'Sign in',
   signingIn: 'Signing in…',
-  noAccount: 'New to Simbingiz?',
+  noAccount: 'New to Simbiz?',
   createAccount: 'Create an account',
   forgotPassword: 'Forgot password?',
   signUpTitle: 'Create your account',
@@ -64,36 +64,59 @@ const COPY = {
   genericError: 'Something went wrong. Please try again.',
 } as const
 
-function AuthCard({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
+function AuthScreen({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
-    <div className="page" style={{ display: 'grid', placeItems: 'center', minHeight: '60vh' }}>
-      <div className="card" style={{ width: 'min(100%, 26rem)' }}>
-        <div className="card__body stack" style={{ gap: '1.25rem' }}>
-          <div className="center stack" style={{ gap: '0.5rem', alignItems: 'center' }}>
-            <LogoLink />
-            <h1 style={{ fontSize: 'var(--text-2xl)' }}>{title}</h1>
-            <p className="muted small">{subtitle}</p>
+    <main className="auth-page">
+      <div className="auth-content" role="region" aria-label={title}>
+        <NavLink to="/" className="brand-lockup" aria-label="Simbiz home">
+          <span className="brand-mark" aria-hidden="true"><span>S</span></span>
+          <div>
+            <strong>Simbiz</strong>
+            <span>maestro</span>
           </div>
-          {children}
-        </div>
+        </NavLink>
+        <h1>{title}</h1>
+        <p className="auth-sub">{subtitle}</p>
+        {children}
       </div>
-    </div>
+    </main>
   )
+}
+
+/**
+ * The OAuth hand-off deliberately remains client-only until the identity
+ * provider callback is configured. The event gives the future integration a
+ * stable, framework-neutral hook without pretending authentication succeeded.
+ */
+function GoogleAuthButton({ mode }: { mode: 'sign-in' | 'sign-up' }) {
+  const startGoogleAuth = () => {
+    window.dispatchEvent(new CustomEvent('simbiz:google-auth', { detail: { mode } }))
+  }
+
+  return (
+    <button type="button" className="google-auth-button" onClick={startGoogleAuth}>
+      <span className="google-auth-mark" aria-hidden="true">G</span>
+      Continue with Google
+    </button>
+  )
+}
+
+function AuthDivider() {
+  return <div className="auth-divider" role="separator"><span>or continue with email</span></div>
 }
 
 function PasswordInput(props: React.ComponentProps<typeof Input>) {
   const [visible, setVisible] = useState(false)
   return (
-    <div style={{ position: 'relative' }}>
+    <div className="password-field">
       <Input {...props} type={visible ? 'text' : 'password'} />
       <button
         type="button"
-        className="btn btn--ghost btn--sm"
-        style={{ position: 'absolute', right: '0.25rem', top: '50%', transform: 'translateY(-50%)' }}
+        className="password-toggle"
         onClick={() => setVisible((v) => !v)}
         aria-label={visible ? COPY.hidePassword : COPY.showPassword}
       >
-        {visible ? COPY.hidePassword : COPY.showPassword}
+        <Icon name={visible ? 'eye-off' : 'eye'} size={17} />
       </button>
     </div>
   )
@@ -134,7 +157,9 @@ export function SignInPage() {
   }
 
   return (
-    <AuthCard title={COPY.signInTitle} subtitle={COPY.signInSubtitle}>
+    <AuthScreen title={COPY.signInTitle} subtitle={COPY.signInSubtitle}>
+      <GoogleAuthButton mode="sign-in" />
+      <AuthDivider />
       <form className="stack" style={{ gap: '1rem' }} onSubmit={submit}>
         <Input
           label={COPY.identifierLabel}
@@ -164,7 +189,7 @@ export function SignInPage() {
         {COPY.noAccount}{' '}
         <Link to="/auth/sign-up">{COPY.createAccount}</Link>
       </p>
-    </AuthCard>
+    </AuthScreen>
   )
 }
 
@@ -209,7 +234,9 @@ export function SignUpPage() {
   }
 
   return (
-    <AuthCard title={COPY.signUpTitle} subtitle={COPY.signUpSubtitle}>
+    <AuthScreen title={COPY.signUpTitle} subtitle={COPY.signUpSubtitle}>
+      <GoogleAuthButton mode="sign-up" />
+      <AuthDivider />
       <form className="stack" style={{ gap: '1rem' }} onSubmit={submit}>
         <Input
           label={COPY.displayNameLabel}
@@ -275,7 +302,7 @@ export function SignUpPage() {
         {COPY.haveAccount}{' '}
         <Link to="/auth/sign-in">{COPY.signInSubmit.toLowerCase()}</Link>
       </p>
-    </AuthCard>
+    </AuthScreen>
   )
 }
 
@@ -303,7 +330,7 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <AuthCard
+    <AuthScreen
       title={sent ? COPY.forgotSuccessTitle : COPY.forgotTitle}
       subtitle={sent ? COPY.forgotSuccessBody : COPY.forgotSubtitle}
     >
@@ -328,7 +355,7 @@ export function ForgotPasswordPage() {
           </Button>
         </form>
       )}
-    </AuthCard>
+    </AuthScreen>
   )
 }
 
@@ -366,16 +393,16 @@ export function ResetPasswordPage() {
 
   if (done) {
     return (
-      <AuthCard title={COPY.resetSuccessTitle} subtitle={COPY.resetSuccessBody}>
+      <AuthScreen title={COPY.resetSuccessTitle} subtitle={COPY.resetSuccessBody}>
         <Link to="/auth/sign-in" className="btn btn--primary btn--lg btn--block">
           {COPY.backToSignIn}
         </Link>
-      </AuthCard>
+      </AuthScreen>
     )
   }
 
   return (
-    <AuthCard title={COPY.resetTitle} subtitle={COPY.resetSubtitle}>
+    <AuthScreen title={COPY.resetTitle} subtitle={COPY.resetSubtitle}>
       {token === '' ? (
         <div className="stack" style={{ gap: '1rem' }}>
           <p className="muted small">{COPY.resetMissingToken}</p>
@@ -416,6 +443,6 @@ export function ResetPasswordPage() {
           {COPY.backToSignIn}
         </button>
       </p>
-    </AuthCard>
+    </AuthScreen>
   )
 }

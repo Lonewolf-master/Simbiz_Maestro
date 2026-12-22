@@ -23,11 +23,15 @@
 > **Verified-purchase labels are NOT implemented** — no approved
 > verification method exists (SRS: WhatsApp contact is not proof of
 > purchase), so review payloads carry no `is_verified_purchase` flag and
-> no verified badge is ever emitted. Deferred: review helpful/report
-> endpoints, vendor review replies (§7), review sorting beyond newest,
-> photo reviews, notification-preference checks (no
-> `notification_preferences` table yet — basic follower/review/comment
-> notifications to the vendor owner are emitted, deduped per day).
+> no verified badge is ever emitted. Implemented: authenticated report intake
+> for comments, product reviews, and store reviews via `POST /reports`, with
+> rate limiting, self-report prevention, audit records, and report dialogs.
+> Deferred: review helpful endpoints, vendor review replies (§7), review sorting beyond newest,
+> photo reviews, and the user-facing notification-preference management UI.
+> Notification delivery already honors `user_profiles.notification_preferences`
+> (migration `0014`): `{"in_app": false}` disables in-app notifications and
+> `disabled_types` mutes specific types; vendor-owner follower/review/comment
+> notifications are emitted deduped per recipient+target+UTC day.
 
 ---
 
@@ -281,14 +285,18 @@ sequenceDiagram
     participant API
     participant Moderation
     
-    User->>Dashboard: Clicks "Report Review"
-    Dashboard->>API: POST /reviews/{id}/report (reason: spam)
+    User->>Dashboard: Clicks "Report"
+    Dashboard->>API: POST /reports (target_type, target_id, reason)
     API->>API: Validate reason, create report record
-    API->>Moderation: Queue for human review
-    Moderation->>API: Decision (approve/reject)
-    API->>Dashboard: Update review status
+    API->>API: Append report-intake audit record
+    API-->>Moderation: Open intake is available to the Wave K queue
     Dashboard-->>User: "Thank you for reporting"
 ```
+
+**Current boundary:** report intake is implemented; assignment, enforcement,
+appeals, and resolution are Wave K work. The reciprocity heuristic emits a
+flag-only `SOCIAL_ABUSE_SIGNAL` for moderation follow-up and never changes a
+review's visibility itself.
 
 ### 6.3 Report Resolution
 

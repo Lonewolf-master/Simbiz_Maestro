@@ -1,7 +1,9 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import '@fontsource-variable/geist'
 import './index.css'
 import './components/components.css'
+import './styles/maestro.css'
 import App from './app/App.tsx'
 
 const rootElement = document.getElementById('root')

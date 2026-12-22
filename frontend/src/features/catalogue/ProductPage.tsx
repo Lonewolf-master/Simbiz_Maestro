@@ -1,45 +1,46 @@
 /**
- * Product detail page (T11): `/product/:slug`.
- * Gallery from approved `media`, price/availability, category attribute table,
- * variant selector, store card with WhatsApp contact (POST /contact/click →
- * wa.me), save/report/share actions.
+ * Product detail page (T11 + Maestro redesign): `/product/:slug`.
+ * Mockup-faithful layout — hero image with back/save overlays, store row,
+ * pricing, rating, accordions (description/details/options), WhatsApp
+ * contact CTA, reviews & comments.
  *
  * HARD SCOPE RULE: this page has NO cart, checkout, order, payment, or
  * delivery UI. Transactions happen directly between buyer and vendor
  * (WhatsApp); the disclaimer below says so explicitly.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Avatar, Badge, Card } from '../../components/Cards.tsx'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '../../components/Button.tsx'
 import { Select, Textarea } from '../../components/FormControls.tsx'
 import { Modal } from '../../components/Modal.tsx'
 import { EmptyState, LoadingBlock } from '../../components/Feedback.tsx'
 import { Icon } from '../../components/icons.tsx'
+import { RatingStars } from '../../components/RatingStars.tsx'
 import { useToast } from '../../components/toast-context.ts'
 import { ApiError } from '../../app/api.ts'
-import { useAuth } from '../../app/auth.tsx'
-import { getProduct, recordContactClick, reportProduct, saveProduct, unsaveProduct } from '../api.ts'
-import type { Availability, ProductDetail, ProductVariant, RenderedAttribute } from '../types.ts'
+import { useAuth } from '../../app/auth-context.ts'
+import { getProduct, getProductEngagement, listProducts, recordContactClick, reportProduct, saveProduct, unsaveProduct } from '../api.ts'
+import type { Availability, EngagementSummary, ProductDetail, ProductListItem, ProductVariant, RenderedAttribute } from '../types.ts'
 import { AVAILABILITY_LABELS, formatPrice, localizedName } from '../types.ts'
-import { CatalogueImage, ErrorBlock } from './components.tsx'
+import { CommentsSection, LikeButton, ReviewsSection } from '../social/SocialSections.tsx'
+import { ErrorBlock, TrustBadges } from './components.tsx'
+import { StoreAvatar } from '../discovery/maestro.tsx'
 
 const COPY = {
-  backToExplore: 'Back to explore',
+  backToExplore: 'Explore',
   notFoundTitle: 'Product not found',
   notFoundDescription: 'This product may have been removed or is not publicly listed.',
   browseAll: 'Browse all products',
-  contactVendor: 'Contact vendor on WhatsApp',
+  contactVendor: 'Contact vendor',
   contacting: 'Opening WhatsApp…',
   contactUnavailable: 'This vendor has not configured WhatsApp yet.',
   contactFailed: 'Could not start the chat. Please try again.',
   save: 'Save',
   saved: 'Saved',
-  saveSignIn: 'Sign in to save products',
   share: 'Share',
   shareCopied: 'Link copied to clipboard.',
-  report: 'Report product',
+  report: 'Report',
   reportTitle: 'Report this product',
   reportReasonLabel: 'Reason',
   reportReasonPlaceholder: 'e.g. misleading photos, prohibited item…',
@@ -49,16 +50,16 @@ const COPY = {
   cancel: 'Cancel',
   attributesTitle: 'Details',
   descriptionTitle: 'Description',
-  storeSection: 'Sold by',
-  visitStore: 'Visit store',
-  variantsTitle: 'Options',
+  descriptionEmpty: 'No description provided.',
+  optionsTitle: 'Options',
   price: 'Price',
   availability: 'Availability',
   disclaimer:
     'Transactions happen directly between you and the vendor on WhatsApp. Simbiz Maestro does not process payments, hold orders, or arrange delivery.',
   loading: 'Loading product…',
   updatedAt: 'Listing updated',
-  viewStoreProducts: 'View all products',
+  ratingLabel: 'Average rating',
+  photos: 'photos',
 } as const
 
 const REPORT_REASONS = [
@@ -83,56 +84,103 @@ function variantLabel(variant: ProductVariant): string {
     const parts = Object.values(values).filter((v) => v !== null && v !== undefined).map(String)
     if (parts.length > 0) return parts.join(' · ')
   }
-  return variant.sku ?? COPY.variantsTitle
+  return variant.sku ?? COPY.optionsTitle
+}
+
+function Accordion({ title, hint, children, defaultOpen = false }: { title: string; hint?: string; children: ReactNode; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(defaultOpen)
+  return (
+    <div className="detail-accordion">
+      <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+        <span>
+          {title}
+          {hint ? <small style={{ display: 'block', color: '#8f89a0', fontSize: 10, fontWeight: 500 }}>{hint}</small> : null}
+        </span>
+        <Icon name="chevron-down" size={16} className={open ? 'turned' : ''} />
+      </button>
+      {open ? <div className="detail-accordion__body">{children}</div> : null}
+    </div>
+  )
 }
 
 export function ProductPage() {
   const { slug = '' } = useParams<{ slug: string }>()
   const navigate = useNavigate()
+  const location = useLocation()
   const { toast } = useToast()
   const { status } = useAuth()
 
-  const [product, setProduct] = useState<ProductDetail | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<unknown>(null)
-  const [notFound, setNotFound] = useState(false)
+  // Tagged-state pattern: the fetch result carries the slug+reloadKey it
+  // belongs to, so stale data is derived-away instead of reset synchronously
+  // inside the effect (react-hooks/set-state-in-effect).
   const [reloadKey, setReloadKey] = useState(0)
+  const stateKey = `${slug}#${reloadKey}`
+  const [productState, setProductState] = useState<{
+    key: string
+    data?: ProductDetail
+    error?: unknown
+    notFound?: boolean
+  } | null>(null)
 
-  const [activeMedia, setActiveMedia] = useState(0)
-  const [selectedVariant, setSelectedVariant] = useState<ProductVariant | null>(null)
+  const [activeMediaPick, setActiveMediaPick] = useState<{ productId: string; index: number } | null>(null)
+  const [variantPick, setVariantPick] = useState<{ productId: string; variantId: string } | null>(null)
   const [contacting, setContacting] = useState(false)
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle')
   const [reportOpen, setReportOpen] = useState(false)
   const [reportReason, setReportReason] = useState('')
   const [reportDetails, setReportDetails] = useState('')
   const [reporting, setReporting] = useState(false)
+  const [engagementState, setEngagementState] = useState<{ id: string; data: EngagementSummary | null } | null>(null)
+  const [engagementKey, setEngagementKey] = useState(0)
 
   useEffect(() => {
     let cancelled = false
-    setLoading(true)
-    setError(null)
-    setNotFound(false)
-    setProduct(null)
-    setActiveMedia(0)
-    setSelectedVariant(null)
     getProduct(slug)
-      .then((data) => {
-        if (cancelled) return
-        setProduct(data)
-        // Default-select the first available variant, if any.
-        const first = data.variants.find((v) => v.availability === 'available') ?? data.variants[0] ?? null
-        setSelectedVariant(first)
-      })
+      .then((data) => { if (!cancelled) setProductState({ key: stateKey, data }) })
       .catch((err: unknown) => {
         if (cancelled) return
-        if (err instanceof ApiError && err.status === 404) setNotFound(true)
-        else setError(err)
+        if (err instanceof ApiError && err.status === 404) setProductState({ key: stateKey, notFound: true })
+        else setProductState({ key: stateKey, error: err })
       })
-      .finally(() => { if (!cancelled) setLoading(false) })
     return () => { cancelled = true }
-  }, [slug, reloadKey])
+  }, [slug, stateKey])
 
   const retry = useCallback(() => setReloadKey((k) => k + 1), [])
+
+  const current = productState !== null && productState.key === stateKey ? productState : null
+  const product = current?.data ?? null
+  const loading = current === null
+  const error = current !== null && 'error' in current ? current.error : null
+  const notFound = current?.notFound === true
+
+  useEffect(() => {
+    const id = product?.id
+    if (id === undefined) return
+    let cancelled = false
+    getProductEngagement(id)
+      .then((data) => { if (!cancelled) setEngagementState({ id, data }) })
+      .catch(() => { if (!cancelled) setEngagementState({ id, data: null }) })
+    return () => { cancelled = true }
+  }, [product?.id, engagementKey])
+
+  const engagement = engagementState !== null && engagementState.id === product?.id ? engagementState.data : null
+  const refreshEngagement = useCallback(() => setEngagementKey((k) => k + 1), [])
+
+  // Related finds: same-category products, excluding the current one.
+  const [relatedState, setRelatedState] = useState<{ id: string; items: ProductListItem[] } | null>(null)
+  const categorySlug = product?.category?.slug
+  useEffect(() => {
+    const id = product?.id
+    if (id === undefined || categorySlug === undefined) return
+    let cancelled = false
+    listProducts({ category: categorySlug, include_subcategories: true, limit: 5 })
+      .then((page) => {
+        if (!cancelled) setRelatedState({ id, items: page.items.filter((item) => item.id !== id).slice(0, 4) })
+      })
+      .catch(() => { if (!cancelled) setRelatedState({ id, items: [] }) })
+    return () => { cancelled = true }
+  }, [product?.id, categorySlug])
+  const related = relatedState !== null && relatedState.id === product?.id ? relatedState.items : []
 
   const media = useMemo(() => {
     if (!product) return []
@@ -141,9 +189,25 @@ export function ProductPage() {
     return list
   }, [product])
 
+  // Variant/media picks are keyed to the product they were made on, so a
+  // stale selection can never leak across products (previously these were
+  // reset synchronously in the load effect).
+  const defaultVariant = product === null
+    ? null
+    : product.variants.find((v) => v.availability === 'available') ?? product.variants[0] ?? null
+  const selectedVariant: ProductVariant | null = product === null
+    ? null
+    : variantPick !== null && variantPick.productId === product.id
+      ? product.variants.find((v) => v.id === variantPick.variantId) ?? defaultVariant
+      : defaultVariant
+  const activeMedia = activeMediaPick !== null && product !== null && activeMediaPick.productId === product.id
+    ? activeMediaPick.index
+    : 0
+
   const effectivePrice = selectedVariant?.price ?? product?.price ?? null
   const effectiveAvailability: Availability = selectedVariant?.availability ?? product?.availability ?? 'available'
   const currentMedia = media[activeMedia] ?? null
+  const heroSrc = currentMedia?.url ?? product?.image_url ?? null
 
   const contactVendor = async () => {
     if (!product?.store || contacting) return
@@ -230,7 +294,7 @@ export function ProductPage() {
 
   if (loading) {
     return (
-      <div className="page">
+      <div className="page--bare">
         <LoadingBlock label={COPY.loading} />
       </div>
     )
@@ -238,7 +302,7 @@ export function ProductPage() {
 
   if (notFound || (!error && !product)) {
     return (
-      <div className="page">
+      <div className="page--bare">
         <EmptyState
           icon="package"
           title={COPY.notFoundTitle}
@@ -251,7 +315,7 @@ export function ProductPage() {
 
   if (error || !product) {
     return (
-      <div className="page">
+      <div className="page--bare">
         <ErrorBlock error={error} onRetry={retry} />
       </div>
     )
@@ -263,162 +327,210 @@ export function ProductPage() {
     : null
 
   return (
-    <div className="page stack" style={{ gap: '1.5rem' }}>
-      <nav className="small muted" aria-label="Breadcrumb">
-        <Link to="/explore">{COPY.backToExplore}</Link>
-        {product.category ? (
-          <>
-            {' / '}
-            <Link to={`/category/${product.category.slug}`}>{categoryName}</Link>
-          </>
-        ) : null}
-        {' / '}
-        <span>{product.name}</span>
-      </nav>
-
-      <div className="detail-grid">
-        {/* Gallery */}
-        <div className="stack" style={{ gap: '0.75rem' }}>
-          <div className="gallery-main">
-            {currentMedia ? (
-              <CatalogueImage src={currentMedia.url} alt={product.name} icon="package" />
-            ) : product.image_url ? (
-              <CatalogueImage src={product.image_url} alt={product.name} icon="package" />
-            ) : (
-              <div style={{ aspectRatio: '4 / 3', display: 'grid', placeItems: 'center' }}>
-                <Icon name="package" size={56} strokeWidth={1.2} />
-              </div>
-            )}
+    <div className="detail-page">
+      {/* Hero image */}
+      <div className="detail-image">
+        {heroSrc ? (
+          <img src={heroSrc} alt={product.name} />
+        ) : (
+          <div style={{ display: 'grid', placeItems: 'center', width: '100%', height: '100%', color: '#4a4557' }}>
+            <Icon name="package" size={64} strokeWidth={1.2} />
           </div>
-          {media.length > 1 ? (
-            <div className="gallery-thumbs" role="tablist" aria-label="Product photos">
-              {media.map((m, i) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={i === activeMedia}
-                  className={`gallery-thumb${i === activeMedia ? ' gallery-thumb--active' : ''}`}
-                  onClick={() => setActiveMedia(i)}
-                >
-                  <img src={m.url} alt="" loading="lazy" />
-                </button>
-              ))}
+        )}
+        <button type="button" className="detail-back" onClick={() => navigate(-1)} aria-label={COPY.backToExplore}>
+          <Icon name="arrow-left" size={20} />
+        </button>
+        <button
+          type="button"
+          className={`detail-save${saveState === 'saved' ? ' is-saved' : ''}`}
+          onClick={toggleSave}
+          disabled={saveState === 'saving'}
+          aria-pressed={saveState === 'saved'}
+        >
+          <Icon name="bookmark" size={15} fill={saveState === 'saved' ? 'currentColor' : 'none'} />
+          {saveState === 'saved' ? COPY.saved : COPY.save}
+        </button>
+        {media.length > 1 ? (
+          <span className="image-count">
+            <Icon name="image" size={15} /> {activeMedia + 1}/{media.length} {COPY.photos}
+          </span>
+        ) : null}
+      </div>
+
+      {media.length > 1 ? (
+        <div style={{ display: 'flex', gap: 8, overflowX: 'auto', padding: '10px 18px 0', scrollbarWidth: 'none' }}>
+          {media.map((m, i) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setActiveMediaPick({ productId: product.id, index: i })}
+              aria-label={`Photo ${i + 1}`}
+              style={{
+                flex: '0 0 64px', width: 64, height: 64, borderRadius: 12, overflow: 'hidden',
+                border: i === activeMedia ? '2px solid #a51aff' : '1px solid #2a2934',
+                padding: 0, cursor: 'pointer', background: '#24212a',
+              }}
+            >
+              <img src={m.url} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      <div className="detail-content">
+        {product.store ? (
+          <div className="detail-store">
+            <StoreAvatar name={product.store.name} logoUrl={product.store.logo_url} big />
+            <div>
+              <strong>
+                {product.store.name}
+                {storeLocation ? <span style={{ display: 'block', color: '#8e8799', fontSize: 10, fontWeight: 500 }}>{storeLocation}</span> : null}
+              </strong>
+              <TrustBadges trust={product.store.trust} />
             </div>
-          ) : null}
+            <Link to={`/store/${product.store.slug}`} className="visit-store">
+              Visit store
+            </Link>
+          </div>
+        ) : null}
+
+        <h1>{product.name}</h1>
+
+        <div className="detail-pricing">
+          <strong>{formatPrice(effectivePrice)}</strong>
+          <span style={{ borderRadius: 999, padding: '5px 8px', color: '#ead8ff', background: '#351050', fontSize: 10, fontWeight: 700 }}>
+            {AVAILABILITY_LABELS[effectiveAvailability] ?? effectiveAvailability}
+          </span>
+          {categoryName ? <span style={{ color: '#8e8799', fontSize: 10 }}>{categoryName}</span> : null}
         </div>
 
-        {/* Details */}
-        <div className="stack" style={{ gap: '1rem' }}>
-          <div>
-            <div className="row row--wrap" style={{ gap: '0.5rem' }}>
-              {categoryName ? <Badge variant="outline">{categoryName}</Badge> : null}
-              <Badge variant={effectiveAvailability === 'available' ? 'primary' : 'neutral'}>
-                {AVAILABILITY_LABELS[effectiveAvailability] ?? effectiveAvailability}
-              </Badge>
-              </div>
-            <h1 style={{ marginTop: '0.5rem' }}>{product.name}</h1>
-            <p style={{ fontSize: 'var(--text-2xl)', fontWeight: 800, marginTop: '0.5rem', color: 'var(--color-primary)' }}>
-              {formatPrice(effectivePrice)}
-            </p>
-            {product.description_excerpt && !product.description ? (
-              <p className="muted" style={{ marginTop: '0.5rem' }}>{product.description_excerpt}</p>
-            ) : null}
-          </div>
+        {engagement?.rating_visible && (engagement.review_count ?? 0) > 0 ? (
+          <p className="rating-line">
+            <RatingStars value={engagement.review_average ?? 0} size={14} label={COPY.ratingLabel} />
+            <small>{`${(engagement.review_average ?? 0).toFixed(1)} · ${engagement.review_count} ${engagement.review_count === 1 ? 'review' : 'reviews'}`}</small>
+          </p>
+        ) : null}
 
+        <div className="detail-accordions">
+          <Accordion title="About this product" defaultOpen>
+            <p style={{ margin: 0, color: '#b5afc4', fontSize: 11, lineHeight: 1.6, whiteSpace: 'pre-line' }}>
+              {product.description ?? product.description_excerpt ?? COPY.descriptionEmpty}
+            </p>
+          </Accordion>
+          {product.attributes.length > 0 ? (
+            <Accordion title="Specifications">
+              <table className="attr-table">
+                <tbody>
+                  {product.attributes.map((attr) => (
+                    <tr key={attr.key}>
+                      <th scope="row">{localizedName(attr.label, attr.key)}</th>
+                      <td>{attributeDisplayValue(attr)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Accordion>
+          ) : null}
           {product.variants.length > 0 ? (
-            <div>
-              <h2 className="card__title" style={{ fontSize: 'var(--text-base)' }}>{COPY.variantsTitle}</h2>
-              <div className="row row--wrap" style={{ gap: '0.5rem', marginTop: '0.5rem' }} role="radiogroup" aria-label={COPY.variantsTitle}>
+            <Accordion title={COPY.optionsTitle} hint="Tap to view">
+              <div className="row row--wrap" style={{ gap: '0.5rem' }} role="radiogroup" aria-label={COPY.optionsTitle}>
                 {product.variants.map((v) => (
                   <button
                     key={v.id}
                     type="button"
                     role="radio"
                     aria-checked={selectedVariant?.id === v.id}
-                    className={`chip${selectedVariant?.id === v.id ? ' chip--active' : ''}`}
-                    onClick={() => setSelectedVariant(v)}
+                    className={`category-chip${selectedVariant?.id === v.id ? ' selected' : ''}`}
+                    onClick={() => setVariantPick({ productId: product.id, variantId: v.id })}
+                    style={{ fontSize: 11 }}
                   >
                     {variantLabel(v)}
                     {v.price ? ` — ${formatPrice(v.price)}` : ''}
                   </button>
                 ))}
               </div>
-            </div>
+            </Accordion>
           ) : null}
-
-          {/* Primary CTA — WhatsApp contact only. No purchase actions. */}
-          <div className="stack" style={{ gap: '0.5rem' }}>
-            <Button size="lg" block loading={contacting} onClick={contactVendor} disabled={!product.store?.whatsapp_e164}>
-              <Icon name="chat" size={18} />
-              {contacting ? COPY.contacting : COPY.contactVendor}
-            </Button>
-            {!product.store?.whatsapp_e164 ? (
-              <p className="small muted center">{COPY.contactUnavailable}</p>
-            ) : null}
-            <p className="small muted" style={{ lineHeight: 1.6 }}>{COPY.disclaimer}</p>
-          </div>
-
-          <div className="row row--wrap" style={{ gap: '0.5rem' }}>
-            <Button variant="secondary" size="sm" onClick={toggleSave} loading={saveState === 'saving'}>
-              <Icon name="bookmark" size={16} />
-              {saveState === 'saved' ? COPY.saved : COPY.save}
-            </Button>
-            <Button variant="secondary" size="sm" onClick={share}>
-              <Icon name="share" size={16} /> {COPY.share}
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setReportOpen(true)}>
-              {COPY.report}
-            </Button>
-          </div>
-
+          <Accordion title="Shipping & Availability">
+            <p style={{ margin: 0 }}>
+              {storeLocation ? `Available around ${storeLocation}. ` : ''}
+              Contact the vendor for delivery options and lead times.
+            </p>
+          </Accordion>
           {product.store ? (
-            <Card>
-              <div className="card__body row" style={{ gap: '0.875rem' }}>
-                <Avatar name={product.store.name} src={product.store.logo_url ?? undefined} size={52} />
-                <div style={{ minWidth: 0, flex: 1 }}>
-                  <h3 className="card__title" style={{ marginTop: 0 }}>{product.store.name}</h3>
-                  {storeLocation ? <p className="card__subtitle row" style={{ gap: '0.25rem' }}><Icon name="map-pin" size={14} /> {storeLocation}</p> : null}
-                  <Link to={`/store/${product.store.slug}`} className="small">
-                    {COPY.visitStore}
-                  </Link>
-                </div>
-              </div>
-            </Card>
+            <Accordion title="Store information">
+              <p style={{ margin: 0 }}>
+                {product.store.name} is a local goods store on Simbiz Maestro.
+                {categoryName ? ` Listed under ${categoryName}.` : ''}
+              </p>
+            </Accordion>
           ) : null}
         </div>
+
+        <div className="detail-actions">
+          <button type="button" className="contact-button" onClick={contactVendor} disabled={contacting || !product.store?.whatsapp_e164}>
+            <Icon name="chat" size={18} />
+            {contacting ? COPY.contacting : COPY.contactVendor}
+          </button>
+          {product.store?.slug ? (
+            <>
+              <Link to={`/store/${product.store.slug}`} className="outline-action" style={{ textDecoration: 'none' }}>
+                <Icon name="store" size={17} /> Visit store
+              </Link>
+              <button type="button" className="detail-share-action" onClick={share}>
+                <Icon name="share" size={16} /> {COPY.share}
+              </button>
+            </>
+          ) : (
+            <button type="button" className="outline-action" onClick={share}>
+              <Icon name="share" size={15} /> {COPY.share}
+            </button>
+          )}
+        </div>
+        {!product.store?.whatsapp_e164 ? (
+          <p className="small muted center" style={{ marginTop: '0.5rem' }}>{COPY.contactUnavailable}</p>
+        ) : null}
+        <p className="small muted" style={{ lineHeight: 1.6, marginTop: '0.75rem' }}>{COPY.disclaimer}</p>
+
+        <div className="row row--wrap" style={{ gap: '0.5rem', marginTop: '0.75rem' }}>
+          <LikeButton productId={product.id} likeCount={engagement?.like_count ?? null} onChanged={refreshEngagement} />
+          <CommentsSection
+            productId={product.id}
+            commentCount={engagement?.comment_count ?? null}
+            initialOpen={(location.state as { openComments?: boolean } | null)?.openComments === true}
+          />
+          <ReviewsSection target="product" targetId={product.id} />
+        </div>
+
+        {related.length > 0 ? (
+          <div className="detail-related">
+            <div className="section-heading">
+              <h2>Related finds</h2>
+              <Link to="/explore" className="text-link">See all <Icon name="arrow-right" size={15} /></Link>
+            </div>
+            <div className="related-list">
+              {related.map((item) => (
+                <Link key={item.id} to={item.share_url !== '' ? item.share_url : `/product/${item.slug}`} className="related-card" style={{ textDecoration: 'none' }}>
+                  {item.image_url ? <img src={item.image_url} alt={item.name} loading="lazy" /> : <span />}
+                  <strong>{item.name}</strong>
+                  <span>{formatPrice(item.price)}</span>
+                </Link>
+              ))}
+            </div>
+          </div>
+        ) : null}
       </div>
 
-      {product.description ? (
-        <section aria-label={COPY.descriptionTitle}>
-          <h2>{COPY.descriptionTitle}</h2>
-          <p style={{ marginTop: '0.5rem', lineHeight: 1.7, whiteSpace: 'pre-line' }}>{product.description}</p>
-        </section>
-      ) : null}
-
-      {product.attributes.length > 0 ? (
-        <section aria-label={COPY.attributesTitle}>
-          <h2>{COPY.attributesTitle}</h2>
-          <Card>
-            <table className="attr-table">
-              <tbody>
-                {product.attributes.map((attr) => (
-                  <tr key={attr.key}>
-                    <th scope="row">{localizedName(attr.label, attr.key)}</th>
-                    <td>{attributeDisplayValue(attr)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </Card>
-        </section>
-      ) : null}
-
-      {product.freshness.updated_at ? (
-        <p className="small faint">
-          {COPY.updatedAt}: {new Date(product.freshness.updated_at).toLocaleDateString()}
-        </p>
-      ) : null}
+      <div className="detail-content" style={{ paddingTop: 0 }}>
+        {product.freshness.updated_at ? (
+          <p className="small faint">
+            {COPY.updatedAt}: {new Date(product.freshness.updated_at).toLocaleDateString()}
+          </p>
+        ) : null}
+        <button type="button" className="detail-report-link" onClick={() => setReportOpen(true)}>
+          {COPY.report}
+        </button>
+      </div>
 
       <Modal
         open={reportOpen}

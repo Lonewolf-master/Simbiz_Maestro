@@ -589,7 +589,7 @@ Get dynamic attribute schema for category (for product creation forms).
 #### GET `/api/v1/products` (implemented, anonymous)
 Public product browse. Only `published` products of `active` stores + `active` vendors in active physical-goods (non-services) categories.
 
-**Query params:** `category` (slug), `include_subcategories=true`, `store` (slug), `min_price`/`max_price` (minor units), `currency` (ISO 4217; default `platform.default_currency` = XAF), `availability` (`available|out_of_stock|temporarily_unavailable|discontinued|made_to_order`), `q` (≤200 chars; FTS+trigram, relevance-then-recency ordering), `sort` (`newest` default | `price_asc` | `price_desc` | `popular_placeholder`), `page`, `limit` (max 50).
+**Query params:** `category` (slug), `include_subcategories=true`, `store` (slug), `min_price`/`max_price` (minor units), `currency` (ISO 4217; default `platform.default_currency` = XAF), `availability` (`available|out_of_stock|temporarily_unavailable|discontinued|made_to_order`), `q` (≤200 chars; FTS+trigram, relevance-then-recency ordering), `sort` (`newest` default | `price_asc` | `price_desc` | `popular_placeholder`), `attr[<key>]=<value>` (repeatable attribute-equality filters — keys must be `is_filterable` definitions, scoped to the category's effective schema when `category` is given; values validated for enum/boolean/numeric types; max 10 keys, 20 values/key), `page`, `limit` (max 50).
 
 **Response (200):** `{items,total,page,limit,total_pages,has_next}` where items are the public projection: `id, slug, name, description_excerpt, price{amount_minor,currency}, currency, availability, image_url, category{slug,names}, store{slug,name,logo_url}, rating{average:null,review_count:0}, sponsored:false, share_url:"/product/{slug}", published_at, created_at`. Unresolvable category/store slugs return an empty page.
 
@@ -781,9 +781,20 @@ rating_visible, like_count: 0, save_count: 0, comment_count: 0 }`.
 #### POST `/api/v1/reviews/{review_id}/helpful` — not implemented
 Deferred (no schema support; engagement signals TODO).
 
-#### POST `/api/v1/reviews/{review_id}/report` — not implemented
-Product reporting exists at `POST /products/{id}/report` (catalogue);
-review-level reports feed `reports`/`moderation_cases` in Wave K.
+#### POST `/api/v1/reports` — implemented (authenticated)
+
+Creates an `open` report intake record for social content. Request body:
+`{target_type, target_id, reason, details?}`, where `target_type` is one of
+`comment`, `product_review`, or `store_review`; `target_id` is a UUID;
+`reason` is required (trimmed, 1–500 characters); and optional `details` is
+trimmed to 2,000 characters. The target must be non-deleted and must not be
+authored by the reporter. Invalid input returns 400, an unknown/deleted target
+returns 404, and anonymous callers receive 401. Returns 201:
+`{id,target_type,target_id,status:"open"}`. Limited to 10 requests/minute/IP.
+
+The intake is append-only audited. It does not assign, action, hide, or resolve
+content: the moderation-case queue and resolution workflow are Wave K scope.
+Product reporting remains `POST /products/{id}/report` (catalogue).
 
 ---
 

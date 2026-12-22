@@ -8,18 +8,17 @@
 
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { SearchInput } from '../../components/FormControls.tsx'
 import { EmptyState, ProductGridSkeleton } from '../../components/Feedback.tsx'
-import { SectionHeader } from '../../components/Navigation.tsx'
 import { Icon } from '../../components/icons.tsx'
 import { searchAll } from '../api.ts'
 import type { SearchAllResult } from '../types.ts'
 import { ErrorBlock, ProductGrid, StoreGrid } from '../catalogue/components.tsx'
 
 const COPY = {
+  eyebrow: 'FIND YOUR FAVOURITE',
   title: 'Search',
-  placeholder: 'Search Cameroon goods…',
-  recentTitle: 'Recent searches',
+  placeholder: 'Search products, stores or keywords...',
+  recentTitle: 'RECENT SEARCHES',
   clearRecent: 'Clear',
   productsTitle: 'Products',
   storesTitle: 'Stores',
@@ -65,40 +64,45 @@ export function SearchPage() {
   const urlQuery = params.get('q') ?? ''
   const [input, setInput] = useState(urlQuery)
   const debounced = useDebounced(input.trim(), 400)
-  const [result, setResult] = useState<SearchAllResult | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<unknown>(null)
   const [recent, setRecent] = useState<string[]>(loadRecent)
-  const [searchedTerm, setSearchedTerm] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
+  // Tagged-state pattern: the result carries the query+reload key it belongs
+  // to, so stale results are derived-away instead of reset in the effect
+  // (react-hooks/set-state-in-effect).
+  const [searchState, setSearchState] = useState<{
+    key: string
+    data?: SearchAllResult
+    error?: unknown
+  } | null>(null)
 
-  // Keep the input in sync when navigating with ?q= (e.g. from a shared link).
-  useEffect(() => {
+  // Keep the input in sync when navigating with ?q= (e.g. from a shared
+  // link). Adjust-state-during-render is the React-endorsed alternative to
+  // syncing inside an effect.
+  const [prevUrlQuery, setPrevUrlQuery] = useState(urlQuery)
+  if (prevUrlQuery !== urlQuery) {
+    setPrevUrlQuery(urlQuery)
     setInput(urlQuery)
-  }, [urlQuery])
+  }
 
+  const searchKey = `${debounced}#${reloadKey}`
   useEffect(() => {
-    if (debounced === '') {
-      setResult(null)
-      setError(null)
-      setLoading(false)
-      return
-    }
+    if (debounced === '') return
     let cancelled = false
-    setLoading(true)
-    setError(null)
     searchAll(debounced, 1, 20)
       .then((data) => {
         if (cancelled) return
-        setResult(data)
-        setSearchedTerm(debounced)
+        setSearchState({ key: searchKey, data })
         saveRecent(debounced)
         setRecent(loadRecent())
       })
-      .catch((err: unknown) => { if (!cancelled) setError(err) })
-      .finally(() => { if (!cancelled) setLoading(false) })
+      .catch((err: unknown) => { if (!cancelled) setSearchState({ key: searchKey, error: err }) })
     return () => { cancelled = true }
-  }, [debounced, reloadKey])
+  }, [debounced, searchKey])
+
+  const current = searchState !== null && searchState.key === searchKey ? searchState : null
+  const result = debounced === '' ? null : current?.data ?? null
+  const loading = debounced !== '' && current === null
+  const error = debounced === '' || current === null || !('error' in current) ? null : current.error
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -118,50 +122,46 @@ export function SearchPage() {
   const showPrompt = debounced === ''
 
   return (
-    <div className="page stack" style={{ gap: '1.5rem' }}>
-      <header className="row" style={{ gap: '0.75rem' }}>
-        <Link to="/explore" className="icon-btn" aria-label="Back to explore" style={{ textDecoration: 'none', color: 'inherit' }}>
-          <Icon name="chevron-left" size={22} />
-        </Link>
-        <h1 style={{ fontSize: 'var(--text-xl)' }}>{COPY.title}</h1>
-      </header>
+    <div>
+      <div className="page-heading">
+        <p className="eyebrow">{COPY.eyebrow}</p>
+        <h1>{COPY.title}</h1>
+      </div>
 
-      <form role="search" onSubmit={submit} className="stack" style={{ gap: '1rem' }}>
-        <SearchInput
-          autoFocus
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onClear={() => { setInput(''); setParams({}); }}
-          placeholder={COPY.placeholder}
-        />
+      <form role="search" onSubmit={submit}>
+        <div className="search-bar">
+          <Icon name="search" size={19} />
+          <input
+            autoFocus
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            placeholder={COPY.placeholder}
+            aria-label={COPY.placeholder}
+          />
+          {input !== '' ? (
+            <button type="button" onClick={() => { setInput(''); setParams({}) }} aria-label="Clear search">
+              <Icon name="x" size={16} />
+            </button>
+          ) : null}
+        </div>
       </form>
 
       {showPrompt ? (
-        <div className="stack" style={{ gap: '1.5rem' }}>
+        <div>
           <EmptyState icon="search" title={COPY.promptTitle} description={COPY.promptDescription} />
           {recent.length > 0 ? (
-            <section aria-label={COPY.recentTitle}>
-              <SectionHeader
-                title={COPY.recentTitle}
-                action={
-                  <button type="button" className="btn btn--ghost btn--sm" onClick={clearRecent}>
-                    {COPY.clearRecent}
-                  </button>
-                }
-              />
-              <div className="row row--wrap" style={{ gap: '0.5rem' }}>
-                {recent.map((term) => (
-                  <button
-                    key={term}
-                    type="button"
-                    className="chip"
-                    onClick={() => { setInput(term); setParams({ q: term }) }}
-                  >
-                    {term}
-                  </button>
-                ))}
-              </div>
-            </section>
+            <div className="quick-search">
+              <span>{COPY.recentTitle}</span>
+              {recent.map((term) => (
+                <button key={term} type="button" onClick={() => { setInput(term); setParams({ q: term }) }}>
+                  {term}
+                  <Icon name="arrow-right" size={15} />
+                </button>
+              ))}
+              <button type="button" onClick={clearRecent} style={{ justifyContent: 'flex-start' }}>
+                {COPY.clearRecent}
+              </button>
+            </div>
           ) : null}
         </div>
       ) : null}
@@ -178,7 +178,7 @@ export function SearchPage() {
       {!showPrompt && !loading && !error && result && !hasResults ? (
         <EmptyState
           icon="search"
-          title={`${COPY.noResultsTitle} “${searchedTerm}”`}
+          title={`${COPY.noResultsTitle} “${debounced}”`}
           description={COPY.noResultsDescription}
           action={<Link to="/explore" className="btn btn--primary btn--md">{COPY.browseExplore}</Link>}
         />
@@ -188,13 +188,19 @@ export function SearchPage() {
         <div className="stack" style={{ gap: '2rem' }}>
           {result.products.items.length > 0 ? (
             <section aria-label={COPY.productsTitle}>
-              <SectionHeader title={COPY.productsTitle} subtitle={`${result.products.total} found`} />
+              <div className="section-heading" style={{ marginBottom: 10 }}>
+                <h2>{COPY.productsTitle}</h2>
+                <span className="muted small">{result.products.total} found</span>
+              </div>
               <ProductGrid items={result.products.items} />
             </section>
           ) : null}
           {result.stores.items.length > 0 ? (
             <section aria-label={COPY.storesTitle}>
-              <SectionHeader title={COPY.storesTitle} subtitle={`${result.stores.total} found`} />
+              <div className="section-heading" style={{ marginBottom: 10 }}>
+                <h2>{COPY.storesTitle}</h2>
+                <span className="muted small">{result.stores.total} found</span>
+              </div>
               <StoreGrid items={result.stores.items} />
             </section>
           ) : null}

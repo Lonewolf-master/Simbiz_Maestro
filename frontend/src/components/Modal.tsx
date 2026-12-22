@@ -92,9 +92,10 @@ export interface DrawerProps {
   children: ReactNode
   /** 'bottom' renders a mobile-style bottom sheet; 'right' a side panel. */
   side?: 'bottom' | 'right'
+  className?: string
 }
 
-export function Drawer({ open, onClose, title, children, side = 'bottom' }: DrawerProps) {
+export function Drawer({ open, onClose, title, children, side = 'bottom', className = '' }: DrawerProps) {
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   useDialogBehavior(open, onClose, panelRef)
@@ -104,7 +105,7 @@ export function Drawer({ open, onClose, title, children, side = 'bottom' }: Draw
     <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
       <div
         ref={panelRef}
-        className={`drawer drawer--${side}`}
+        className={`drawer drawer--${side}${className ? ` ${className}` : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

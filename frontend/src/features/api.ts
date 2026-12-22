@@ -5,19 +5,43 @@
  * and `docs/03-interfaces/api.md` implementation sections.
  */
 
-import { apiFetch, apiGet, apiPost, apiPut, qs } from '../app/api.ts'
+import { apiDelete, apiFetch, apiGet, apiPatch, apiPost, apiPut, qs } from '../app/api.ts'
 import type {
+  AdminCategory,
+  AdminCategoryDetail,
+  AttributeDefinition,
   Availability,
   CategoryDetail,
   CategoryNode,
   Collection,
+  EngagementSummary,
+  FollowingPage,
+  MediaAsset,
+  MediaUploadTicket,
+  NotificationsPage,
   Page,
+  Post,
+  PostCommentsPage,
+  PostsPage,
+  ProductAuditEntry,
   ProductDetail,
   ProductListItem,
+  ProductStatus,
   PublicStore,
   SavedPage,
   SearchAllResult,
+  SocialComment,
+  SocialCommentsPage,
+  SocialReview,
+  SocialReviewsPage,
   StoreSearchItem,
+  StoreStatus,
+  VendorDashboard,
+  VendorProduct,
+  VendorProductDetail,
+  VendorProductMedia,
+  VendorStore,
+  VendorVariant,
 } from './types.ts'
 
 /* ---------- Anonymous session id (contact clicks require one) ---------- */
@@ -44,6 +68,11 @@ export function getCategory(slug: string): Promise<CategoryDetail> {
   return apiGet(`/categories/${encodeURIComponent(slug)}`)
 }
 
+/** Direct attribute definitions for one category (ancestors are merged client-side). */
+export function getCategoryAttributes(slug: string): Promise<{ items: AttributeDefinition[] }> {
+  return apiGet(`/categories/${encodeURIComponent(slug)}/attributes`)
+}
+
 /* ---------- Discovery: products ---------- */
 
 export type ProductSort = 'newest' | 'price_asc' | 'price_desc' | 'popular_placeholder'
@@ -57,13 +86,28 @@ export interface ProductQuery {
   currency?: string
   availability?: Availability
   q?: string
+  /** Attribute-equality filters (TP-0603): serialized as attr[key]=value. */
+  attributes?: Record<string, string>
   sort?: ProductSort
   page?: number
   limit?: number
 }
 
+/** Serializes a product query; `attributes` become repeated attr[key]=value params. */
+function productQueryString(query: ProductQuery): string {
+  const { attributes, ...rest } = query
+  const search = new URLSearchParams(qs({ ...rest }).replace(/^\?/, ''))
+  if (attributes !== undefined) {
+    for (const [key, value] of Object.entries(attributes)) {
+      if (value !== '') search.append(`attr[${key}]`, value)
+    }
+  }
+  const text = search.toString()
+  return text === '' ? '' : `?${text}`
+}
+
 export function listProducts(query: ProductQuery = {}): Promise<Page<ProductListItem>> {
-  return apiGet(`/products${qs({ ...query })}`)
+  return apiGet(`/products${productQueryString(query)}`)
 }
 
 export function getProduct(slugOrId: string): Promise<ProductDetail> {
@@ -71,7 +115,7 @@ export function getProduct(slugOrId: string): Promise<ProductDetail> {
 }
 
 export function listStoreProducts(storeSlug: string, query: Omit<ProductQuery, 'store'> = {}): Promise<Page<ProductListItem>> {
-  return apiGet(`/stores/${encodeURIComponent(storeSlug)}/products${qs({ ...query })}`)
+  return apiGet(`/stores/${encodeURIComponent(storeSlug)}/products${productQueryString(query)}`)
 }
 
 export function listCollection(kind: 'new' | 'trending', limit = 12): Promise<Collection> {
@@ -143,7 +187,120 @@ export function listSaved(page = 1, limit = 20): Promise<SavedPage> {
   return apiGet(`/users/me/saved${qs({ page, limit })}`)
 }
 
+/* ---------- Social: follows, likes, comments, reviews ---------- */
+
+export function followStore(storeId: string): Promise<{ following: boolean; store_id: string }> {
+  return apiPut(`/stores/${encodeURIComponent(storeId)}/follow`)
+}
+
+export function unfollowStore(storeId: string): Promise<{ following: boolean; store_id: string }> {
+  return apiFetch(`/stores/${encodeURIComponent(storeId)}/follow`, { method: 'DELETE' })
+}
+
+export function listMyFollowing(page = 1, limit = 20): Promise<FollowingPage> {
+  return apiGet(`/users/me/following${qs({ page, limit })}`)
+}
+
+export function likeProduct(productId: string): Promise<{ liked: boolean; target_type: string; target_id: string }> {
+  return apiPost('/likes', { target_type: 'product', target_id: productId })
+}
+
+/** DELETE /likes reads its target from the JSON body (same as POST /likes). */
+export function unlikeProduct(productId: string): Promise<{ liked: boolean; target_type: string; target_id: string }> {
+  return apiFetch('/likes', {
+    method: 'DELETE',
+    body: { target_type: 'product', target_id: productId },
+  })
+}
+
+export function getProductEngagement(productId: string): Promise<EngagementSummary> {
+  return apiGet(`/products/${encodeURIComponent(productId)}/engagement`)
+}
+
+export function getStoreEngagement(storeId: string): Promise<EngagementSummary> {
+  return apiGet(`/stores/${encodeURIComponent(storeId)}/engagement`)
+}
+
+export function listProductComments(
+  productId: string,
+  params: { page?: number; limit?: number } = {},
+): Promise<SocialCommentsPage> {
+  return apiGet(`/products/${encodeURIComponent(productId)}/comments${qs(params)}`)
+}
+
+export function createProductComment(productId: string, body: string): Promise<SocialComment> {
+  return apiPost(`/products/${encodeURIComponent(productId)}/comments`, { body })
+}
+
+export function updateProductComment(commentId: string, body: string): Promise<SocialComment> {
+  return apiPatch(`/comments/${encodeURIComponent(commentId)}`, { body })
+}
+
+export function deleteProductComment(commentId: string): Promise<{ deleted: boolean; comment_id: string }> {
+  return apiDelete(`/comments/${encodeURIComponent(commentId)}`)
+}
+
+export interface ReviewInput {
+  rating: number
+  title?: string | null
+  body?: string | null
+}
+
+export function listProductReviews(
+  productId: string,
+  params: { page?: number; limit?: number; min_rating?: number } = {},
+): Promise<SocialReviewsPage> {
+  return apiGet(`/products/${encodeURIComponent(productId)}/reviews${qs(params)}`)
+}
+
+export function createProductReview(productId: string, input: ReviewInput): Promise<SocialReview> {
+  return apiPost(`/products/${encodeURIComponent(productId)}/reviews`, input)
+}
+
+export function updateProductReview(productId: string, reviewId: string, input: ReviewInput): Promise<SocialReview> {
+  return apiPut(`/products/${encodeURIComponent(productId)}/reviews/${encodeURIComponent(reviewId)}`, input)
+}
+
+export function deleteProductReview(productId: string, reviewId: string): Promise<{ deleted: boolean; review_id: string }> {
+  return apiDelete(`/products/${encodeURIComponent(productId)}/reviews/${encodeURIComponent(reviewId)}`)
+}
+
+export function listStoreReviews(
+  storeId: string,
+  params: { page?: number; limit?: number; min_rating?: number } = {},
+): Promise<SocialReviewsPage> {
+  return apiGet(`/stores/${encodeURIComponent(storeId)}/reviews${qs(params)}`)
+}
+
+export function createStoreReview(storeId: string, input: ReviewInput): Promise<SocialReview> {
+  return apiPost(`/stores/${encodeURIComponent(storeId)}/reviews`, input)
+}
+
+export function updateStoreReview(storeId: string, reviewId: string, input: ReviewInput): Promise<SocialReview> {
+  return apiPut(`/stores/${encodeURIComponent(storeId)}/reviews/${encodeURIComponent(reviewId)}`, input)
+}
+
+export function deleteStoreReview(storeId: string, reviewId: string): Promise<{ deleted: boolean; review_id: string }> {
+  return apiDelete(`/stores/${encodeURIComponent(storeId)}/reviews/${encodeURIComponent(reviewId)}`)
+}
+
 /* ---------- Moderation ---------- */
+
+export type SocialReportTargetType = 'comment' | 'product_review' | 'store_review'
+
+export function reportSocialContent(
+  targetType: SocialReportTargetType,
+  targetId: string,
+  reason: string,
+  details?: string,
+): Promise<{ id: string; target_type: SocialReportTargetType; target_id: string; status: 'open' }> {
+  return apiPost('/reports', {
+    target_type: targetType,
+    target_id: targetId,
+    reason,
+    ...(details ? { details } : {}),
+  })
+}
 
 export function reportProduct(productId: string, reason: string, details?: string): Promise<{ id: string; target_type: string; target_id: string; status: string }> {
   return apiPost(`/products/${encodeURIComponent(productId)}/report`, {
@@ -179,4 +336,350 @@ export function submitVendorOnboarding(input: {
 
 export function getOnboardingStatus(): Promise<OnboardingStatus> {
   return apiGet('/vendor/onboarding/status')
+}
+
+/* ---------- Vendor studio: dashboard & stores ---------- */
+
+export function getVendorDashboard(): Promise<VendorDashboard> {
+  return apiGet('/vendor/dashboard')
+}
+
+export function listVendorStores(): Promise<{ items: VendorStore[] }> {
+  return apiGet('/vendor/stores')
+}
+
+export function getVendorStore(storeId: string): Promise<VendorStore> {
+  return apiGet(`/vendor/stores/${encodeURIComponent(storeId)}`)
+}
+
+export interface VendorStorePatch {
+  name?: string
+  slug?: string
+  description?: string | null
+  category_id?: string | null
+  status?: StoreStatus
+  whatsapp_e164?: string | null
+  phone?: string | null
+  email?: string | null
+  website?: string | null
+  country?: string | null
+  city?: string | null
+  area?: string | null
+  opening_hours?: string | null
+}
+
+export function updateVendorStore(storeId: string, patch: VendorStorePatch): Promise<VendorStore> {
+  return apiPatch(`/vendor/stores/${encodeURIComponent(storeId)}`, patch)
+}
+
+/* ---------- Vendor studio: products ---------- */
+
+export interface VendorProductQuery {
+  status?: ProductStatus
+  page?: number
+  limit?: number
+}
+
+export function listVendorProducts(storeId: string, query: VendorProductQuery = {}): Promise<Page<VendorProduct>> {
+  return apiGet(`/vendor/stores/${encodeURIComponent(storeId)}/products${qs({ ...query })}`)
+}
+
+export function getVendorProduct(productId: string): Promise<VendorProductDetail> {
+  return apiGet(`/vendor/products/${encodeURIComponent(productId)}`)
+}
+
+export interface VendorProductInput {
+  name: string
+  description: string
+  price_minor_units: number
+  currency?: string
+  category_id: string
+  slug?: string
+  attributes?: Record<string, unknown>
+  availability?: Availability
+}
+
+export type VendorProductPatch = Partial<Omit<VendorProductInput, 'category_id'>> & {
+  category_id?: string | null
+}
+
+export function createVendorProduct(storeId: string, input: VendorProductInput): Promise<VendorProduct> {
+  return apiPost(`/vendor/stores/${encodeURIComponent(storeId)}/products`, input)
+}
+
+export function updateVendorProduct(productId: string, patch: VendorProductPatch): Promise<VendorProduct> {
+  return apiPatch(`/vendor/products/${encodeURIComponent(productId)}`, patch)
+}
+
+export function deleteVendorProduct(productId: string): Promise<{ id: string; deleted: boolean }> {
+  return apiDelete(`/vendor/products/${encodeURIComponent(productId)}`)
+}
+
+export function setVendorProductAvailability(productId: string, availability: Availability): Promise<VendorProduct> {
+  return apiPost(`/vendor/products/${encodeURIComponent(productId)}/availability`, { availability })
+}
+
+export function publishVendorProduct(productId: string): Promise<VendorProduct> {
+  return apiPost(`/vendor/products/${encodeURIComponent(productId)}/publish`)
+}
+
+export function unpublishVendorProduct(productId: string): Promise<VendorProduct> {
+  return apiPost(`/vendor/products/${encodeURIComponent(productId)}/unpublish`)
+}
+
+export function getVendorProductHistory(productId: string): Promise<{ items: ProductAuditEntry[] }> {
+  return apiGet(`/vendor/products/${encodeURIComponent(productId)}/history`)
+}
+
+/* ---------- Vendor studio: variants ---------- */
+
+export interface VendorVariantInput {
+  sku?: string | null
+  option_values?: Record<string, unknown>
+  price_minor_units?: number | null
+  currency?: string | null
+  attributes?: Record<string, unknown>
+  availability?: Availability
+  sort_order?: number
+}
+
+export function createVendorVariant(productId: string, input: VendorVariantInput): Promise<VendorVariant> {
+  return apiPost(`/vendor/products/${encodeURIComponent(productId)}/variants`, input)
+}
+
+export function updateVendorVariant(productId: string, variantId: string, patch: VendorVariantInput): Promise<VendorVariant> {
+  return apiPatch(`/vendor/products/${encodeURIComponent(productId)}/variants/${encodeURIComponent(variantId)}`, patch)
+}
+
+export function deleteVendorVariant(productId: string, variantId: string): Promise<{ id: string; deleted: boolean }> {
+  return apiDelete(`/vendor/products/${encodeURIComponent(productId)}/variants/${encodeURIComponent(variantId)}`)
+}
+
+/* ---------- Vendor studio: product media ---------- */
+
+export function replaceVendorProductMedia(
+  productId: string,
+  items: { media_id: string; sort_order?: number; is_primary?: boolean }[],
+): Promise<{ items: VendorProductMedia[] }> {
+  return apiPut(`/vendor/products/${encodeURIComponent(productId)}/media`, { items })
+}
+
+/* ---------- Media uploads (T10 pipeline) ---------- */
+
+export function requestMediaUploadTicket(input: {
+  filename: string
+  content_type: string
+  bytes: number
+  kind?: 'image' | 'video'
+}): Promise<MediaUploadTicket> {
+  return apiPost('/media/upload-url', {
+    kind: input.kind ?? 'image',
+    filename: input.filename,
+    content_type: input.content_type,
+    bytes: input.bytes,
+    rights_confirmed: true,
+  })
+}
+
+export function confirmMediaUpload(publicId: string, storeId?: string, kind: 'image' | 'video' = 'image'): Promise<{ media: MediaAsset }> {
+  return apiPost('/media/confirm', {
+    public_id: publicId,
+    kind,
+    ...(storeId ? { store_id: storeId } : {}),
+  })
+}
+
+export function listMyMedia(): Promise<{ items: MediaAsset[] }> {
+  return apiGet('/media/mine?limit=50')
+}
+
+export function deleteMyMedia(mediaId: string): Promise<{ media: MediaAsset }> {
+  return apiDelete(`/media/${encodeURIComponent(mediaId)}`)
+}
+
+/**
+ * Uploads one image through the signed provider flow:
+ * ticket → (cloudinary only) binary POST to upload_url → confirm → media row.
+ * Returns the confirmed asset. The mock provider skips the binary step
+ * (upload_url is null) exactly as its contract specifies.
+ */
+export async function uploadProductImage(file: File, storeId: string): Promise<MediaAsset> {
+  return uploadMediaFile(file, storeId)
+}
+
+/**
+ * Uploads one media file (image or video) through the signed provider flow:
+ * ticket → (cloudinary only) binary POST to upload_url → confirm → media row.
+ * Returns the confirmed asset. The mock provider skips the binary step
+ * (upload_url is null) exactly as its contract specifies.
+ */
+export async function uploadMediaFile(file: File, storeId: string, kind: 'image' | 'video' = 'image'): Promise<MediaAsset> {
+  const ticket = await requestMediaUploadTicket({
+    filename: file.name,
+    content_type: file.type,
+    bytes: file.size,
+    kind,
+  })
+  if (ticket.upload_url !== null) {
+    const form = new FormData()
+    for (const [key, value] of Object.entries(ticket.params)) form.append(key, value)
+    form.append('file', file)
+    const response = await fetch(ticket.upload_url, { method: 'POST', body: form })
+    if (!response.ok) throw new Error(`Media upload failed (${response.status}).`)
+  }
+  const confirmed = await confirmMediaUpload(ticket.public_id, storeId, kind)
+  return confirmed.media
+}
+
+/* ---------- Admin taxonomy (TP-0501; permission: admin.catalogue_manage) ---------- */
+
+/** Flat list of ALL categories including inactive ones (admin only). */
+export function adminListCategories(): Promise<{ items: AdminCategory[] }> {
+  return apiGet('/admin/categories')
+}
+
+export function adminGetCategory(id: string): Promise<AdminCategoryDetail> {
+  return apiGet(`/admin/categories/${encodeURIComponent(id)}`)
+}
+
+export interface AdminCategoryInput {
+  names?: { en: string; fr: string }
+  slug?: string
+  description?: string | null
+  parent_id?: string | null
+  sort_order?: number
+  is_active?: boolean
+  is_physical_goods?: boolean
+  allows_services?: boolean
+}
+
+export function adminCreateCategory(input: AdminCategoryInput): Promise<AdminCategory> {
+  return apiPost('/admin/categories', input)
+}
+
+export function adminUpdateCategory(id: string, patch: AdminCategoryInput): Promise<AdminCategory> {
+  return apiPatch(`/admin/categories/${encodeURIComponent(id)}`, patch)
+}
+
+export interface AdminAttributeInput {
+  key?: string
+  label?: { en: string; fr: string }
+  type?: 'string' | 'integer' | 'decimal' | 'boolean' | 'enum' | 'list'
+  required?: boolean
+  allowed_values?: unknown[] | null
+  unit?: string | null
+  sort_order?: number
+  is_filterable?: boolean
+  validation?: Record<string, unknown>
+}
+
+export function adminCreateAttribute(categoryId: string, input: AdminAttributeInput): Promise<AttributeDefinition> {
+  return apiPost(`/admin/categories/${encodeURIComponent(categoryId)}/attributes`, input)
+}
+
+export function adminUpdateAttribute(
+  categoryId: string,
+  attributeId: string,
+  patch: AdminAttributeInput,
+): Promise<AttributeDefinition> {
+  return apiPatch(
+    `/admin/categories/${encodeURIComponent(categoryId)}/attributes/${encodeURIComponent(attributeId)}`,
+    patch,
+  )
+}
+
+export function adminDeleteAttribute(categoryId: string, attributeId: string): Promise<{ id: string; deleted: boolean }> {
+  return apiDelete(
+    `/admin/categories/${encodeURIComponent(categoryId)}/attributes/${encodeURIComponent(attributeId)}`,
+  )
+}
+
+/* ---------- Posts / reels (posts module) ---------- */
+
+export interface PostQuery {
+  store_id?: string
+  media?: 'image' | 'video'
+  page?: number
+  limit?: number
+}
+
+export function listPosts(query: PostQuery = {}): Promise<PostsPage> {
+  return apiGet(`/posts${qs({ ...query })}`)
+}
+
+export function listReels(page = 1, limit = 20): Promise<PostsPage> {
+  return apiGet(`/posts/reels${qs({ page, limit })}`)
+}
+
+export function getPost(id: string): Promise<{ post: Post }> {
+  return apiGet(`/posts/${encodeURIComponent(id)}`)
+}
+
+export function listPostComments(postId: string, page = 1, limit = 20): Promise<PostCommentsPage> {
+  return apiGet(`/posts/${encodeURIComponent(postId)}/comments${qs({ page, limit })}`)
+}
+
+export function createPostComment(postId: string, body: string): Promise<{ comment: import('./types.ts').PostComment }> {
+  return apiPost(`/posts/${encodeURIComponent(postId)}/comments`, { body })
+}
+
+export function likePost(postId: string): Promise<{ liked: boolean; like_count?: number }> {
+  return apiPost('/likes', { target_type: 'post', target_id: postId })
+}
+
+export function unlikePost(postId: string): Promise<{ liked: boolean }> {
+  return apiFetch('/likes', {
+    method: 'DELETE',
+    body: { target_type: 'post', target_id: postId },
+  })
+}
+
+export function savePost(postId: string, folder?: string): Promise<{ saved: boolean }> {
+  return apiPut('/saves', { target_type: 'post', target_id: postId, ...(folder ? { folder } : {}) })
+}
+
+export function unsavePost(postId: string): Promise<{ saved: boolean }> {
+  return apiFetch('/saves', {
+    method: 'DELETE',
+    body: { target_type: 'post', target_id: postId },
+  })
+}
+
+/* ---------- Vendor posts ---------- */
+
+export function listVendorPosts(storeId: string, page = 1, limit = 20): Promise<PostsPage> {
+  return apiGet(`/vendor/stores/${encodeURIComponent(storeId)}/posts${qs({ page, limit })}`)
+}
+
+export function createVendorPost(
+  storeId: string,
+  input: { body: string; media_ids?: string[] },
+): Promise<{ post: Post }> {
+  return apiPost(`/vendor/stores/${encodeURIComponent(storeId)}/posts`, input)
+}
+
+export function updateVendorPost(
+  storeId: string,
+  postId: string,
+  input: { body?: string; media_ids?: string[]; status?: 'published' | 'hidden' },
+): Promise<{ post: Post }> {
+  return apiPatch(`/vendor/stores/${encodeURIComponent(storeId)}/posts/${encodeURIComponent(postId)}`, input)
+}
+
+export function deleteVendorPost(storeId: string, postId: string): Promise<{ deleted: boolean }> {
+  return apiDelete(`/vendor/stores/${encodeURIComponent(storeId)}/posts/${encodeURIComponent(postId)}`)
+}
+
+/* ---------- Notifications (analytics module) ---------- */
+
+export function listNotifications(page = 1, limit = 30): Promise<NotificationsPage> {
+  return apiGet(`/notifications${qs({ page, limit })}`)
+}
+
+export function markNotificationRead(id: string): Promise<{ id: string; read: boolean }> {
+  return apiPost(`/notifications/${encodeURIComponent(id)}/read`, {})
+}
+
+export function markAllNotificationsRead(): Promise<{ read_all: boolean }> {
+  return apiPost('/notifications/read-all', {})
 }

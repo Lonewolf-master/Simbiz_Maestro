@@ -4,16 +4,16 @@
  * modals. All actions call the real identity endpoints.
  */
 
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Avatar, Badge } from '../../components/Cards.tsx'
 import { Button } from '../../components/Button.tsx'
 import { Input, Select } from '../../components/FormControls.tsx'
 import { Modal } from '../../components/Modal.tsx'
-import { SectionHeader } from '../../components/Navigation.tsx'
+import { Icon } from '../../components/icons.tsx'
 import { useToast } from '../../components/toast-context.ts'
 import { ApiError } from '../../app/api.ts'
-import { useAuth } from '../../app/auth.tsx'
+import { useAuth } from '../../app/auth-context.ts'
+import { listMyFollowing, listSaved, listVendorStores } from '../api.ts'
 
 const COPY = {
   title: 'Account',
@@ -119,6 +119,25 @@ export function AccountPage() {
   const [publicProfile, setPublicProfile] = useState(user?.privacy?.public_profile !== false)
   const [saving, setSaving] = useState(false)
   const [dirty, setDirty] = useState(false)
+  const [stats, setStats] = useState<{ following: number | null; saved: number | null; stores: number | null }>({
+    following: null, saved: null, stores: null,
+  })
+
+  useEffect(() => {
+    let cancelled = false
+    listMyFollowing(1, 1)
+      .then((data) => { if (!cancelled) setStats((s) => ({ ...s, following: data.pagination.total })) })
+      .catch(() => undefined)
+    listSaved(1, 1)
+      .then((data) => { if (!cancelled) setStats((s) => ({ ...s, saved: data.pagination.total })) })
+      .catch(() => undefined)
+    if (isVendor) {
+      listVendorStores()
+        .then((data) => { if (!cancelled) setStats((s) => ({ ...s, stores: data.items.length })) })
+        .catch(() => undefined)
+    }
+    return () => { cancelled = true }
+  }, [isVendor])
 
   // Re-sync local form state if the user object changes (e.g. after refresh).
   const [syncedFor, setSyncedFor] = useState(user?.id)
@@ -132,7 +151,7 @@ export function AccountPage() {
 
   if (status === 'anonymous') {
     return (
-      <div className="page">
+      <div className="page--bare">
         <div className="card">
           <div className="card__body stack" style={{ gap: '1rem', alignItems: 'center', textAlign: 'center' }}>
             <h1>{COPY.title}</h1>
@@ -164,26 +183,110 @@ export function AccountPage() {
     }
   }
 
-  const memberSince = user.created_at ? new Date(user.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : '—'
-
   return (
-    <div className="page stack" style={{ gap: '1.5rem' }}>
-      <header className="row" style={{ gap: '1rem' }}>
-        <Avatar name={user.display_name} size={56} />
-        <div style={{ minWidth: 0, flex: 1 }}>
-          <h1 style={{ fontSize: 'var(--text-2xl)' }}>{COPY.title}</h1>
-          <p className="muted small">
-            {user.email ?? user.phone} · {COPY.memberSince} {memberSince}
-          </p>
+    <div className="profile-page">
+      {/* Profile cover — mockup style */}
+      <div className="profile-cover">
+        <div className="cover-glow" />
+        <button
+          type="button"
+          className="settings-button"
+          aria-label="Settings"
+          onClick={() => document.getElementById('profile-settings')?.scrollIntoView({ behavior: 'smooth' })}
+        >
+          <Icon name="settings" size={20} />
+        </button>
+        <div className="profile-identity">
+          <span style={{ position: 'relative' }}>
+            <span className="large-avatar">
+              {user.display_name.slice(0, 2).toUpperCase()}
+              <span className="verified-stamp"><Icon name="check" size={10} /></span>
+            </span>
+          </span>
+          <div>
+            <span className="member-label">MAESTRO MEMBER</span>
+            <h1>{user.display_name}</h1>
+            <p>{user.email ?? user.phone}</p>
+          </div>
         </div>
-        {isVendor ? <Badge variant="primary">{COPY.vendorBadge}</Badge> : vendorStatus === 'pending' ? <Badge variant="accent">{COPY.vendorPending}</Badge> : null}
-      </header>
+        <p className="profile-bio">
+          {isVendor ? COPY.vendorBadge : vendorStatus === 'pending' ? COPY.vendorPending : 'Finding the good stuff, one local store at a time.'}
+        </p>
+        <div className="profile-stats">
+          <div><strong>{stats.following ?? '—'}</strong><span>Following</span></div>
+          <i />
+          <div><strong>{stats.saved ?? '—'}</strong><span>Saved finds</span></div>
+          <i />
+          <div><strong>{stats.stores ?? '—'}</strong><span>{isVendor ? 'Stores' : 'Collections'}</span></div>
+        </div>
+      </div>
 
-      <form onSubmit={submit} className="stack" style={{ gap: '1.5rem' }}>
+      {/* Quick menu */}
+      <section className="profile-menu-section" style={{ marginTop: 16 }}>
+        <div className="section-heading">
+          <h2 style={{ fontSize: 15 }}>Your space</h2>
+          <span>PERSONAL</span>
+        </div>
+        <nav className="profile-menu" aria-label="Account shortcuts">
+          <Link to="/saved" className="profile-menu__link">
+            <span className="menu-icon"><Icon name="bookmark" size={17} /></span>
+            <span><strong>Saved finds</strong><small>{stats.saved !== null ? `${stats.saved} items tucked away` : 'Products you bookmarked'}</small></span>
+            <Icon name="chevron-right" size={16} />
+          </Link>
+          {isVendor ? (
+            <Link to="/vendor" className="profile-menu__link">
+              <span className="menu-icon"><Icon name="store" size={17} /></span>
+              <span><strong>My store</strong><small>Manage your vendor space</small></span>
+              <Icon name="chevron-right" size={16} />
+            </Link>
+          ) : (
+            <Link to="/vendor/onboarding" className="profile-menu__link">
+              <span className="menu-icon"><Icon name="store" size={17} /></span>
+              <span><strong>My store</strong><small>Set up your vendor space</small></span>
+              <Icon name="chevron-right" size={16} />
+            </Link>
+          )}
+          <Link to="/updates" className="profile-menu__link">
+            <span className="menu-icon"><Icon name="bell" size={17} /></span>
+            <span><strong>Updates & notifications</strong><small>Comments, follows and replies</small></span>
+            <Icon name="chevron-right" size={16} />
+          </Link>
+          <button
+            type="button"
+            className="profile-menu__link"
+            style={{ width: '100%', textAlign: 'left' }}
+            onClick={() => toast('Support is coming soon — reach us via any store’s WhatsApp.', 'info')}
+          >
+            <span className="menu-icon"><Icon name="help" size={17} /></span>
+            <span><strong>Help & support</strong><small>We’re here to help</small></span>
+            <Icon name="chevron-right" size={16} />
+          </button>
+        </nav>
+      </section>
+
+      {/* Vendor promo */}
+      <button
+        type="button"
+        className="profile-promo"
+        onClick={() => navigate(isVendor ? '/vendor' : '/vendor/onboarding')}
+      >
+        <Icon name="sparkles" size={18} />
+        <span>
+          <strong>Make your business move.</strong>
+          <small>Explore tools for local vendors.</small>
+        </span>
+        <Icon name="arrow-right" size={17} />
+      </button>
+
+      {/* Profile form */}
+      <form id="profile-settings" onSubmit={submit} className="stack" style={{ gap: '1.25rem', marginTop: 18 }}>
         <section aria-label={COPY.profileSection}>
-          <SectionHeader title={COPY.profileSection} />
-          <div className="card">
-            <div className="card__body stack" style={{ gap: '1rem' }}>
+          <div className="section-heading" style={{ marginBottom: 10 }}>
+            <h2 style={{ fontSize: 15 }}>{COPY.profileSection}</h2>
+            <span>PROFILE</span>
+          </div>
+          <div className="profile-menu" style={{ padding: '4px 13px' }}>
+            <div style={{ padding: '10px 0' }}>
               <Input
                 label={COPY.displayNameLabel}
                 autoComplete="name"
@@ -191,44 +294,47 @@ export function AccountPage() {
                 value={displayName}
                 onChange={(e) => { setDisplayName(e.target.value); setDirty(true) }}
               />
-              <div className="row row--wrap" style={{ gap: '1rem' }}>
-                <div style={{ flex: '1 1 12rem' }}>
-                  <Select
-                    label={COPY.localeLabel}
-                    value={locale}
-                    onChange={(e) => { setLocale(e.target.value === 'fr' ? 'fr' : 'en'); setDirty(true) }}
-                  >
-                    <option value="en">{COPY.localeEn}</option>
-                    <option value="fr">{COPY.localeFr}</option>
-                  </Select>
-                </div>
-                <div style={{ flex: '1 1 12rem' }}>
-                  <span className="field__label">{COPY.emailLabel}</span>
-                  <p className="muted" style={{ padding: '0.5rem 0' }}>{user.email ?? '—'}</p>
-                </div>
-                <div style={{ flex: '1 1 12rem' }}>
-                  <span className="field__label">{COPY.phoneLabel}</span>
-                  <p className="muted" style={{ padding: '0.5rem 0' }}>{user.phone ?? '—'}</p>
-                </div>
+            </div>
+            <div className="row row--wrap" style={{ gap: '1rem', paddingBottom: '10px' }}>
+              <div style={{ flex: '1 1 12rem' }}>
+                <Select
+                  label={COPY.localeLabel}
+                  value={locale}
+                  onChange={(e) => { setLocale(e.target.value === 'fr' ? 'fr' : 'en'); setDirty(true) }}
+                >
+                  <option value="en">{COPY.localeEn}</option>
+                  <option value="fr">{COPY.localeFr}</option>
+                </Select>
+              </div>
+              <div style={{ flex: '1 1 12rem' }}>
+                <span className="field__label">{COPY.emailLabel}</span>
+                <p className="muted" style={{ padding: '0.5rem 0' }}>{user.email ?? '—'}</p>
+              </div>
+              <div style={{ flex: '1 1 12rem' }}>
+                <span className="field__label">{COPY.phoneLabel}</span>
+                <p className="muted" style={{ padding: '0.5rem 0' }}>{user.phone ?? '—'}</p>
               </div>
             </div>
           </div>
         </section>
 
         <section aria-label={COPY.privacySection}>
-          <SectionHeader title={COPY.privacySection} />
-          <div className="card">
-            <div className="card__body row row--between" style={{ gap: '1rem' }}>
+          <div className="section-heading" style={{ marginBottom: 10 }}>
+            <h2 style={{ fontSize: 15 }}>{COPY.privacySection}</h2>
+            <span>PRIVACY</span>
+          </div>
+          <div className="profile-menu">
+            <div className="row row--between" style={{ padding: '12px 13px', gap: '1rem' }}>
               <div>
-                <strong>{COPY.publicProfileLabel}</strong>
-                <p className="card__subtitle" style={{ marginTop: '0.25rem', maxWidth: '30rem' }}>{COPY.publicProfileHint}</p>
+                <strong style={{ fontSize: 12 }}>{COPY.publicProfileLabel}</strong>
+                <p className="card__subtitle" style={{ marginTop: '0.25rem', maxWidth: '30rem', fontSize: 10 }}>{COPY.publicProfileHint}</p>
               </div>
               <input
                 type="checkbox"
                 checked={publicProfile}
                 onChange={(e) => { setPublicProfile(e.target.checked); setDirty(true) }}
                 aria-label={COPY.publicProfileLabel}
-                style={{ width: '1.25rem', height: '1.25rem', accentColor: 'var(--color-primary)' }}
+                style={{ width: '1.25rem', height: '1.25rem', accentColor: '#7900ff' }}
               />
             </div>
           </div>
@@ -244,10 +350,13 @@ export function AccountPage() {
         </div>
       </form>
 
-      <section aria-label={COPY.dangerSection}>
-        <SectionHeader title={COPY.dangerSection} />
-        <div className="card">
-          <div className="card__body row row--wrap" style={{ gap: '0.75rem' }}>
+      <section aria-label={COPY.dangerSection} style={{ marginTop: 18 }}>
+        <div className="section-heading" style={{ marginBottom: 10 }}>
+          <h2 style={{ fontSize: 15 }}>{COPY.dangerSection}</h2>
+          <span>DANGER</span>
+        </div>
+        <div className="profile-menu">
+          <div className="row row--wrap" style={{ padding: '12px 13px', gap: '0.75rem' }}>
             <ConfirmAction
               triggerLabel={COPY.deactivate}
               title={COPY.deactivateTitle}
@@ -267,6 +376,8 @@ export function AccountPage() {
           </div>
         </div>
       </section>
+
+      <p className="app-version">SIMBIZ MAESTRO · WEB</p>
     </div>
   )
 }

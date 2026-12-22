@@ -71,7 +71,7 @@ async function onboardVendor(token, overrides = {}) {
   const created = await api('POST', '/api/v1/vendor/onboarding', {
     token,
     body: {
-      business_name: `T7 Biz ${seq}`,
+      business_name: `T7 Biz ${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 8)}`,
       business_description: 'Discovery test vendor',
       consents: { terms_accepted: true },
       ...overrides,
@@ -233,7 +233,7 @@ async function ensureFixture() {
   if (fixture !== undefined) return fixture
   const { tokens } = await registerAndLogin()
   const onboarded = await onboardVendor(tokens.access_token, {
-    business_name: `T7 Fixture ${seq}`,
+    business_name: `T7 Fixture ${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 8)}`,
     contact: { whatsapp_e164: '+237699000001' },
   })
   const vendorId = onboarded.vendor.id
@@ -386,6 +386,69 @@ dbTest('public product list: visibility, filters, sort, pagination', async () =>
   assert.deepEqual(unknownCat.body.items, [])
 })
 
+dbTest('attribute filters: filterable-only keys, equality matching, OR values', async () => {
+  const { tokens, storeId } = await ensureFixture()
+  const slugRow = await pool.query('SELECT slug FROM categories WHERE id = $1', [attrCategoryId])
+  const attrSlug = slugRow.rows[0].slug
+
+  const make = async (name, attributes) => {
+    const created = await createProduct(tokens.access_token, storeId, {
+      name,
+      description: 'Attribute filter fixture',
+      price_minor_units: 3000,
+      category_id: attrCategoryId,
+      attributes,
+    })
+    assert.equal(created.status, 201, JSON.stringify(created.body))
+    await publishViaSql(created.body.id)
+    return created.body
+  }
+  const bamboo = await make('T7 AttrFilter Bamboo', { material: 'bamboo', weight: '2' })
+  const ceramic = await make('T7 AttrFilter Ceramic', { material: 'ceramic', weight: '0.5' })
+  const noAttr = await make('T7 AttrFilter Bare', {})
+
+  // Category-scoped equality filter.
+  const bambooOnly = await api('GET', `/api/v1/products?category=${attrSlug}&attr%5Bmaterial%5D=bamboo&limit=50`)
+  assert.equal(bambooOnly.status, 200, JSON.stringify(bambooOnly.body))
+  const bambooSlugs = bambooOnly.body.items.map((i) => i.slug)
+  assert.ok(bambooSlugs.includes(bamboo.slug))
+  assert.ok(!bambooSlugs.includes(ceramic.slug))
+  assert.ok(!bambooSlugs.includes(noAttr.slug), 'products without the attribute must not match')
+
+  // Repeated param = OR within the key.
+  const either = await api('GET', `/api/v1/products?category=${attrSlug}&attr%5Bmaterial%5D=bamboo&attr%5Bmaterial%5D=ceramic&limit=50`)
+  assert.equal(either.status, 200)
+  const eitherSlugs = either.body.items.map((i) => i.slug)
+  assert.ok(eitherSlugs.includes(bamboo.slug))
+  assert.ok(eitherSlugs.includes(ceramic.slug))
+  assert.ok(!eitherSlugs.includes(noAttr.slug))
+
+  // Non-filterable definition key rejected.
+  const weightFilter = await api('GET', `/api/v1/products?category=${attrSlug}&attr%5Bweight%5D=2`)
+  assert.equal(weightFilter.status, 400)
+
+  // Category scope also validates values against the schema: 'plastic' is not
+  // an allowed enum value for `material`.
+  const badEnum = await api('GET', `/api/v1/products?category=${attrSlug}&attr%5Bmaterial%5D=plastic`)
+  assert.equal(badEnum.status, 400)
+
+  // Unknown key rejected (category scope and global scope).
+  const bogusCat = await api('GET', `/api/v1/products?category=${attrSlug}&attr%5Bbogus%5D=x`)
+  assert.equal(bogusCat.status, 400)
+  const bogusGlobal = await api('GET', '/api/v1/products?attr%5Bbogus%5D=x')
+  assert.equal(bogusGlobal.status, 400)
+
+  // Global scope (no category): filterable keys validated taxonomy-wide.
+  const global = await api('GET', '/api/v1/products?attr%5Bmaterial%5D=ceramic&limit=50')
+  assert.equal(global.status, 200)
+  assert.ok(global.body.items.every((i) => i.slug !== noAttr.slug))
+  assert.ok(global.body.items.some((i) => i.slug === ceramic.slug))
+
+  // Malformed attr param name ignored (not an attr[...] filter).
+  const malformed = await api('GET', '/api/v1/products?attr=material')
+  assert.equal(malformed.status, 200)
+})
+
 dbTest('public product detail: projection, attributes, variants, media, 404 rules', async () => {
   const { tokens, storeId, products } = await ensureFixture()
 
@@ -445,6 +508,11 @@ dbTest('public product detail: projection, attributes, variants, media, 404 rule
   // Store summary includes public WhatsApp contact + share path.
   assert.equal(detail.body.store.whatsapp_e164, '+237699000001')
   assert.equal(detail.body.store.share_url, `/store/${detail.body.store.slug}`)
+  // DEC-0007 / TP-0804: trust statuses stay separate on the product page too.
+  assert.deepEqual(detail.body.store.trust, {
+    verification_status: 'unverified',
+    certification_status: 'none',
+  })
 
   // Lookup by UUID works too.
   const byId = await api('GET', `/api/v1/products/${attrProduct.body.id}`)
@@ -460,7 +528,7 @@ dbTest('public product detail: projection, attributes, variants, media, 404 rule
 
 dbTest('suspended store hides its published products everywhere', async () => {
   const { tokens: tokens2 } = await registerAndLogin()
-  const onboarded2 = await onboardVendor(tokens2.access_token, { business_name: `T7 Suspended ${seq}` })
+  const onboarded2 = await onboardVendor(tokens2.access_token, { business_name: `T7 Suspended ${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 8)}` })
   await activateVendorStore(onboarded2.vendor.id, onboarded2.main_store.id)
   const created = await createProduct(tokens2.access_token, onboarded2.main_store.id, {
     name: 'T7 Suspended Store Product',
@@ -543,7 +611,7 @@ dbTest('store products endpoint + collections + metrics', async () => {
 
   // Draft store -> 404 (create a fresh draft vendor).
   const { tokens: tokens3 } = await registerAndLogin()
-  const draftVendor = await onboardVendor(tokens3.access_token, { business_name: `T7 Draft ${seq}` })
+  const draftVendor = await onboardVendor(tokens3.access_token, { business_name: `T7 Draft ${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 8)}` })
   const draftStoreSlug = draftVendor.main_store.slug
   const draftStoreProducts = await api('GET', `/api/v1/stores/${draftStoreSlug}/products`)
   assert.equal(draftStoreProducts.status, 404)

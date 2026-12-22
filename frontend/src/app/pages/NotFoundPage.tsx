@@ -3,7 +3,7 @@ import { Icon } from '../../components/icons.tsx'
 
 export function NotFoundPage() {
   return (
-    <div className="page" style={{ display: 'grid', placeItems: 'center', minHeight: '55vh' }}>
+    <div className="page--bare" style={{ display: 'grid', placeItems: 'center', minHeight: '55vh' }}>
       <div className="stack center" style={{ alignItems: 'center', gap: '1rem' }}>
         <span style={{ color: 'var(--color-primary)' }}>
           <Icon name="compass" size={48} strokeWidth={1.4} />

@@ -2,6 +2,197 @@
 
 This is an append-only work log for implementation and delivery-document changes. It helps a later agent resume without assuming that uncommitted work was merged. The canonical task list is [`implementation-todo.md`](implementation-todo.md); current setup instructions and required reading order are in [`README.md`](README.md).
 
+## 2026-12-19 — Maestro UI parity pass: responsiveness + reference alignment
+
+- **Icons:** `components/icons.tsx` rewritten to the exact Lucide path data
+  used by the reference UI at strokeWidth 2; added sliders, settings,
+  shield-check, sparkles, layout-grid, help, image, arrow-left,
+  shopping-bag glyphs.
+- **Shell:** status bar (live clock + indicators), keyed `.screen-content`
+  route animation, nav dots, top bar/bottom nav hidden on `/product/*` and
+  `/reels` per the reference; create sheet matches reference options with
+  chevrons and opens via `simbiz:create` window event.
+- **Pages:** Home rebuilt to reference HomeView (welcome+location pill,
+  search bar, stories rail + add-story, hero reel overlay/counter,
+  discovery, vendor banner); Explore gained reference heading/feature card/
+  title+count; Updates rebuilt to segmented Status/Chats with status rail,
+  store search rows, follow-more (notifications + posts feed kept as extra
+  sections); ReelsViewer restructured to reference DOM (action rail,
+  caption, next, arrow-left back, Follow, Shop this find); Product detail
+  gained mockup accordion set, Contact vendor + Visit store actions, and a
+  real same-category "Related finds" row; Profile shows real
+  Following/Saved/Stores stats, settings button, reference menu, promo card;
+  auth pages use the shared brand-lockup card.
+- **Unification:** `catalogue/components.tsx` grids now render Maestro
+  product cards and update-row store links; `Feedback.tsx` EmptyState and
+  ProductGridSkeleton restyled; toast is the reference pill; scoped
+  `.detail-page` overrides give comments/reviews/cards/fields the Maestro
+  look without touching social logic.
+- **CSS:** `maestro.css` gained status bar, screen-in animation, nav dots,
+  home indicator, desktop frame/sheet behavior, detail-page edge bleed,
+  micro-interactions, <360px refinements, and avatar-fill rules for
+  story/status/update rings.
+- **Validation:** frontend `tsc -b`, `eslint .`, `vite build` all clean.
+  Vendor/admin surfaces intentionally keep the shared component styling —
+  the reference mockup covers only the consumer app.
+
+## 2026-12-19 — Maestro mobile-UI port + posts backend (frontend redesign wave)
+
+- **Design system:** ported the `simbiz-maestro-mobile-ui` mockup aesthetic —
+  dark palette (`#08090d` bg, `#f7f5fb` text, `#7900ff`/`#a51aff` accents),
+  Geist + Geist Mono via `@fontsource-variable/geist`, and the full mockup
+  stylesheet as `frontend/src/styles/maestro.css` (imported from `main.tsx`).
+- **App shell:** `app/AppShell.tsx` — centered mobile frame (max 620px),
+  status bar, brand topbar, bottom nav (Home/Explore/Updates/Profile) with a
+  create button wired to the real vendor post composer; `/updates` and
+  `/reels` routes added in `App.tsx`.
+- **Shared components:** `features/discovery/maestro.tsx` — cards, stories
+  rail, sheet modals, post feed card with like/save/comment/share, reel
+  viewer, `PostComposer` (vendor post create with media upload), and
+  `VendorPostsSection`.
+- **Pages reskinned (API logic untouched):** Home (stories rail derived from
+  recent posts, hero reel, category chips, product grid), Explore (mockup
+  markup, filters intact), Product detail (accordions, contact vendor, visit
+  store, related finds), Store (hero/profile-cover layout + posts feed),
+  Account→Profile layout, Saved rows, and `UpdatesPage` (notifications +
+  posts feed). `features/api.ts` wrappers unchanged; new typed wrappers added
+  for posts/reels/comments/vendor-post CRUD.
+- **Backend posts module (new):** `modules/posts/` — migration `0016`
+  (`posts` + `post_media`, status lifecycle published/hidden/removed,
+  soft-delete), public feed `GET /posts` (+`store_id`, `media=image|video`
+  filters), `GET /posts/reels`, `GET /posts/:id`, comments CRUD with
+  vendor-owner notification, and vendor CRUD under
+  `/vendor/stores/:storeId/posts` (ownership → 404, approved-media gate,
+  20/min write limit). Mounted in `api/v1/router.ts`.
+- **Social module:** `target_type='post'` enabled for like/save/unlike/unsave
+  via `findPublicPost` gate; `USER_LIKED_POST`/`USER_SAVED_POST` registered in
+  `platform/events.ts` with `posts→stores→vendors` tenant resolution.
+- **Media module:** `kind='video'` enabled end-to-end (provider union, mock
+  provider, Cloudinary resource/verify paths, controller content types
+  `video/mp4|quicktime|webm`) for reels.
+- **Tests:** new `test/posts.test.mjs` — 4 integration tests (public feed
+  visibility/filters/reels, vendor CRUD auth/ownership/validation, comments +
+  notification, post like engagement). Backend `npm test` 80/80, lint and
+  typecheck clean; frontend `typecheck`/`lint`/`build` clean.
+- **Scope notes:** the mockup's "stories" are rendered as a rail of stores
+  with recent posts (no separate stories backend exists or was added); the
+  mockup's chat/conversations surface is not implemented — no approved
+  backend scope for it (AGENTS.md §3). Analytics README updated for the new
+  emitters.
+- **Next starting task:** remaining mockup gaps (full-screen reel polish,
+  stories backend if approved) or resume `TASK_PLAN.md` wave sequencing.
+
+## 2026-12-19 — Wave H review & discrepancy cleanup (TP-0801–0805)
+
+- **Audit outcome:** TP-0801–0805 verified as-built against the exit gate —
+  authenticated follows/likes/saves/comments/reviews with anonymous sign-in
+  prompts, product/store reviews fully separated (FR-SOC-007), BR-0017
+  self-review block, `social.min_reviews_for_rating` threshold, rate limits,
+  report intake + audit, BR-0019 reciprocity flag, and trust badges that
+  cannot conflate Verified Business with Certified Vendor (DEC-0007).
+- **Lint debt cleared:** the 11 pre-existing frontend lint errors
+  (`react-hooks/set-state-in-effect` in Home/Explore/Search/Saved/Product/
+  Store pages, `react-refresh/only-export-components` in `app/auth.tsx`) are
+  fixed. Data fetching now uses the tagged-state pattern already established
+  in `CategoryPage` (results carry their query key; stale data is
+  derived-away), URL→input sync uses adjust-state-during-render, and
+  `useAuth`/auth types moved to `app/auth-context.ts` so `auth.tsx` exports
+  components only. `npm run lint`, `typecheck`, and `build` are clean.
+- **Docs corrected:** `social-engagement-and-reviews.md` no longer claims
+  `notification_preferences` is missing (migration `0014` exists and
+  `insertNotification` honors `in_app`/`disabled_types`); TODO-0067 gained a
+  progress note reflecting the shipped trust-boundary display.
+- **Still open (by design, not discrepancies):** viewer-state endpoint for
+  like/follow toggles (session-local state, documented); review eligibility
+  rules engine decisions OD-006/OD-018 (Product Owner/Legal gate, TODO-0065);
+  vendor review-response policy and moderation queue (Wave K); badge
+  issuance/evidence/expiry/appeal rules (OD-005, Wave N); comments/release
+  gate REL-0002 for TODO-0064.
+- **Verification:** backend `npm test` 76/76; frontend typecheck/lint/build
+  pass; `check:boundaries` passes.
+
+## 2026-12-19 — TP-0805 social anti-abuse completion
+
+- Added authenticated social-content report intake for comments, product
+  reviews, and store reviews: validation, self-report block, 10/min/IP limit,
+  append-only audit records, and API/module/capability documentation.
+- Added accessible report dialogs for non-owned comments and reviews.
+- Added integration coverage for report authorization/validation/audit/limit
+  behavior and the BR-0019 reciprocal-vendor-review flag-only event.
+- **Boundary:** this delivers intake and signals only. Wave K still owns the
+  moderation queue, assignment, enforcement actions, and appeals.
+
+## 2026-12-19 — Social engagement UI (Wave H frontend, TP-0801/0802/0803)
+
+- New `features/social/SocialSections.tsx`: `LikeButton`, `FollowButton`,
+  `CommentsSection`, `ReviewsSection` (product + store, star input,
+  `min_rating` filter, `rating_visible`-gated aggregate, own-item
+  edit/delete, anonymous → sign-in prompt).
+- `features/api.ts` + `types.ts`: typed wrappers/DTOs for follows,
+  following list, likes, engagement summaries, comment/review CRUD.
+- `ProductPage`: rating line, like button, reviews, comments.
+  `StorePage`: working follow button (replaces disabled slot), store
+  reviews, engagement fetch.
+- Audit: social backend includes rate limits, self-review block (BR-0017),
+  report intake/audit and BR-0019 reciprocity signals, moderation states, and
+  vendor notifications; this is not a Wave K moderation queue.
+  Remaining Wave H: TP-0804 trust-badge display components; TP-0802
+  eligibility rules engine pending OD-006/OD-018; following feed
+  release-gated (REL-0002). No verified-purchase UI shipped — reviews show
+  author/rating/text only.
+- **Verification:** frontend typecheck/build pass; eslint clean on new
+  files (3 pre-existing set-state-in-effect errors remain in
+  ProductPage/StorePage load effects — baseline debt); boundaries pass.
+- Known limitation: API has no viewer-state endpoint for likes/follows, so
+  toggle state is session-local; counts refresh from engagement endpoint.
+
+## 2026-12-19 — PWA installability hardening (TP-0706, Wave G)
+
+- Manifest: correct Simbiz branding, description, theme color; PNG 192/512
+  `any` + `maskable` icons generated from `app-icon.svg` artwork via new
+  `frontend/scripts/generate-pwa-icons.mjs`.
+- responsive-pwa.md §1.3 documents as-built PWA state + browser matrix.
+- Wave G audit: media pipeline (TP-0701–0703) already shipped; video gated;
+  responsive/offline verified; TODO-0055–0061 progress notes updated.
+- **Verification:** frontend build emits complete manifest + precache.
+
+## 2026-12-19 — Attribute-driven faceting (TP-0603, Wave F)
+
+- Backend: `attr[<key>]=<value>` repeatable filters on `GET /products` and
+  `GET /stores/:slug/products` — filterable-definition keys only, effective
+  category schema when scoped, value validation (enum/boolean/numeric
+  bounds), caps on keys/values/length. `GET /categories/:slug` now exposes
+  effective `filterable_attributes`.
+- Frontend: category page attribute filter controls (enum select, boolean
+  select, scalar input) + full URL-synced filter state; pre-existing
+  set-state-in-effect lint violations in `CategoryPage.tsx` fixed.
+- **Verification:** backend build, `node --test` 74/74; frontend
+  typecheck/eslint/build pass.
+- Deviations/deferred: global (uncategorized) browse validates filter keys
+  only, not values — same key may be defined differently across categories;
+  multi-value OR per key supported, no range operators on numeric attrs;
+  location filtering remains gated (TODO-0053/OD-008).
+
+## 2026-12-19 — Admin taxonomy UI & physical-goods policy messaging (TP-0501/TP-0507)
+
+- Backend: added `GET /admin/categories` (all categories incl. inactive,
+  flat) and `GET /admin/categories/:id` (category + attribute definitions)
+  under `admin.catalogue_manage`; repository gained `listAllCategories()`.
+  The public taxonomy endpoints intentionally stay active+eligible-only.
+- Frontend: `/admin/categories` admin screen — permission-gated taxonomy
+  tree, category create/edit (names en/fr, slug, parent, sort order,
+  is_active/is_physical_goods/allows_services), and attribute-definition
+  CRUD per category. Cycle-safe parent selection (self + descendants
+  excluded).
+- TP-0507: product editor surfaces the physical-goods-only policy next to
+  the category picker and maps `CATEGORY_NOT_ALLOWED` to vendor-friendly
+  copy. Detection heuristics and moderator removal stay with Wave K.
+- **Verification:** backend build + `catalogue.test.mjs` 12/12 (dev DB);
+  frontend typecheck/lint/build pass.
+- Deviations/deferred: TP-0501's "prohibited-category policy controls
+  beyond `allows_services`" remain open; the admin screen is a focused
+  seed until the Wave K portal shell (TP-1101).
+
 ## 2026-12-18 — Media upload backend (task T10)
 
 - Implemented `backend/src/modules/media/` (DEC-0016, Cloudinary): signed
@@ -1032,6 +1223,54 @@ This is an append-only work log for implementation and delivery-document changes
 - Added `backend/test/social.test.mjs` + `backend/test/contact.test.mjs`; module READMEs; api.md §4.5/§4.6 contracts; capability-doc status notes; root CHANGELOG entry.
 - **Validation:** `npm run typecheck`, `npm run lint`, `npm test` (61/61), root `npm run check:boundaries` — all pass.
 - **Next starting task:** T9 vendor analytics dashboards consuming `GET /vendor/analytics/contact` and engagement endpoints; Wave K moderation (reports → cases → hide/remove) remains open.
+
+## 2026-12-19 — Vendor studio & catalogue management UI (Wave E frontend)
+
+- Replaced the `/vendor/*` placeholder (`VendorStudioPage`) with real vendor
+  surfaces: `VendorDashboardPage` (`/vendor`), `StoreManagePage`
+  (`/vendor/stores/:storeId`), `ProductsPage`
+  (`/vendor/stores/:storeId/products`), and `ProductFormPage`
+  (`/vendor/products/new?store=…`, `/vendor/products/:productId`). Routes wired
+  in `frontend/src/app/App.tsx` behind `RequireVendor`.
+- Product editor (TP-0503–0506 frontend): create/edit form with dynamic
+  attribute fields driven by the category's effective schema (ancestors merged
+  nearest-wins via `categoryUtils.fetchEffectiveAttributes`, matching
+  `listEffectiveAttributeDefinitions`), price entered in major units and sent
+  as `price_minor_units`, optional slug, availability select; lifecycle
+  actions mapped to the API edges — submit for review (draft/rejected/archived
+  → pending_review), approve & publish (pending_review → published with
+  completeness + listing-limit guards surfaced as errors), unpublish
+  (published → archived), delete (draft/rejected/archived only); variant CRUD
+  (`ProductVariantsSection`); photo upload + approved-only linking
+  (`ProductMediaSection`, T10 signed-upload flow); audit history
+  (`ProductHistorySection`).
+- Store management (TP-0402 frontend): profile/contact/location/opening-hours
+  editing and vendor-initiated status transitions only (draft→active/closed,
+  active→suspended/closed, suspended→active/closed); sub-store creation not
+  offered pending `feature.substores` (TODO-0005).
+- Client additions in `frontend/src/features/api.ts`: vendor dashboard/stores/
+  products/variants/media wrappers, `getCategoryAttributes`, media upload
+  ticket/confirm/list/delete, and `uploadProductImage` (provider POST +
+  confirm). Types added to `features/types.ts` (VendorStore, VendorProduct,
+  VendorVariant, VendorProductMedia, ProductAuditEntry, MediaAsset,
+  MediaUploadTicket, status enums/labels, price conversion helpers).
+- Guardrails kept: pending media cannot be linked (moderation gate), publish
+  errors surface verbatim, no checkout/orders/payments/service UI, synthetic
+  copy only, EN strings (i18n extraction still open per TODO-0007).
+- **TODO status:** advances frontend portions of TODO-0038 (vendor dashboard),
+  TODO-0042 (product forms), TODO-0044 (status UI/history), TODO-0045 (variant
+  editor + availability), TODO-0047 (vendor history view), and TODO-0055/0056
+  (media upload UI). Admin taxonomy screens remain Wave K; service-listing
+  text detection remains open (TODO-0043).
+- **Validation:** `npm run typecheck` and `npm run build` pass in `frontend/`;
+  `eslint` clean on all changed/new files. Pre-existing
+  `react-hooks/set-state-in-effect` errors in earlier public pages
+  (`app/auth.tsx`, `features/catalogue/*`, `features/discovery/*`,
+  `features/auth/AccountPage`-adjacent code) are unchanged baseline debt.
+  Backend untouched — backend tests not re-run.
+- **Next starting task:** Wave F gaps (attribute filters/facets TP-0603,
+  product-detail completion TP-0605) or Wave K admin portal shell (TP-1101)
+  which unblocks the admin taxonomy UI (TP-0501).
 
 ## Entry template for future sessions
 

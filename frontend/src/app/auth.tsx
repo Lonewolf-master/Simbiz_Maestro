@@ -10,79 +10,27 @@
  * login, register, logout, updateMe, deactivate, deleteAccount, refreshUser }.
  */
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
 import { apiGet, apiPatch, apiPost, clearTokens, getStoredRefreshToken, onSessionExpired, refreshSession, storeTokens } from './api.ts'
 import type { TokenPair } from './api.ts'
 import { LoadingBlock } from '../components/Feedback.tsx'
+import {
+  AuthContext,
+  useAuth,
+  type AuthContextValue,
+  type AuthStatus,
+  type Me,
+  type RegisterInput,
+  type UpdateMeInput,
+  type UserView,
+} from './auth-context.ts'
 
-/* ---------- API view types (snake_case, mirror identity.view.ts) ---------- */
-
-export interface UserView {
-  id: string
-  email: string | null
-  phone: string | null
-  display_name: string
-  avatar_media_id: string | null
-  status: string
-  locale: string
-  email_verified: boolean
-  phone_verified: boolean
-  preferred_currency: string
-  privacy: Record<string, unknown>
-  created_at: string
-  last_login_at: string | null
-}
-
-export interface Me extends UserView {
-  is_vendor: boolean
-  vendor_status: string | null
-  permissions: string[]
-}
+/* ---------- API view types live in auth-context.ts ---------- */
 
 interface AuthResponse {
   user: UserView
   tokens: TokenPair
-}
-
-export type AuthStatus = 'loading' | 'anonymous' | 'authenticated'
-
-export interface AuthContextValue {
-  status: AuthStatus
-  user: Me | null
-  isVendor: boolean
-  vendorStatus: string | null
-  permissions: string[]
-  login: (identifier: string, password: string) => Promise<void>
-  register: (input: RegisterInput) => Promise<void>
-  logout: () => Promise<void>
-  refreshUser: () => Promise<void>
-  updateMe: (patch: UpdateMeInput) => Promise<Me>
-  deactivate: () => Promise<void>
-  deleteAccount: () => Promise<void>
-}
-
-export interface RegisterInput {
-  email: string
-  password: string
-  phone?: string
-  display_name: string
-  locale?: 'en' | 'fr'
-}
-
-export interface UpdateMeInput {
-  display_name?: string
-  locale?: 'en' | 'fr'
-  preferred_currency?: string
-  privacy?: Record<string, unknown>
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null)
-
-export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext)
-  if (!ctx) throw new Error('useAuth must be used within <AuthProvider>')
-  return ctx
 }
 
 async function fetchMe(): Promise<Me> {

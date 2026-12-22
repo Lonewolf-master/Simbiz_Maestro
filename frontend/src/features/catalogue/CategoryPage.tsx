@@ -1,14 +1,14 @@
 /**
- * Category page (T11): `/category/:slug`.
+ * Category page (T11 + TP-0603): `/category/:slug`.
  * Header from `GET /categories/:slug`, product grid from `GET /products`
- * with category/include_subcategories + price/availability/sort filters.
- * Filterable attribute definitions are rendered as typed controls but kept
- * disabled: attribute-value public filtering is deferred backend-side
- * (TODO-0050) — the API rejects unknown params, so we do not fake it.
+ * with category/include_subcategories + price/availability/sort filters and
+ * attribute-equality filters (`attr[key]=value`) rendered from the category's
+ * filterable attribute definitions. Filter state lives in the URL query so
+ * filtered views are shareable and survive reloads.
  */
 
-import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { Button } from '../../components/Button.tsx'
 import { Input, Select } from '../../components/FormControls.tsx'
 import { Drawer } from '../../components/Modal.tsx'
@@ -16,12 +16,12 @@ import { EmptyState, ProductGridSkeleton } from '../../components/Feedback.tsx'
 import { Icon } from '../../components/icons.tsx'
 import { Pagination } from '../../components/Navigation.tsx'
 import { getCategory, listProducts } from '../api.ts'
-import type { Availability, CategoryDetail, Page, ProductListItem } from '../types.ts'
+import type { AttributeDefinition, Availability, CategoryDetail, Page, ProductListItem } from '../types.ts'
 import { localizedName } from '../types.ts'
 import { ErrorBlock, ProductGrid } from './components.tsx'
-import { ApiError } from '../../app/api.ts'
 
 const COPY = {
+  eyebrow: 'SHOP BY CATEGORY',
   products: 'products',
   filters: 'Filters',
   clearFilters: 'Clear filters',
@@ -33,13 +33,16 @@ const COPY = {
   sortPriceDesc: 'Price: high to low',
   availabilityLabel: 'Availability',
   anyAvailability: 'Any availability',
+  anyValue: 'Any',
+  yes: 'Yes',
+  no: 'No',
   minPrice: 'Min price (XAF)',
   maxPrice: 'Max price (XAF)',
-  attrComingSoon: 'Attribute filters are coming soon.',
   includeSubcategories: 'Include subcategories',
   resultCount: (n: number) => `${n} ${n === 1 ? 'product' : 'products'}`,
   emptyTitle: 'No products in this category yet',
   emptyDescription: 'Vendors have not listed anything here yet. Check back soon or browse other categories.',
+  emptyFiltered: 'Try clearing the filters to see everything in this category.',
   browseAll: 'Browse all products',
 } as const
 
@@ -57,12 +60,17 @@ const AVAILABILITY_OPTIONS = [
   { value: 'made_to_order', label: 'Made to order' },
 ] as const
 
+const AVAILABILITY_VALUES: ReadonlySet<string> = new Set(
+  AVAILABILITY_OPTIONS.map((o) => o.value).filter((v) => v !== ''),
+)
+
 interface FilterState {
   minPrice: string
   maxPrice: string
   availability: string
   sort: string
   includeSubs: boolean
+  attrs: Record<string, string>
   page: number
 }
 
@@ -72,21 +80,69 @@ const DEFAULT_FILTERS: FilterState = {
   availability: '',
   sort: 'newest',
   includeSubs: true,
+  attrs: {},
   page: 1,
+}
+
+function isAvailabilityValue(value: string): value is Availability {
+  return AVAILABILITY_VALUES.has(value)
+}
+
+/** Parses the URL query into filter state (single source of truth). */
+function filtersFromParams(params: URLSearchParams): FilterState {
+  const attrs: Record<string, string> = {}
+  for (const [key, value] of params.entries()) {
+    const match = /^attr\[([a-z][a-z0-9_]*)\]$/.exec(key)
+    if (match !== null && value !== '') attrs[match[1] as string] = value
+  }
+  const availability = params.get('availability') ?? ''
+  const sort = params.get('sort') ?? 'newest'
+  const page = Number(params.get('page') ?? '1')
+  return {
+    minPrice: params.get('min_price') ?? '',
+    maxPrice: params.get('max_price') ?? '',
+    availability: isAvailabilityValue(availability) ? availability : '',
+    sort: SORT_OPTIONS.some((o) => o.value === sort) ? sort : 'newest',
+    includeSubs: params.get('include_subcategories') !== 'false',
+    attrs,
+    page: Number.isInteger(page) && page > 0 ? page : 1,
+  }
+}
+
+/** Serializes filter state back to URL params, omitting defaults. */
+function paramsFromFilters(filters: FilterState): URLSearchParams {
+  const params = new URLSearchParams()
+  if (filters.minPrice.trim() !== '') params.set('min_price', filters.minPrice.trim())
+  if (filters.maxPrice.trim() !== '') params.set('max_price', filters.maxPrice.trim())
+  if (filters.availability !== '') params.set('availability', filters.availability)
+  if (filters.sort !== 'newest') params.set('sort', filters.sort)
+  if (!filters.includeSubs) params.set('include_subcategories', 'false')
+  for (const [key, value] of Object.entries(filters.attrs)) {
+    if (value !== '') params.set(`attr[${key}]`, value)
+  }
+  if (filters.page > 1) params.set('page', String(filters.page))
+  return params
 }
 
 function FiltersForm({
   filters,
   onChange,
-  category,
-  onReset,
+  filterableAttributes,
 }: {
   filters: FilterState
   onChange: (next: FilterState) => void
-  category: CategoryDetail | null
-  onReset: () => void
+  filterableAttributes: AttributeDefinition[]
 }) {
   const set = (patch: Partial<FilterState>) => onChange({ ...filters, ...patch, page: 1 })
+  const setAttr = (key: string, value: string) => {
+    const attrs = { ...filters.attrs }
+    if (value === '') delete attrs[key]
+    else attrs[key] = value
+    onChange({ ...filters, attrs, page: 1 })
+  }
+
+  const scalarAttributes = filterableAttributes.filter((attr) => attr.type !== 'list')
+
   return (
     <div className="filter-panel">
       <div>
@@ -131,21 +187,21 @@ function FiltersForm({
         />
         {COPY.includeSubcategories}
       </label>
-      {category && category.filterable_attributes.length > 0 ? (
-        <div className="stack" style={{ gap: '0.5rem' }}>
+      {scalarAttributes.length > 0 ? (
+        <div className="stack" style={{ gap: '0.75rem' }}>
           <span className="field__label">{COPY.filters}</span>
-          {category.filterable_attributes.map((attr) => (
-            <Input
+          {scalarAttributes.map((attr) => (
+            <AttributeFilterControl
               key={attr.key}
-              label={localizedName(attr.label, attr.key)}
-              disabled
-              hint={COPY.attrComingSoon}
+              attribute={attr}
+              value={filters.attrs[attr.key] ?? ''}
+              onChange={(value) => setAttr(attr.key, value)}
             />
           ))}
         </div>
       ) : null}
       <div className="row" style={{ gap: '0.5rem' }}>
-        <Button variant="secondary" size="sm" onClick={onReset}>
+        <Button variant="secondary" size="sm" onClick={() => onChange(DEFAULT_FILTERS)}>
           {COPY.clearFilters}
         </Button>
       </div>
@@ -153,78 +209,159 @@ function FiltersForm({
   )
 }
 
+/** One filterable attribute → typed control. Only scalar types are offered;
+ * `list` attributes are excluded upstream (equality on lists is meaningless). */
+function AttributeFilterControl({
+  attribute,
+  value,
+  onChange,
+}: {
+  attribute: AttributeDefinition
+  value: string
+  onChange: (value: string) => void
+}) {
+  const label = localizedName(attribute.label ?? {}, attribute.key)
+  if (attribute.type === 'enum' && Array.isArray(attribute.allowed_values) && attribute.allowed_values.length > 0) {
+    return (
+      <Select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
+        <option value="">{COPY.anyValue}</option>
+        {attribute.allowed_values.map((v) => (
+          <option key={String(v)} value={String(v)}>{String(v)}</option>
+        ))}
+      </Select>
+    )
+  }
+  if (attribute.type === 'boolean') {
+    return (
+      <Select value={value} onChange={(e) => onChange(e.target.value)} aria-label={label}>
+        <option value="">{COPY.anyValue}</option>
+        <option value="true">{COPY.yes}</option>
+        <option value="false">{COPY.no}</option>
+      </Select>
+    )
+  }
+  return (
+    <Input
+      label={label}
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={attribute.unit ?? undefined}
+    />
+  )
+}
+
+type CategoryState =
+  | { slug: string; data: CategoryDetail }
+  | { slug: string; error: Error }
+
 export function CategoryPage() {
   const { slug = '' } = useParams<{ slug: string }>()
-  const [category, setCategory] = useState<CategoryDetail | null>(null)
-  const [categoryError, setCategoryError] = useState<ApiError | Error | null>(null)
-  const [filters, setFilters] = useState<FilterState>(DEFAULT_FILTERS)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [categoryState, setCategoryState] = useState<CategoryState | null>(null)
   const [drawerOpen, setDrawerOpen] = useState(false)
-  const [products, setProducts] = useState<Page<ProductListItem> | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<ApiError | Error | null>(null)
+  const [productState, setProductState] = useState<{
+    key: string
+    data?: Page<ProductListItem>
+    error?: Error
+  } | null>(null)
   const [reloadKey, setReloadKey] = useState(0)
 
-  // Category metadata (name, children, attribute defs).
+  const filters = useMemo(() => filtersFromParams(searchParams), [searchParams])
+
+  const updateFilters = useCallback(
+    (next: FilterState) => {
+      setSearchParams(paramsFromFilters(next), { replace: true })
+    },
+    [setSearchParams],
+  )
+
+  // Category metadata (name, children, attribute defs). State is tagged with
+  // the slug it belongs to, so stale data is derived-away instead of reset
+  // synchronously in the effect (react-hooks/set-state-in-effect).
   useEffect(() => {
     let cancelled = false
-    setCategory(null)
-    setCategoryError(null)
     getCategory(slug)
-      .then((data) => { if (!cancelled) setCategory(data) })
-      .catch((err: unknown) => { if (!cancelled) setCategoryError(err instanceof Error ? err : new Error(String(err))) })
+      .then((data) => { if (!cancelled) setCategoryState({ slug, data }) })
+      .catch((err: unknown) => {
+        if (!cancelled) setCategoryState({ slug, error: err instanceof Error ? err : new Error(String(err)) })
+      })
     return () => { cancelled = true }
   }, [slug])
 
-  // Product grid.
-  useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    setError(null)
+  const category = categoryState !== null && 'data' in categoryState && categoryState.slug === slug
+    ? categoryState.data
+    : null
+  const categoryError = categoryState !== null && 'error' in categoryState && categoryState.slug === slug
+    ? categoryState.error
+    : null
+
+  // Product grid — refetches whenever the URL-derived filters change. Same
+  // tagged-state pattern: `key` embeds slug + filters + reload counter.
+  const productQuery = useMemo(() => {
     const min = filters.minPrice.trim() === '' ? undefined : Number(filters.minPrice)
     const max = filters.maxPrice.trim() === '' ? undefined : Number(filters.maxPrice)
-    listProducts({
+    return {
       category: slug,
       include_subcategories: filters.includeSubs,
       sort: filters.sort as 'newest' | 'price_asc' | 'price_desc',
-      availability: (filters.availability || undefined) as Availability | undefined,
+      availability: isAvailabilityValue(filters.availability) ? filters.availability : undefined,
       min_price: Number.isFinite(min) ? min : undefined,
       max_price: Number.isFinite(max) ? max : undefined,
+      attributes: filters.attrs,
       page: filters.page,
       limit: 24,
-    })
-      .then((data) => { if (!cancelled) setProducts(data) })
-      .catch((err: unknown) => { if (!cancelled) setError(err instanceof Error ? err : new Error(String(err))) })
-      .finally(() => { if (!cancelled) setLoading(false) })
+    }
+  }, [slug, filters])
+  const stateKey = `${JSON.stringify(productQuery)}#${reloadKey}`
+
+  useEffect(() => {
+    let cancelled = false
+    listProducts(productQuery)
+      .then((data) => { if (!cancelled) setProductState({ key: stateKey, data }) })
+      .catch((err: unknown) => {
+        if (!cancelled) setProductState({ key: stateKey, error: err instanceof Error ? err : new Error(String(err)) })
+      })
     return () => { cancelled = true }
-  }, [slug, filters, reloadKey])
+  }, [productQuery, stateKey])
+
+  const current = productState !== null && productState.key === stateKey ? productState : null
+  const products = current?.data ?? null
+  const error = current?.error ?? null
+  const loading = current === null
 
   const retry = useCallback(() => setReloadKey((k) => k + 1), [])
-  const resetFilters = useCallback(() => setFilters(DEFAULT_FILTERS), [])
+  const resetFilters = useCallback(() => updateFilters(DEFAULT_FILTERS), [updateFilters])
 
   const title = category ? localizedName(category.names, slug) : slug
   const hasActiveFilters =
-    filters.minPrice !== '' || filters.maxPrice !== '' || filters.availability !== '' || !filters.includeSubs || filters.sort !== 'newest'
+    filters.minPrice !== ''
+    || filters.maxPrice !== ''
+    || filters.availability !== ''
+    || !filters.includeSubs
+    || filters.sort !== 'newest'
+    || Object.keys(filters.attrs).length > 0
 
   return (
-    <div className="page stack" style={{ gap: '1.5rem' }}>
-      <header>
-        <nav className="small muted" aria-label="Breadcrumb">
+    <div>
+      <div className="page-heading">
+        <nav className="small muted" aria-label="Breadcrumb" style={{ marginBottom: 6 }}>
           <Link to="/explore">{COPY.browseAll}</Link>
           {' / '}
           <span>{title}</span>
         </nav>
-        <h1 style={{ marginTop: '0.25rem' }}>{title}</h1>
-        {category?.description ? <p className="muted" style={{ marginTop: '0.25rem' }}>{category.description}</p> : null}
+        <p className="eyebrow">{COPY.eyebrow}</p>
+        <h1>{title}</h1>
+        {category?.description ? <p>{category.description}</p> : <p>Good things, made close to home.</p>}
         {category && category.children.length > 0 ? (
-          <div className="row row--wrap" style={{ marginTop: '0.75rem' }}>
+          <div className="category-rail" role="tablist" aria-label="Subcategories" style={{ marginTop: 12 }}>
             {category.children.map((child) => (
-              <Link key={child.id} to={`/category/${child.slug}`} className="chip" style={{ textDecoration: 'none' }}>
+              <Link key={child.id} to={`/category/${child.slug}`} className="category-chip" style={{ textDecoration: 'none' }}>
                 {localizedName(child.names, child.slug)}
               </Link>
             ))}
           </div>
         ) : null}
-      </header>
+      </div>
 
       {categoryError ? (
         <EmptyState icon="grid" title={COPY.categoryError} action={<Link to="/explore" className="btn btn--secondary btn--md">{COPY.browseAll}</Link>} />
@@ -233,7 +370,11 @@ export function CategoryPage() {
       <div className="explore-layout">
         <aside className="filter-aside card" aria-label={COPY.filters}>
           <div className="card__body">
-            <FiltersForm filters={filters} onChange={setFilters} category={category} onReset={resetFilters} />
+            <FiltersForm
+              filters={filters}
+              onChange={updateFilters}
+              filterableAttributes={category?.filterable_attributes ?? []}
+            />
           </div>
         </aside>
 
@@ -261,9 +402,7 @@ export function CategoryPage() {
             <EmptyState
               icon="package"
               title={COPY.emptyTitle}
-              description={hasActiveFilters
-                ? 'Try clearing the filters to see everything in this category.'
-                : COPY.emptyDescription}
+              description={hasActiveFilters ? COPY.emptyFiltered : COPY.emptyDescription}
               action={
                 <div className="row" style={{ gap: '0.5rem', justifyContent: 'center' }}>
                   {hasActiveFilters ? (
@@ -277,7 +416,7 @@ export function CategoryPage() {
           {!loading && !error && products && products.items.length > 0 ? <ProductGrid items={products.items} /> : null}
 
           {products && products.total_pages > 1 ? (
-            <Pagination page={products.page} totalPages={products.total_pages} onChange={(p) => setFilters((f) => ({ ...f, page: p }))} />
+            <Pagination page={products.page} totalPages={products.total_pages} onChange={(p) => updateFilters({ ...filters, page: p })} />
           ) : null}
         </section>
       </div>
@@ -285,9 +424,8 @@ export function CategoryPage() {
       <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} title={COPY.filters}>
         <FiltersForm
           filters={filters}
-          onChange={(next) => { setFilters(next); setDrawerOpen(false) }}
-          category={category}
-          onReset={() => { resetFilters(); setDrawerOpen(false) }}
+          onChange={(next) => { updateFilters(next); setDrawerOpen(false) }}
+          filterableAttributes={category?.filterable_attributes ?? []}
         />
         <div style={{ marginTop: '1rem' }}>
           <Button block onClick={() => setDrawerOpen(false)}>{COPY.apply}</Button>

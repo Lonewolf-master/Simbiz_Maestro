@@ -14,6 +14,15 @@ const ALLOWED_CONTENT_TYPES = new Set([
   'image/webp',
   'image/gif',
 ])
+const ALLOWED_VIDEO_CONTENT_TYPES = new Set([
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+])
+// Reels/video uploads get a larger cap than images (still bounded; binaries
+// go straight to the provider, never through this API).
+const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024
+const UPLOAD_KINDS = new Set(['image', 'video'])
 const MAX_FILENAME_LENGTH = 255
 const MAX_REASON_LENGTH = 500
 const DEFAULT_LIST_LIMIT = 50
@@ -95,11 +104,11 @@ export function createMediaController(deps: MediaControllerDeps) {
     }
 
     const kind = body.kind
-    if (kind !== 'image') {
-      // Video and other kinds are deferred (see docs/03-interfaces/media-content.md).
-      sendError(response, request, 400, 'VALIDATION_ERROR', "kind must be 'image'; video and other media types are not yet supported.")
+    if (typeof kind !== 'string' || !UPLOAD_KINDS.has(kind)) {
+      sendError(response, request, 400, 'VALIDATION_ERROR', "kind must be 'image' or 'video'.")
       return
     }
+    const uploadKind = kind as 'image' | 'video'
 
     const filename = body.filename
     if (typeof filename !== 'string' || filename.trim() === '' || filename.length > MAX_FILENAME_LENGTH) {
@@ -108,8 +117,9 @@ export function createMediaController(deps: MediaControllerDeps) {
     }
 
     const contentType = body.content_type
-    if (typeof contentType !== 'string' || !ALLOWED_CONTENT_TYPES.has(contentType)) {
-      sendError(response, request, 400, 'VALIDATION_ERROR', `content_type must be one of: ${[...ALLOWED_CONTENT_TYPES].join(', ')}.`)
+    const allowedTypes = uploadKind === 'video' ? ALLOWED_VIDEO_CONTENT_TYPES : ALLOWED_CONTENT_TYPES
+    if (typeof contentType !== 'string' || !allowedTypes.has(contentType)) {
+      sendError(response, request, 400, 'VALIDATION_ERROR', `content_type must be one of: ${[...allowedTypes].join(', ')}.`)
       return
     }
 
@@ -118,21 +128,22 @@ export function createMediaController(deps: MediaControllerDeps) {
       sendError(response, request, 400, 'VALIDATION_ERROR', 'bytes must be a positive integer.')
       return
     }
-    if (bytes > maxUploadBytes) {
-      sendError(response, request, 400, 'PAYLOAD_TOO_LARGE', `File exceeds the maximum upload size of ${maxUploadBytes} bytes.`)
+    const byteCap = uploadKind === 'video' ? Math.max(maxUploadBytes, MAX_VIDEO_UPLOAD_BYTES) : maxUploadBytes
+    if (bytes > byteCap) {
+      sendError(response, request, 400, 'PAYLOAD_TOO_LARGE', `File exceeds the maximum upload size of ${byteCap} bytes.`)
       return
     }
 
     try {
       const ticket = await provider.createUploadTicket(
-        { kind, filename: filename.trim(), contentType, bytes },
+        { kind: uploadKind, filename: filename.trim(), contentType, bytes },
         uploadTtlSeconds,
       )
       response.status(200).json({
         ...uploadTicketView(ticket),
-        kind,
+        kind: uploadKind,
         content_type: contentType,
-        max_bytes: maxUploadBytes,
+        max_bytes: byteCap,
       })
     } catch (error) {
       console.error(JSON.stringify({
@@ -167,6 +178,17 @@ export function createMediaController(deps: MediaControllerDeps) {
       return
     }
 
+    // Optional kind hint selects the provider resource type for verification.
+    // Defaults to 'image' for backward compatibility with image-only clients.
+    let confirmKind: 'image' | 'video' = 'image'
+    if (body.kind !== undefined && body.kind !== null) {
+      if (typeof body.kind !== 'string' || !UPLOAD_KINDS.has(body.kind)) {
+        sendError(response, request, 400, 'VALIDATION_ERROR', "kind must be 'image' or 'video'.")
+        return
+      }
+      confirmKind = body.kind as 'image' | 'video'
+    }
+
     let storeId: string | null = null
     if (body.store_id !== undefined && body.store_id !== null) {
       if (typeof body.store_id !== 'string' || !UUID_PATTERN.test(body.store_id)) {
@@ -184,7 +206,7 @@ export function createMediaController(deps: MediaControllerDeps) {
 
     let verified
     try {
-      verified = await provider.verifyAsset(publicId)
+      verified = await provider.verifyAsset(publicId, confirmKind)
     } catch (error) {
       console.error(JSON.stringify({
         event: 'media_verify_failed',
@@ -208,11 +230,14 @@ export function createMediaController(deps: MediaControllerDeps) {
         secureUrl: verified.secureUrl,
         ownerUserId: userId,
         storeId,
-        kind: 'image',
-        mimeType: verified.format === null ? null : `image/${verified.format === 'jpg' ? 'jpeg' : verified.format}`,
+        kind: verified.kind,
+        mimeType: verified.format === null
+          ? null
+          : `${verified.kind}/${verified.format === 'jpg' ? 'jpeg' : verified.format === 'qt' || verified.format === 'mov' ? 'quicktime' : verified.format}`,
         widthPx: verified.widthPx,
         heightPx: verified.heightPx,
         fileSizeBytes: verified.bytes,
+        durationSec: verified.durationSec,
         status,
       })
       await audit(userId, 'media.upload_confirmed', asset.id, {
@@ -326,7 +351,7 @@ export function createMediaController(deps: MediaControllerDeps) {
     })
 
     // Best-effort remote cleanup; never fails the request.
-    await provider.destroyAsset(asset.provider_public_id)
+    await provider.destroyAsset(asset.provider_public_id, asset.kind === 'video' ? 'video' : 'image')
 
     response.status(200).json({ media: mediaAssetView(removed) })
   }
