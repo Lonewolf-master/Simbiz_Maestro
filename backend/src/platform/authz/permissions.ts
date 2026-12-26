@@ -24,6 +24,7 @@ export const PERMISSIONS = {
   vendorManage: 'vendor.manage',
   adminCatalogueManage: 'admin.catalogue_manage',
   mediaModerate: 'media.moderate',
+  adminStoresManage: 'admin.stores_manage',
 } as const
 
 export type PermissionKey = (typeof PERMISSIONS)[keyof typeof PERMISSIONS]

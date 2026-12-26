@@ -1,6 +1,6 @@
 # Documentation Index
 
-This directory indexes the current technical documentation and planned documentation areas for the Local Goods Discovery & Vendor Commerce Platform (working name: Simbiz Vitrigo). Entries marked **Planned** are backlog targets and do not yet have a corresponding file.
+This directory indexes the current technical documentation and planned documentation areas for the Local Goods Discovery & Vendor Commerce Platform (working name: SiMBBiZ Vitrigo). Entries marked **Planned** are backlog targets and do not yet have a corresponding file.
 
 ## Documentation Structure
 

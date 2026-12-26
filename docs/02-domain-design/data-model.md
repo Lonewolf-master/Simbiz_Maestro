@@ -156,7 +156,7 @@ This document defines the data model for the Local Goods Discovery & Vendor Comm
 │ mime_type: varchar  │
 │ width_px: integer   │
 │ height_px: integer  │
-│ duration_sec: integer │
+│ duration_sec: numeric │
 │ file_size_bytes: integer │
 │ is_primary: boolean │
 │ created_at: timestamptz │
@@ -361,7 +361,7 @@ This document defines the data model for the Local Goods Discovery & Vendor Comm
 | `mime_type` | varchar(100) | NOT NULL | e.g., 'image/jpeg', 'video/mp4' |
 | `width_px` | integer | | Nullable |
 | `height_px` | integer | | Nullable |
-| `duration_sec` | integer | | Nullable; for video |
+| `duration_sec` | numeric(8,3) | | Nullable; for video. Fractional seconds as measured by Cloudinary (migration 0021, DEC-0037) |
 | `file_size_bytes` | integer | NOT NULL | |
 | `is_primary` | boolean | NOT NULL, default false | Primary product image/video |
 | `created_at` | timestamptz | NOT NULL, default now() | UTC |

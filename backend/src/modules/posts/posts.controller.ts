@@ -79,6 +79,17 @@ export function createPostsController(deps: PostsControllerDeps) {
     return userId
   }
 
+  /**
+   * Posts and statuses need an approved (active) store (DEC-0034). Returns
+   * false after responding when the store is pending, suspended or closed.
+   */
+  async function storeActiveOr409(request: Request, response: Response, storeId: string, userId: string) {
+    const status = await repository.ownedStoreStatus(storeId, userId)
+    if (status === 'active') return true
+    sendError(response, request, 409, 'STORE_NOT_ACTIVE', 'Posts and statuses can be shared once a platform administrator approves this store.')
+    return false
+  }
+
   /** Validates + resolves attachable media ids; sends error and returns null on failure. */
   async function resolveMediaIds(
     request: Request,
@@ -435,6 +446,7 @@ export function createPostsController(deps: PostsControllerDeps) {
       }
       const userId = await ownedStoreOr404(request, response, storeId)
       if (userId === null) return
+      if (!(await storeActiveOr409(request, response, storeId, userId))) return
       const write = await resolveWrite(request, response, userId, storeId, null)
       if (write === null) return
       const post = await repository.createPost({ ...write, authorUserId: userId })
@@ -495,6 +507,7 @@ export function createPostsController(deps: PostsControllerDeps) {
         sendError(response, request, 400, 'VALIDATION_ERROR', 'status must be "published" or "hidden".')
         return
       }
+      if (status === 'published' && !(await storeActiveOr409(request, response, storeId, userId))) return
       const updated = await repository.setPostStatus(storeId, postId, status as PostStatus)
       if (!updated) {
         sendError(response, request, 404, 'NOT_FOUND', 'The requested resource was not found.')

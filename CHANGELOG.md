@@ -4,6 +4,153 @@ This file summarizes workspace changes. Detailed historical project delivery not
 [`docs/08-delivery/CHANGELOG.md`](./docs/08-delivery/CHANGELOG.md). Entries here describe repository changes only;
 they do not imply product approval or tester acceptance.
 
+## 2026-12-26 — Grid/table toggle in Studio products and Overview
+
+Follows the product owner's request for a choice of layout in the Studio product catalogue and the Overview (FR-0184).
+
+- **Products page.** A Grid / Table toggle sits beside the status filters. Grid shows photo cards with status, price,
+  availability and last update; Table keeps the existing rows.
+- **Overview.** Recent products (now six) get the same toggle in the card header: a three-across grid or a compact
+  table without the Availability and Updated columns.
+- **Remembered choice.** Each screen keeps its own layout on the device (`localStorage`, `simbiz-view:*`); table is
+  the default (Proposed). On phones the toggle shows icons only and the compact table shows the price under the name.
+
+## 2026-12-26 — Cloudinary upload pipeline connected; 30-second video limit
+
+Follows the product owner's request to connect Cloudinary for testing (DEC-0037, FR-0182, FR-0183, NFR-0078).
+
+- **Root cause.** No upload had ever been confirmed against Cloudinary. The server checked uploads through the Admin
+  API with an upload-style signature, which the Admin API rejects (401), so every confirm failed. It now uses the
+  signed Upload API `explicit` call, which also reports the measured video length and has no hourly limit.
+- **Video length.** Post and status videos are at most 30 seconds (`MEDIA_MAX_VIDEO_SECONDS`). The composer refuses a
+  longer video before uploading when the browser can read its length; the API checks Cloudinary's measured length at
+  confirm and deletes a rejected file from Cloudinary. Migration `0021` stores lengths to the millisecond (the
+  integer column refused Cloudinary's fractional values).
+- **Hardening.** Tickets sign the allowed formats, so Cloudinary refuses other files; only ids from the API's own
+  folder can be confirmed.
+- **Frontend.** Upload progress, Cloudinary's error text on failure, and the limits stated in the drop zone. Fixed the
+  composer uploading every file twice in development (the upload started inside a React state updater).
+- **Testing setup.** `MEDIA_AUTO_APPROVE=true` in the local `.env` so uploads can be published without a moderation
+  screen (ODP-0012 stays **Open**). Production-readiness items are listed in DEC-0037 as **Deferred**.
+- **Verification:** backend `npm test` 104/104 (8 new offline Cloudinary tests, 1 new integration test); typecheck,
+  lint and module-boundary check pass; frontend typecheck and lint pass. Against the real account: image and 4.9 s
+  video confirmed; 32.9 s video refused and deleted; PNG sent as a video refused by Cloudinary. In the app: a post with
+  a photo and a video published, a video status shared and played, a product photo uploaded, a 33 s MP4 refused in
+  the browser before upload. Test data and test files were removed afterwards.
+
+## 2026-12-26 — "SiMBBiZ" spelling and a wordmark-only logo
+
+Follows the product owner's ninth review (DEC-0036, NFR-0076, NFR-0077).
+
+- **Spelling.** The brand is spelled "SiMBBiZ" in all user-facing text, page titles, the web app manifest, the HTML
+  title and description, the Swagger API title, the WhatsApp prefill messages and the project docs. Lowercase
+  identifiers (storage keys, package and database names, the JWT issuer, media folder, `X-Simbiz-*` headers, the
+  domain and social handle) are unchanged so stored data and integrations keep working (**Proposed**). Older changelog
+  entries are left as written.
+- **Logo.** The "S" badge is gone; the logo is the word "SiMBBiZ" in the sidebar, phone top bar, sign-in pages and
+  Studio (followed by a "Studio" tag). The collapsed tablet rail now shows the word at a smaller size.
+- **Design.** The wordmark follows the GrantFox logotype: heavy geometric letters, angled stroke ends and notched
+  joins. It is set in Righteous (SIL OFL), the open typeface with that construction, and converted to SVG outlines
+  (`Wordmark.tsx`, plus `public/brand/simbbiz-wordmark.svg` for use elsewhere), so no font loads and it follows the
+  theme colour. A first version in Poppins SemiBold text was rejected on review and removed. Body text is unchanged.
+- **Verification:** frontend typecheck and lint pass; backend typecheck, lint and `npm test` 95/95 pass. The
+  wordmark was checked in the browser at 1440px, 1000px (collapsed rail) and 390px, on the sign-in page and in
+  Studio, in Fox Bright and Midnight.
+
+## 2026-12-26 — Fox Bright theme, owner-only controls removed, Studio insights dashboard
+
+Follows the product owner's eighth review (DEC-0035, FR-0179–FR-0181, NFR-0074, NFR-0075).
+
+- **Fox Bright theme.** A new bright theme in Appearance, based on GrantFox's bright-mode palette: cream
+  background, near-black text, orange accents. Values come from GrantFox's stylesheet; the button orange is deepened
+  to `#d83a00` so white labels pass WCAG AA. Named "Fox Bright" rather than the third-party brand (**Proposed**).
+- **Owner controls removed.** On your own store, products and reels there is no Follow, Chat on WhatsApp, Save, Report
+  or Write a review; the store shows Manage store and Insights, a product shows Edit product. The API refuses a
+  self-follow with `403 FOLLOW_NOT_ALLOWED` (the old test that allowed it was changed).
+- **Store state.** The Live banner in Store settings is neutral; only the dot is green.
+- **Dialogs.** Only the dialog body scrolls, inside the rounded panel, with a transparent track (affects every
+  dialog, including Delete store).
+- **Studio insights.** The overview has a Performance section: store and 7/30/90-day filters, stat tiles with change
+  vs the previous period and sparklines, reach over time, the views → WhatsApp chats → inquiries → confirmed sales
+  funnel, engagement mix, follower growth, ratings, catalogue health against the documented targets and top products.
+  Every chart has a table view, keyboard access and tooltips; charts are plain SVG in theme colours (palette
+  validated for colour-blind safety on every theme surface). New endpoint `GET /vendor/analytics/insights`, in Swagger.
+- **Followers.** Real follower totals and growth, plus a "How people found you" card (WhatsApp link and other
+  sources) that shows **sample data**, labelled on the card, until source tracking exists (**Deferred**).
+- **Verification:** backend `npm test` 95/95, typecheck, lint and module-boundary check pass; frontend typecheck and
+  lint pass. Insights checked in the browser with a temporary vendor and 30 days of activity (Fox Bright and
+  Midnight, desktop and phone), then removed; owner store page, Store settings and the delete dialog checked.
+
+## 2026-12-26 — Store approval by super admin, vendor draft/publish, store deletion, themed status and reels
+
+Follows the product owner's request to take store status away from vendors, add super-admin store management,
+let owners delete their store and make the status and reels screens follow the theme (DEC-0034, FR-0175–FR-0178,
+NFR-0072, NFR-0073).
+
+- **Approval.** Vendor accounts are `active` as soon as onboarding completes (`VENDOR_AUTO_ACTIVATE` removed).
+  Every new store starts `pending` and stays off the public site until a super admin approves it; the owner and
+  super admins are notified.
+- **Vendor controls.** Vendors can no longer activate, suspend or close a store (`403 STORE_STATUS_ADMIN_ONLY`).
+  On an approved store they switch `visibility` between `published` (shown) and `draft` (hidden). A store is public
+  only when it is `active` and `published`; every public read checks both. Publishing products or posts needs an
+  approved store (`409 STORE_NOT_ACTIVE`).
+- **Super admin API.** `GET /admin/stores` (all stores, pending first, filters and paging), `GET /admin/stores/{id}`
+  and `PATCH /admin/stores/{id}` to approve, suspend for a set number of days or until a date (up to 365 days,
+  **Proposed**), close down (never delete) or reopen. New permission `admin.stores_manage`, granted to
+  `super_admin` only. Expired suspensions are lifted within a minute. All changes are audited and the owner is
+  notified. Documented in Swagger, with the new delete body and vendor `visibility` field.
+- **Store deletion.** Store settings has a Delete store section. Its dialog lists what will be lost and asks the
+  owner to copy the store name and paste it; the API checks `confirm_name`. The store's products are removed with
+  it (**Proposed**). Two-factor confirmation is planned (**Open**).
+- **Migration `0020_store_approval_visibility`** adds `visibility`, `suspended_until` and `status_reason`, maps old
+  `draft` stores to `pending` and old vendor-suspended stores to `active` + `draft`, and activates pending vendors.
+- **Studio.** Store settings shows the store's approval state with a Published/Draft switch; the overview and
+  store list show "Awaiting approval", "Live", "Hidden (draft)", "Suspended" or "Closed", with banners for
+  pending, suspended and closed stores. Storefront links appear only for public stores.
+- **Theme.** The status viewer follows the selected theme (text statuses keep their colour background, which an
+  ordering bug had hidden). In light themes the Reels screen, its top bar, buttons and desktop action rail use
+  theme colours, so icons and text stay visible; captions over the video stay white on a dark shade.
+- **Local development data** (not part of the repository): the store "UI/UX combi", closed by its vendor while
+  vendors could still close stores, was reopened with an audit record.
+- **Verification:** backend `npm test` 94/94, typecheck, lint and module-boundary check pass; frontend typecheck
+  and lint pass. Reels and status screens checked in light and dark themes at phone and desktop sizes.
+
+## 2026-12-26 — Unique products, isolated tests and a 100-product demo catalogue
+
+Follows the product owner's request to fix the failing tests, remove duplicated products, enforce unique products
+and load 100 mock products with images before the Cloudinary work (DEC-0033, FR-0174, NFR-0070, NFR-0071).
+
+- **Failing tests fixed.** Six discovery tests failed with `SLUG_EXHAUSTED`: every test run added products with the
+  same names to the development database until a name's 50 numbered slugs were used up. `npm test` now recreates
+  and migrates its own `<name>_test` database before each run (`backend/test/support/`; `TEST_DATABASE_URL`
+  overrides), and generated slugs fall back to a random suffix after `-50`.
+- **Unique products.** A store cannot list two products with the same name (case-insensitive, surrounding spaces
+  ignored): create and rename return `409 DUPLICATE_PRODUCT`. Migration `0019_unique_product_names` soft-deletes
+  existing in-store duplicates (keeping the earliest) and adds the `products_store_name_unique` index. Different
+  stores may use the same name (**Proposed** scope).
+- **Demo catalogue.** `npm run db:seed-demo -w @simbiz/backend` adds 100 published products with 1–3 images each
+  (259 images) to six invented demo stores in Douala and Yaoundé, priced in XAF. Products and images come from
+  DummyJSON, a free mock e-commerce API meant for demo apps; images are linked as `mock` media, not copied.
+  Rerunning adds nothing. Images were not taken from Amazon, Jumia or similar stores (copyright, terms of
+  service, hotlink blocking) — **Proposed** substitute. Demo stores have no WhatsApp number.
+- **Local development data** (not part of the repository): 1,700 test-fixture products, 2,146 fixture stores and
+  474 fixture categories left by earlier test runs were soft-deleted or deactivated; the real accounts' stores
+  were not touched.
+- **Verification:** backend `npm test` 94/94 on the test database; typecheck and lint pass. Explore, store and
+  product pages checked in the browser with the seeded images.
+
+## 2026-12-26 — Swagger covers every mounted endpoint
+
+- `/api-docs` and `/openapi.json` now list the 13 endpoints that were missing: comment replies
+  (`GET/POST /comments/{id}/replies`), store statuses (`GET /statuses`, `POST /statuses/{id}/view`,
+  `GET /users/me/statuses`), following feeds (`GET /users/me/feed/posts`, `GET /users/me/feed/products`), public
+  store list (`GET /stores`), engagement state (`GET /users/me/engagement-state`), password change
+  (`POST /users/me/password`) and sessions (`GET /users/me/sessions`, `POST /users/me/sessions/revoke-others`,
+  `DELETE /users/me/sessions/{id}`).
+- Swagger UI now shows query parameters (paging, `sort`, `store_id`, `placement`, `min_rating`, id lists) for
+  endpoints that take them. The post write body includes `placements` and `background`.
+- New test `backend/test/openapi.test.mjs` fails when a route is mounted without a Swagger entry.
+
 ## 2026-12-26 — 90% display scale by default
 
 Follows the product owner's request to make the 90% browser-zoom look the default (DEC-0032, NFR-0069).

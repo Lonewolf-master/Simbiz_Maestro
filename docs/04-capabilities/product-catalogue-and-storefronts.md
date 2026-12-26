@@ -431,7 +431,7 @@ sequenceDiagram
 
 | Field | Source | Max Length |
 |-------|--------|------------|
-| **Title Tag** | `product.title` + " | Simbiz Vitrigo" | 60 chars |
+| **Title Tag** | `product.title` + " | SiMBBiZ Vitrigo" | 60 chars |
 | **Meta Description** | First 160 chars of description | 160 chars |
 | **Canonical URL** | `https://simbiz-vitrigo.com/p/{seo_slug}` | — |
 | **OG Title** | `product.title` | 60 chars |

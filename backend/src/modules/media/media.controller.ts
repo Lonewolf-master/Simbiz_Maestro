@@ -23,6 +23,9 @@ const ALLOWED_VIDEO_CONTENT_TYPES = new Set([
 // go straight to the provider, never through this API).
 const MAX_VIDEO_UPLOAD_BYTES = 100 * 1024 * 1024
 const UPLOAD_KINDS = new Set(['image', 'video'])
+// Containers and encoders round a little: a phone clip shown as 0:30 can be
+// 30.04 s long, so the limit allows half a second over (DEC-0037).
+const VIDEO_DURATION_TOLERANCE_SECONDS = 0.5
 const MAX_FILENAME_LENGTH = 255
 const MAX_REASON_LENGTH = 500
 const DEFAULT_LIST_LIMIT = 50
@@ -33,6 +36,8 @@ export interface MediaControllerDeps {
   provider: MediaProvider
   maxUploadBytes: number
   uploadTtlSeconds: number
+  /** Longest accepted video in seconds (posts and statuses, DEC-0037). */
+  maxVideoSeconds: number
   autoApprove: boolean
 }
 
@@ -41,7 +46,15 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 export function createMediaController(deps: MediaControllerDeps) {
-  const { repository, provider, maxUploadBytes, uploadTtlSeconds, autoApprove } = deps
+  const { repository, provider, maxUploadBytes, uploadTtlSeconds, maxVideoSeconds, autoApprove } = deps
+
+  function videoTooLong(durationSec: number): boolean {
+    return durationSec > maxVideoSeconds + VIDEO_DURATION_TOLERANCE_SECONDS
+  }
+
+  function videoTooLongMessage(durationSec: number): string {
+    return `Videos can be at most ${maxVideoSeconds} seconds long. This one is ${durationSec.toFixed(1)} seconds.`
+  }
 
   function sendError(response: Response, request: Request, status: number, code: string, message: string) {
     sendApiError(response, status, code, message, request.requestId)
@@ -134,9 +147,25 @@ export function createMediaController(deps: MediaControllerDeps) {
       return
     }
 
+    // Optional client-measured video length: lets an over-long video fail
+    // before it is uploaded. Not trusted — confirm re-checks the length the
+    // provider measured.
+    let durationSec: number | null = null
+    if (body.duration_sec !== undefined && body.duration_sec !== null) {
+      if (typeof body.duration_sec !== 'number' || !Number.isFinite(body.duration_sec) || body.duration_sec < 0) {
+        sendError(response, request, 400, 'VALIDATION_ERROR', 'duration_sec must be a non-negative number of seconds.')
+        return
+      }
+      durationSec = body.duration_sec
+    }
+    if (uploadKind === 'video' && durationSec !== null && videoTooLong(durationSec)) {
+      sendError(response, request, 400, 'VIDEO_TOO_LONG', videoTooLongMessage(durationSec))
+      return
+    }
+
     try {
       const ticket = await provider.createUploadTicket(
-        { kind: uploadKind, filename: filename.trim(), contentType, bytes },
+        { kind: uploadKind, filename: filename.trim(), contentType, bytes, durationSec },
         uploadTtlSeconds,
       )
       response.status(200).json({
@@ -144,6 +173,7 @@ export function createMediaController(deps: MediaControllerDeps) {
         kind: uploadKind,
         content_type: contentType,
         max_bytes: byteCap,
+        ...(uploadKind === 'video' ? { max_duration_sec: maxVideoSeconds } : {}),
       })
     } catch (error) {
       console.error(JSON.stringify({
@@ -175,6 +205,12 @@ export function createMediaController(deps: MediaControllerDeps) {
     const publicId = body.public_id
     if (typeof publicId !== 'string' || !PUBLIC_ID_PATTERN.test(publicId)) {
       sendError(response, request, 400, 'VALIDATION_ERROR', 'public_id must be a non-empty provider asset identifier.')
+      return
+    }
+    // Only ids this API issued (its own folder) can be registered, so other
+    // assets in the same provider account can never be claimed.
+    if (!publicId.startsWith(provider.publicIdPrefix)) {
+      sendError(response, request, 404, 'UPLOAD_NOT_FOUND', 'No uploaded asset was found for the given public_id.')
       return
     }
 
@@ -219,6 +255,26 @@ export function createMediaController(deps: MediaControllerDeps) {
     if (verified === null || verified.secureUrl === '') {
       sendError(response, request, 404, 'UPLOAD_NOT_FOUND', 'No uploaded asset was found for the given public_id.')
       return
+    }
+
+    // Video length limit, on the provider's own measurement (DEC-0037). A
+    // rejected video is removed from the provider so it is not left behind.
+    if (verified.kind === 'video') {
+      if (verified.durationSec === null && provider.name === 'cloudinary') {
+        await provider.destroyAsset(verified.publicId, 'video')
+        sendError(response, request, 400, 'VIDEO_DURATION_UNKNOWN', 'The length of this video could not be read. Try an MP4 or WebM file.')
+        return
+      }
+      if (verified.durationSec !== null && videoTooLong(verified.durationSec)) {
+        await provider.destroyAsset(verified.publicId, 'video')
+        await audit(userId, 'media.video_too_long', null, {
+          provider: provider.name,
+          duration_sec: verified.durationSec,
+          max_duration_sec: maxVideoSeconds,
+        })
+        sendError(response, request, 400, 'VIDEO_TOO_LONG', videoTooLongMessage(verified.durationSec))
+        return
+      }
     }
 
     const status: MediaStatus = autoApprove ? 'approved' : 'pending'

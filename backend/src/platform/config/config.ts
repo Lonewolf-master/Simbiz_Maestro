@@ -10,8 +10,6 @@ export interface AppConfig {
   cloudinaryCloudName?: string
   cloudinaryApiKey?: string
   cloudinaryApiSecret?: string
-  /** Dev-only escape hatch: auto-activate vendor applications on onboarding. */
-  vendorAutoActivate?: boolean
   /**
    * Media module (T10, DEC-0016). `mediaProvider` selects the storage adapter:
    * 'auto' (default) uses Cloudinary when all CLOUDINARY_* credentials are set
@@ -23,6 +21,8 @@ export interface AppConfig {
   mediaMaxUploadBytes?: number
   /** Lifetime of an issued upload ticket in seconds (default 900). */
   mediaUploadTtlSeconds?: number
+  /** Longest accepted video in seconds (default 30, DEC-0037). */
+  mediaMaxVideoSeconds?: number
   /**
    * Dev/test convenience: when true, confirmed uploads are stored as
    * 'approved' instead of 'pending', skipping the moderation gate. Defaults
@@ -45,6 +45,7 @@ const MIN_PORT = 1
 const MAX_PORT = 65_535
 const MAX_MEDIA_MAX_UPLOAD_BYTES = 500 * 1024 * 1024
 const MAX_MEDIA_UPLOAD_TTL_SECONDS = 86_400
+const MAX_MEDIA_MAX_VIDEO_SECONDS = 600
 
 function isNodeEnv(value: string): value is NodeEnv {
   return (NODE_ENVS as readonly string[]).includes(value)
@@ -179,6 +180,10 @@ export function loadConfig(environment: Environment = process.env): AppConfig {
   if (mediaUploadTtlSeconds !== undefined && mediaUploadTtlSeconds > MAX_MEDIA_UPLOAD_TTL_SECONDS) {
     errors.push(`MEDIA_UPLOAD_TTL_SECONDS must not exceed ${MAX_MEDIA_UPLOAD_TTL_SECONDS}.`)
   }
+  const mediaMaxVideoSeconds = parsePositiveInteger('MEDIA_MAX_VIDEO_SECONDS', environment.MEDIA_MAX_VIDEO_SECONDS, errors)
+  if (mediaMaxVideoSeconds !== undefined && mediaMaxVideoSeconds > MAX_MEDIA_MAX_VIDEO_SECONDS) {
+    errors.push(`MEDIA_MAX_VIDEO_SECONDS must not exceed ${MAX_MEDIA_MAX_VIDEO_SECONDS}.`)
+  }
 
   const apiDocsEnabledFlag = parseBooleanFlag('API_DOCS_ENABLED', environment.API_DOCS_ENABLED, errors)
 
@@ -211,6 +216,7 @@ export function loadConfig(environment: Environment = process.env): AppConfig {
   if (mediaProvider !== undefined) config.mediaProvider = mediaProvider
   if (mediaMaxUploadBytes !== undefined) config.mediaMaxUploadBytes = mediaMaxUploadBytes
   if (mediaUploadTtlSeconds !== undefined) config.mediaUploadTtlSeconds = mediaUploadTtlSeconds
+  if (mediaMaxVideoSeconds !== undefined) config.mediaMaxVideoSeconds = mediaMaxVideoSeconds
 
   if (environment.MEDIA_AUTO_APPROVE?.trim().toLowerCase() === 'true') {
     config.mediaAutoApprove = true
@@ -222,13 +228,6 @@ export function loadConfig(environment: Environment = process.env): AppConfig {
   // too, so the module factory also refuses to build it there.
   if (config.nodeEnv === 'production' && config.mediaProvider === 'mock') {
     throw new Error('Invalid configuration: MEDIA_PROVIDER=mock is not allowed when NODE_ENV=production.')
-  }
-
-  // Local-development convenience only: when true, vendor onboarding creates an
-  // 'active' vendor instead of 'pending' so the full store flow is testable
-  // without the admin review task. Defaults to false (pending).
-  if (environment.VENDOR_AUTO_ACTIVATE?.trim().toLowerCase() === 'true') {
-    config.vendorAutoActivate = true
   }
 
   return config

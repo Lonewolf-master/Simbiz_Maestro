@@ -13,6 +13,15 @@ import type { AppConfig } from '../../platform/config/config.ts'
  *   flow covers every operation this module needs (upload ticket, resource
  *   verification, destroy) with `node:crypto` + `fetch`, keeping the
  *   dependency surface unchanged.
+ *
+ *   Verification uses the signed Upload API `explicit` call with
+ *   `media_metadata=true` (DEC-0037). It is signed like an upload, is not
+ *   subject to the Admin API's hourly rate limit, returns 404 for a missing
+ *   asset, and reports the video duration from Cloudinary's own analysis, so
+ *   the 30-second video limit never relies on a client-supplied value. (The
+ *   Admin API does not accept upload-style signatures at all; it needs HTTP
+ *   Basic auth, which the previous lookup did not send, so every confirm
+ *   failed with 401.)
  * - `MockMediaProvider` — NON-PRODUCTION development adapter used when
  *   Cloudinary credentials are absent (or MEDIA_PROVIDER=mock). It issues
  *   tickets and fabricates asset metadata in memory; no binaries are stored
@@ -32,6 +41,8 @@ export interface UploadTicketInput {
   filename: string
   contentType: string
   bytes: number
+  /** Client-measured video length, used only by the mock provider (Cloudinary measures it). */
+  durationSec?: number | null
 }
 
 export interface UploadTicket {
@@ -64,6 +75,8 @@ export interface VerifiedAsset {
 
 export interface MediaProvider {
   readonly name: MediaProviderName
+  /** Every public_id this provider issues starts with this folder prefix. */
+  readonly publicIdPrefix: string
   createUploadTicket(input: UploadTicketInput, ttlSeconds: number): Promise<UploadTicket>
   /** Returns null when the provider has no such asset of the given kind. */
   verifyAsset(publicId: string, kind: UploadKind): Promise<VerifiedAsset | null>
@@ -81,6 +94,15 @@ const REQUEST_TIMEOUT_MS = 10_000
 /** Cloudinary resource_type per upload kind ('image' assets use 'image'). */
 function cloudinaryResourceType(kind: UploadKind): string {
   return kind === 'video' ? 'video' : 'image'
+}
+
+/**
+ * Formats Cloudinary accepts per kind. Signed into every upload ticket, so
+ * Cloudinary itself refuses any other file, whatever the client claims.
+ */
+const CLOUDINARY_ALLOWED_FORMATS: Record<UploadKind, string> = {
+  image: 'jpg,jpeg,png,webp,gif',
+  video: 'mp4,webm,mov',
 }
 
 function cloudinarySignature(params: Record<string, string>, apiSecret: string): string {
@@ -109,11 +131,16 @@ export function createCloudinaryProvider(options: CloudinaryProviderOptions): Me
 
   return {
     name: 'cloudinary',
+    publicIdPrefix: 'simbiz/',
 
     async createUploadTicket(input, ttlSeconds) {
       const timestamp = Math.floor(Date.now() / 1000)
       const publicId = `simbiz/${randomUUID()}`
-      const signed = { public_id: publicId, timestamp: String(timestamp) }
+      const signed = {
+        allowed_formats: CLOUDINARY_ALLOWED_FORMATS[input.kind],
+        public_id: publicId,
+        timestamp: String(timestamp),
+      }
       const signature = cloudinarySignature(signed, apiSecret)
       return {
         provider: 'cloudinary',
@@ -130,27 +157,26 @@ export function createCloudinaryProvider(options: CloudinaryProviderOptions): Me
     },
 
     async verifyAsset(publicId, kind) {
-      const resourceType = cloudinaryResourceType(kind)
-      // Admin API resource lookup; requires a signed request like uploads.
+      // Signed Upload API `explicit` with no transformations: reads the asset
+      // without changing it. media_metadata adds the measured video duration.
       const params: Record<string, string> = {
-        public_ids: publicId,
-        max_results: '1',
+        public_id: publicId,
         timestamp: String(Math.floor(Date.now() / 1000)),
+        type: 'upload',
+        ...(kind === 'video' ? { media_metadata: 'true' } : {}),
       }
       const signature = cloudinarySignature(params, apiSecret)
-      const query = new URLSearchParams({ ...params, api_key: apiKey, signature })
-      const response = await cloudinaryFetch(
-        `${base}/resources/${resourceType}/upload?${query.toString()}`,
-        { method: 'GET', headers: { accept: 'application/json' } },
-      )
+      const response = await cloudinaryFetch(`${base}/${cloudinaryResourceType(kind)}/explicit`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+        body: new URLSearchParams({ ...params, api_key: apiKey, signature }).toString(),
+      })
+      // 404: nothing was uploaded under this id (or it is the other kind).
+      if (response.status === 404) return null
       if (!response.ok) {
-        throw new Error(`Cloudinary resource lookup failed with status ${response.status}.`)
+        throw new Error(`Cloudinary verification failed with status ${response.status}.`)
       }
-      const body = (await response.json()) as {
-        resources?: Array<Record<string, unknown>>
-      }
-      const resource = body.resources?.[0]
-      if (resource === undefined) return null
+      const resource = (await response.json()) as Record<string, unknown>
       const width = resource.width
       const height = resource.height
       const bytes = resource.bytes
@@ -210,6 +236,7 @@ interface MockUploadRecord {
   filename: string
   contentType: string
   bytes: number
+  durationSec: number | null
   createdAt: Date
 }
 
@@ -226,6 +253,7 @@ export function createMockMediaProvider(): MediaProvider {
 
   return {
     name: 'mock',
+    publicIdPrefix: 'mock/',
 
     async createUploadTicket(input, ttlSeconds) {
       const publicId = `mock/${randomUUID()}`
@@ -234,6 +262,7 @@ export function createMockMediaProvider(): MediaProvider {
         filename: input.filename,
         contentType: input.contentType,
         bytes: input.bytes,
+        durationSec: input.kind === 'video' ? (input.durationSec ?? null) : null,
         createdAt: new Date(),
       })
       const timestamp = Math.floor(Date.now() / 1000)
@@ -258,7 +287,8 @@ export function createMockMediaProvider(): MediaProvider {
         widthPx: null,
         heightPx: null,
         bytes: record.bytes,
-        durationSec: null,
+        // The mock has no binary to measure: it echoes the declared length.
+        durationSec: record.durationSec,
         format: record.contentType.split('/')[1] ?? null,
       }
     },
@@ -275,6 +305,8 @@ export function createMockMediaProvider(): MediaProvider {
 
 export const DEFAULT_MEDIA_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 export const DEFAULT_MEDIA_UPLOAD_TTL_SECONDS = 900
+/** Longest video accepted for posts and statuses (DEC-0037). */
+export const DEFAULT_MEDIA_MAX_VIDEO_SECONDS = 30
 
 /**
  * Resolves the configured provider. 'auto' uses Cloudinary only when ALL three

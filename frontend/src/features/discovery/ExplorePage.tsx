@@ -257,7 +257,7 @@ export function ExplorePage() {
       <header className="page-head page-head--stack">
         <div>
           <h1>Explore</h1>
-          <p>Browse every product and store on Simbiz.</p>
+          <p>Browse every product and store on SiMBBiZ.</p>
         </div>
         <div className="explore-search">
           <div className="search-field" role="search">

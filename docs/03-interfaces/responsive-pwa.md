@@ -63,8 +63,8 @@ This document defines the Progressive Web App (PWA) capabilities for the Local G
 
 ```json
 {
-  "name": "Simbiz Vitrigo - Local Goods Discovery",
-  "short_name": "Simbiz",
+  "name": "SiMBBiZ Vitrigo - Local Goods Discovery",
+  "short_name": "SiMBBiZ",
   "description": "Discover local goods from verified vendors near you. Connect via WhatsApp.",
   "start_url": "/?source=pwa",
   "display": "standalone",
@@ -252,7 +252,7 @@ self.addEventListener('fetch', (event) => {
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Offline - Simbiz Vitrigo</title>
+  <title>Offline - SiMBBiZ Vitrigo</title>
   <link rel="manifest" href="/manifest.json">
   <style>
     /* Inline critical CSS for offline page */
@@ -484,7 +484,7 @@ window.addEventListener('beforeinstallprompt', (e) => {
 
 async function showCustomInstallPrompt() {
   const result = await showModal({
-    title: 'Install Simbiz Vitrigo',
+    title: 'Install SiMBBiZ Vitrigo',
     body: 'Add to home screen for faster access and offline browsing.',
     primaryAction: { label: 'Install', action: 'install' },
     secondaryAction: { label: 'Later', action: 'dismiss' }

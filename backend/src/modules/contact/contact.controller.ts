@@ -81,9 +81,9 @@ function waMeUrl(e164: string, text: string): string {
 
 function clickMessage(target: ContactTarget): string {
   if (target.target_type === 'product' && target.product_name !== null) {
-    return `Hi ${target.store_name}, I'm interested in ${target.product_name} (product ID: ${target.target_id}) listed on Simbiz Maestro.`
+    return `Hi ${target.store_name}, I'm interested in ${target.product_name} (product ID: ${target.target_id}) listed on SiMBBiZ.`
   }
-  return `Hi ${target.store_name}, I found your store on Simbiz Maestro and would like to get in touch.`
+  return `Hi ${target.store_name}, I found your store on SiMBBiZ and would like to get in touch.`
 }
 
 export function createContactController(deps: ContactControllerDeps) {

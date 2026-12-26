@@ -1,6 +1,6 @@
 # Local Goods Platform — Engineering Workspace
 
-This repository contains the engineering workspace for **Simbiz**, the Local Goods Discovery & Vendor Commerce
+This repository contains the engineering workspace for **SiMBBiZ**, the Local Goods Discovery & Vendor Commerce
 Platform: an Express + PostgreSQL API and a React/Vite PWA. It is **not** an accepted pilot product. The SRS v0.1 is
 still a working baseline pending formal approval, and implemented features have not passed tester acceptance.
 
@@ -70,7 +70,8 @@ named data volume.
 | `npm run dev` | Run the API and frontend development servers |
 | `npm run dev:api` / `npm run dev:web` | Run one development server |
 | `npm run build` | Compile the backend and build the frontend |
-| `npm test` | Run the backend API test suite (needs local PostgreSQL) |
+| `npm test` | Run the backend API test suite (needs local PostgreSQL). It recreates and migrates a separate `<name>_test` database each run (or uses `TEST_DATABASE_URL`), so the development data is never touched |
+| `npm run db:seed-demo -w @simbiz/backend` | Add the demo catalogue: 100 published products with images in six demo stores (DummyJSON mock data; safe to rerun) |
 | `npm run lint` | Lint both workspaces |
 | `npm run typecheck` | Type-check both workspaces |
 | `npm run check:boundaries` | Check relative imports across backend module folders |

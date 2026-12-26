@@ -15,8 +15,9 @@
 import { NavLink, Link, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { Icon, type IconName } from '../../components/icons.tsx'
 import { Avatar } from '../../components/ui.tsx'
+import { Wordmark } from '../../components/Wordmark.tsx'
 import { useVendor } from '../../app/vendor-context.ts'
-import { STORE_STATUS_LABELS } from '../types.ts'
+import { storeStateLabel, storeStateTone } from '../types.ts'
 
 const SECTIONS: { to: string; label: string; icon: IconName; end?: boolean }[] = [
   { to: '/vendor', label: 'Overview', icon: 'bar-chart', end: true },
@@ -51,8 +52,8 @@ function StoreSwitcher() {
           <strong>{store.name}</strong>
         )}
         <small>
-          <span className={`status-dot status-dot--${store.status}`} aria-hidden="true" />
-          {STORE_STATUS_LABELS[store.status] ?? store.status}
+          <span className={`status-dot status-dot--${storeStateTone(store)}`} aria-hidden="true" />
+          {storeStateLabel(store)}
         </small>
       </div>
       {vendor.stores.length > 1 ? <Icon name="chevron-down" size={16} /> : null}
@@ -67,9 +68,9 @@ export function StudioLayout() {
   return (
     <div className="studio">
       <aside className="studio-nav" aria-label="Studio">
-        <Link to="/vendor" className="brand studio-brand">
-          <span className="brand__mark" aria-hidden="true">S</span>
-          <span className="brand__name">Studio</span>
+        <Link to="/vendor" className="brand studio-brand" aria-label="SiMBBiZ Studio">
+          <Wordmark />
+          <span className="brand__tag">Studio</span>
         </Link>
         <StoreSwitcher />
         <nav className="studio-nav__links">
@@ -85,16 +86,16 @@ export function StudioLayout() {
           <Link to="/create/post" className="btn btn--secondary btn--md btn--block"><Icon name="image" size={16} /> New post</Link>
         </div>
         <div className="studio-nav__foot">
-          {store !== null && store.status === 'active' ? (
+          {store !== null && store.is_public ? (
             <Link to={`/store/${store.slug}`} className="studio-link"><Icon name="external" size={18} /><span>View storefront</span></Link>
           ) : null}
-          <Link to="/" className="studio-link"><Icon name="arrow-left" size={18} /><span>Back to Simbiz</span></Link>
+          <Link to="/" className="studio-link"><Icon name="arrow-left" size={18} /><span>Back to SiMBBiZ</span></Link>
         </div>
       </aside>
 
       <div className="studio-body">
         <header className="studio-top">
-          <Link to="/" className="top-icon" aria-label="Back to Simbiz"><Icon name="arrow-left" size={20} /></Link>
+          <Link to="/" className="top-icon" aria-label="Back to SiMBBiZ"><Icon name="arrow-left" size={20} /></Link>
           <StoreSwitcher />
           <Link to="/vendor/products/new" className="btn btn--primary btn--sm studio-top__add" aria-label="Add product"><Icon name="plus" size={16} /><span>Add</span></Link>
         </header>

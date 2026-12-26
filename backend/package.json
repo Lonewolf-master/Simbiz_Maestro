@@ -10,13 +10,14 @@
     "dev": "node --watch --experimental-strip-types --env-file-if-exists=.env src/server.ts",
     "build": "tsc --project tsconfig.json",
     "start": "node dist/server.js",
-    "test": "npm run build && node --test --test-concurrency=1",
+    "test": "npm run build && node test/support/prepare-database.mjs && node --test --test-concurrency=1 \"test/*.test.mjs\"",
     "lint": "eslint src test",
     "typecheck": "tsc --project tsconfig.json --noEmit",
     "db:migrate": "node --experimental-strip-types --env-file-if-exists=.env src/platform/database/migrations/migrate.ts up",
     "db:migrate:status": "node --experimental-strip-types --env-file-if-exists=.env src/platform/database/migrations/migrate.ts status",
     "db:migrate:down": "node --experimental-strip-types --env-file-if-exists=.env src/platform/database/migrations/migrate.ts down"
     ,"db:seed-super-admin": "node --experimental-strip-types --env-file-if-exists=.env src/platform/database/seeds/seed-super-admin.ts"
+    ,"db:seed-demo": "node --experimental-strip-types --env-file-if-exists=.env src/platform/database/seeds/seed-demo-catalogue.ts"
   },
   "dependencies": {
     "@node-rs/argon2": "^2.2.2",

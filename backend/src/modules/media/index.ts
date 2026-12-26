@@ -4,7 +4,12 @@ import { createAuthzService } from '../../platform/authz/authz.ts'
 import type { AppConfig } from '../../platform/config/config.ts'
 import { resolveJwtSecret } from '../../platform/authz/jwt.ts'
 import { createMediaController } from './media.controller.ts'
-import { createMediaProvider, DEFAULT_MEDIA_MAX_UPLOAD_BYTES, DEFAULT_MEDIA_UPLOAD_TTL_SECONDS } from './media.provider.ts'
+import {
+  createMediaProvider,
+  DEFAULT_MEDIA_MAX_UPLOAD_BYTES,
+  DEFAULT_MEDIA_MAX_VIDEO_SECONDS,
+  DEFAULT_MEDIA_UPLOAD_TTL_SECONDS,
+} from './media.provider.ts'
 import type { MediaProvider } from './media.provider.ts'
 import { createMediaRepository } from './media.repository.ts'
 import type { MediaRepository } from './media.repository.ts'
@@ -39,6 +44,7 @@ export function createMediaModule(deps: MediaModuleDeps) {
     provider,
     maxUploadBytes: deps.config.mediaMaxUploadBytes ?? DEFAULT_MEDIA_MAX_UPLOAD_BYTES,
     uploadTtlSeconds: deps.config.mediaUploadTtlSeconds ?? DEFAULT_MEDIA_UPLOAD_TTL_SECONDS,
+    maxVideoSeconds: deps.config.mediaMaxVideoSeconds ?? DEFAULT_MEDIA_MAX_VIDEO_SECONDS,
     autoApprove: deps.config.mediaAutoApprove === true,
   })
   const router = createMediaRouter({ controller, authz })

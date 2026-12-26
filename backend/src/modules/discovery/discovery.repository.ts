@@ -13,8 +13,8 @@ import type { Pool } from 'pg'
  * Public visibility invariant (enforced in SQL, never in the client):
  *   products.status = 'published' AND products.deleted_at IS NULL
  *   AND categories row is active, physical-goods, and not services-flagged
- *   AND stores.status = 'active' AND stores.deleted_at IS NULL
- *   AND vendors.status = 'active' AND vendors.deleted_at IS NULL
+ *   AND stores.status = 'active' AND s.visibility = 'published' AND stores.deleted_at IS NULL
+ *   AND vendors.status = 'active' AND s.visibility = 'published' AND vendors.deleted_at IS NULL
  * Non-public products resolve to "not found" — existence is never leaked.
  *
  * Privacy (DEC-0011): discovery metrics record date + category + counters
@@ -153,7 +153,7 @@ const PRODUCT_FROM = `
   JOIN stores s
     ON s.id = p.store_id
    AND s.deleted_at IS NULL
-   AND s.status = 'active'
+   AND s.status = 'active' AND s.visibility = 'published'
   JOIN vendors v
     ON v.id = s.vendor_id
    AND v.deleted_at IS NULL
@@ -512,7 +512,7 @@ export function createDiscoveryRepository(pool: Pick<Pool, 'query'>): DiscoveryR
         const store = await pool.query<{ id: string; is_main: boolean }>(
           `SELECT s.id, s.is_main FROM stores s
            JOIN vendors v ON v.id = s.vendor_id AND v.deleted_at IS NULL AND v.status = 'active'
-           WHERE s.slug = $1 AND s.deleted_at IS NULL AND s.status = 'active'
+           WHERE s.slug = $1 AND s.deleted_at IS NULL AND s.status = 'active' AND s.visibility = 'published'
            LIMIT 1`,
           [filters.storeSlug],
         )
@@ -621,7 +621,7 @@ export function createDiscoveryRepository(pool: Pick<Pool, 'query'>): DiscoveryR
         `SELECT s.id, s.slug, s.name, s.is_main, s.category_id
          FROM stores s
          JOIN vendors v ON v.id = s.vendor_id AND v.deleted_at IS NULL AND v.status = 'active'
-         WHERE s.slug = $1 AND s.deleted_at IS NULL AND s.status = 'active'
+         WHERE s.slug = $1 AND s.deleted_at IS NULL AND s.status = 'active' AND s.visibility = 'published'
          LIMIT 1`,
         [slug],
       )
@@ -675,7 +675,7 @@ export function createDiscoveryRepository(pool: Pick<Pool, 'query'>): DiscoveryR
         JOIN vendors v ON v.id = s.vendor_id AND v.deleted_at IS NULL AND v.status = 'active'
         LEFT JOIN media_assets logo
           ON logo.id = s.logo_media_id AND logo.status = 'approved' AND logo.deleted_at IS NULL
-        WHERE s.deleted_at IS NULL AND s.status = 'active'
+        WHERE s.deleted_at IS NULL AND s.status = 'active' AND s.visibility = 'published'
           ${where}`
       const countResult = await pool.query<{ count: string }>(
         `SELECT count(*)::text AS count ${from}`,
@@ -736,7 +736,7 @@ export function createDiscoveryRepository(pool: Pick<Pool, 'query'>): DiscoveryR
         JOIN vendors v ON v.id = s.vendor_id AND v.deleted_at IS NULL AND v.status = 'active'
         LEFT JOIN media_assets logo
           ON logo.id = s.logo_media_id AND logo.status = 'approved' AND logo.deleted_at IS NULL
-        WHERE s.deleted_at IS NULL AND s.status = 'active'
+        WHERE s.deleted_at IS NULL AND s.status = 'active' AND s.visibility = 'published'
           AND (s.is_main OR $1::boolean)`
       const countResult = await pool.query<{ count: string }>(`SELECT count(*)::text AS count ${from}`, [substores])
       const order = options.sort === 'popular'

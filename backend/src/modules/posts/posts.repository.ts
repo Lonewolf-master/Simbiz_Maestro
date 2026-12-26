@@ -116,6 +116,8 @@ export interface PostsRepository {
   /** Vendor-scoped lookup (any lifecycle status, non-deleted). */
   findForVendor(storeId: string, postId: string, userId: string): Promise<PostRow | null>
   storeBelongsToUser(storeId: string, userId: string): Promise<boolean>
+  /** Status of a store owned by this user; null when not theirs. */
+  ownedStoreStatus(storeId: string, userId: string): Promise<string | null>
   /** All non-deleted posts for a vendor-owned store (any status). */
   listVendorPosts(
     storeId: string,
@@ -156,7 +158,7 @@ const PUBLIC_POST_FROM = `
     ON logo.id = s.logo_media_id AND logo.status = 'approved' AND logo.deleted_at IS NULL
   WHERE p.deleted_at IS NULL
     AND p.status = 'published'
-    AND s.status = 'active' AND s.deleted_at IS NULL
+    AND s.status = 'active' AND s.visibility = 'published' AND s.deleted_at IS NULL
     AND v.status = 'active' AND v.deleted_at IS NULL
     AND ${PUBLIC_PLACEMENT_GATE}
 `
@@ -399,6 +401,18 @@ export function createPostsRepository(pool: Pick<Pool, 'query' | 'connect'>): Po
         [storeId, userId],
       )
       return result.rows.length > 0
+    },
+
+    async ownedStoreStatus(storeId, userId) {
+      const result = await pool.query<{ status: string }>(
+        `SELECT s.status FROM stores s
+         JOIN vendors v ON v.id = s.vendor_id
+         WHERE s.id = $1 AND v.user_id = $2
+           AND s.deleted_at IS NULL AND v.deleted_at IS NULL
+         LIMIT 1`,
+        [storeId, userId],
+      )
+      return result.rows[0]?.status ?? null
     },
 
     async listVendorPosts(storeId, options) {
