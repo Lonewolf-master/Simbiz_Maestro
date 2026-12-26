@@ -4,6 +4,18 @@ This file summarizes workspace changes. Detailed historical project delivery not
 [`docs/08-delivery/CHANGELOG.md`](./docs/08-delivery/CHANGELOG.md). Entries here describe repository changes only;
 they do not imply product approval or tester acceptance.
 
+## 2026-12-26 — Swagger covers every mounted endpoint
+
+- `/api-docs` and `/openapi.json` now list the 13 endpoints that were missing: comment replies
+  (`GET/POST /comments/{id}/replies`), store statuses (`GET /statuses`, `POST /statuses/{id}/view`,
+  `GET /users/me/statuses`), following feeds (`GET /users/me/feed/posts`, `GET /users/me/feed/products`), public
+  store list (`GET /stores`), engagement state (`GET /users/me/engagement-state`), password change
+  (`POST /users/me/password`) and sessions (`GET /users/me/sessions`, `POST /users/me/sessions/revoke-others`,
+  `DELETE /users/me/sessions/{id}`).
+- Swagger UI now shows query parameters (paging, `sort`, `store_id`, `placement`, `min_rating`, id lists) for
+  endpoints that take them. The post write body includes `placements` and `background`.
+- New test `backend/test/openapi.test.mjs` fails when a route is mounted without a Swagger entry.
+
 ## 2026-12-26 — 90% display scale by default
 
 Follows the product owner's request to make the 90% browser-zoom look the default (DEC-0032, NFR-0069).

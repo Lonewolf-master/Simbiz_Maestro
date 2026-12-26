@@ -54,6 +54,15 @@ const productWriteFields = {
   media: { type: 'array', items: obj({ media_id: uuid, sort_order: int, is_primary: bool }, ['media_id']) },
 }
 
+const postWriteFields = {
+  body: str,
+  media_ids: { type: 'array', items: uuid },
+  /** Where the post appears; status posts expire after 24 hours. */
+  placements: { type: 'array', items: { type: 'string', enum: ['community', 'reels', 'status'] } },
+  /** Background for text-only statuses. */
+  background: str,
+}
+
 /** Request body schemas keyed by `METHOD /path`. Unmapped body endpoints get a free-form object. */
 const bodies: Record<string, Schema> = {
   'POST /auth/register': obj({
@@ -64,6 +73,7 @@ const bodies: Record<string, Schema> = {
   'POST /auth/logout': obj({ refresh_token: str }),
   'POST /auth/forgot-password': obj({ identifier: str, email: str }),
   'POST /auth/reset-password': obj({ token: str, password: str, new_password: str }, ['token']),
+  'POST /users/me/password': obj({ current_password: str, new_password: str }, ['current_password', 'new_password']),
   'PATCH /users/me': obj({
     display_name: str, locale: str, preferred_currency: str, privacy: free,
   }),
@@ -191,9 +201,11 @@ const bodies: Record<string, Schema> = {
   'POST /stores/{id}/reviews': obj({ rating: int, title: str, body: str }, ['rating']),
   'PUT /stores/{id}/reviews/{reviewId}': obj({ rating: int, title: str, body: str }),
 
+  'POST /comments/{id}/replies': obj({ body: str }, ['body']),
+
   'POST /posts/{id}/comments': obj({ body: str }, ['body']),
-  'POST /vendor/stores/{storeId}/posts': obj({ body: str, media_ids: { type: 'array', items: uuid } }, ['body']),
-  'PATCH /vendor/stores/{storeId}/posts/{postId}': obj({ body: str, media_ids: { type: 'array', items: uuid } }),
+  'POST /vendor/stores/{storeId}/posts': obj(postWriteFields),
+  'PATCH /vendor/stores/{storeId}/posts/{postId}': obj(postWriteFields),
   'POST /vendor/stores/{storeId}/posts/{postId}/status': obj({
     status: { type: 'string', enum: ['published', 'hidden'] },
   }, ['status']),
@@ -241,19 +253,47 @@ const bodies: Record<string, Schema> = {
   }, ['public_id']),
 }
 
+const q = (name: string, schema: Schema, description?: string, required = false): Schema => ({
+  name, in: 'query', required, schema, ...(description !== undefined ? { description } : {}),
+})
+const paging = [q('page', int), q('limit', int)]
+const idList = (description: string) => ({ type: 'string', description })
+
+/** Query parameters keyed by `METHOD /path` (endpoints not listed take none or only paging). */
+const queries: Record<string, Schema[]> = {
+  'GET /stores': [q('sort', { type: 'string', enum: ['popular', 'new'] }), ...paging],
+  'GET /users/me/feed/products': [q('sort', str), q('availability', str), q('min_price', int), q('max_price', int), ...paging],
+  'GET /users/me/feed/posts': paging,
+  'GET /users/me/statuses': paging,
+  'GET /statuses': [q('store_id', uuid, 'Store whose active statuses to list', true)],
+  'GET /users/me/engagement-state': [
+    q('products', idList('Comma-separated product ids')),
+    q('posts', idList('Comma-separated post ids')),
+    q('stores', idList('Comma-separated store ids')),
+  ],
+  'GET /comments/{id}/replies': paging,
+  'GET /products/{id}/comments': paging,
+  'GET /posts/{id}/comments': paging,
+  'GET /posts': [q('store_id', uuid), q('placement', { type: 'string', enum: ['community', 'reels', 'status'] }), q('media', { type: 'string', enum: ['image', 'video'] }), ...paging],
+  'GET /posts/reels': paging,
+  'GET /products/{id}/reviews': [q('min_rating', int), ...paging],
+  'GET /stores/{id}/reviews': [q('min_rating', int), ...paging],
+  'GET /notifications': paging,
+}
+
 const endpoints: readonly Endpoint[] = [
   ['/live', 'get', 'Liveness probe', 'Health'], ['/health', 'get', 'Readiness probe', 'Health'],
   ['/auth/register', 'post', 'Register an account', 'Identity'], ['/auth/login', 'post', 'Sign in', 'Identity'], ['/auth/refresh', 'post', 'Rotate a refresh token', 'Identity'], ['/auth/logout', 'post', 'End a session', 'Identity'], ['/auth/forgot-password', 'post', 'Request password reset', 'Identity'], ['/auth/reset-password', 'post', 'Reset password', 'Identity'], ['/auth/me', 'get', 'Get current account', 'Identity', true],
-  ['/users/me', 'patch', 'Update current account', 'Identity', true], ['/users/me/deactivate', 'post', 'Deactivate current account', 'Identity', true], ['/users/me/delete-request', 'post', 'Request account deletion', 'Identity', true], ['/users/{id}/public', 'get', 'Get public profile', 'Identity'],
+  ['/users/me', 'patch', 'Update current account', 'Identity', true], ['/users/me/password', 'post', 'Change password', 'Identity', true], ['/users/me/sessions', 'get', 'List active sessions', 'Identity', true], ['/users/me/sessions/revoke-others', 'post', 'Sign out all other sessions', 'Identity', true], ['/users/me/sessions/{id}', 'delete', 'Revoke a session', 'Identity', true], ['/users/me/deactivate', 'post', 'Deactivate current account', 'Identity', true], ['/users/me/delete-request', 'post', 'Request account deletion', 'Identity', true], ['/users/{id}/public', 'get', 'Get public profile', 'Identity'],
   ['/vendor/onboarding', 'post', 'Start vendor onboarding', 'Vendor', true], ['/vendor/onboarding/status', 'get', 'Get vendor onboarding status', 'Vendor', true], ['/vendor/me', 'get', 'Get vendor profile', 'Vendor', true], ['/vendor/me', 'patch', 'Update vendor profile', 'Vendor', true], ['/vendor/dashboard', 'get', 'Get vendor dashboard', 'Vendor', true],
-  ['/vendor/stores', 'post', 'Create a store', 'Vendor', true], ['/vendor/stores', 'get', 'List owned stores', 'Vendor', true], ['/vendor/stores/{id}', 'get', 'Get owned store', 'Vendor', true], ['/vendor/stores/{id}', 'patch', 'Update owned store', 'Vendor', true], ['/vendor/stores/{id}', 'delete', 'Archive owned store', 'Vendor', true], ['/stores/{slug}', 'get', 'Get public store', 'Discovery'],
+  ['/vendor/stores', 'post', 'Create a store', 'Vendor', true], ['/vendor/stores', 'get', 'List owned stores', 'Vendor', true], ['/vendor/stores/{id}', 'get', 'Get owned store', 'Vendor', true], ['/vendor/stores/{id}', 'patch', 'Update owned store', 'Vendor', true], ['/vendor/stores/{id}', 'delete', 'Archive owned store', 'Vendor', true], ['/stores/{slug}', 'get', 'Get public store', 'Discovery'], ['/stores', 'get', 'List public stores (popular or new)', 'Discovery'], ['/users/me/feed/products', 'get', 'New products from followed stores', 'Discovery', true],
   ['/categories', 'get', 'List categories', 'Catalogue'], ['/categories/{slug}', 'get', 'Get category', 'Catalogue'], ['/categories/{slug}/attributes', 'get', 'Get category attributes', 'Catalogue'],
   ['/admin/categories', 'get', 'List categories for administration', 'Admin', true], ['/admin/categories/{id}', 'get', 'Get category for administration', 'Admin', true], ['/admin/categories', 'post', 'Create category', 'Admin', true], ['/admin/categories/{id}', 'patch', 'Update category', 'Admin', true], ['/admin/categories/{id}/attributes', 'post', 'Create category attribute', 'Admin', true], ['/admin/categories/{id}/attributes/{attributeId}', 'patch', 'Update category attribute', 'Admin', true], ['/admin/categories/{id}/attributes/{attributeId}', 'delete', 'Delete category attribute', 'Admin', true],
   ['/vendor/stores/{storeId}/products', 'post', 'Create product', 'Vendor catalogue', true], ['/vendor/stores/{storeId}/products', 'get', 'List store products', 'Vendor catalogue', true], ['/vendor/products/{id}', 'get', 'Get owned product', 'Vendor catalogue', true], ['/vendor/products/{id}', 'patch', 'Update owned product', 'Vendor catalogue', true], ['/vendor/products/{id}', 'delete', 'Archive owned product', 'Vendor catalogue', true], ['/vendor/products/{id}/availability', 'post', 'Set product availability', 'Vendor catalogue', true], ['/vendor/products/{id}/publish', 'post', 'Publish product', 'Vendor catalogue', true], ['/vendor/products/{id}/unpublish', 'post', 'Unpublish product', 'Vendor catalogue', true], ['/vendor/products/{id}/history', 'get', 'Get product history', 'Vendor catalogue', true], ['/vendor/products/{id}/variants', 'post', 'Create product variant', 'Vendor catalogue', true], ['/vendor/products/{id}/variants/{variantId}', 'patch', 'Update product variant', 'Vendor catalogue', true], ['/vendor/products/{id}/variants/{variantId}', 'delete', 'Delete product variant', 'Vendor catalogue', true], ['/vendor/products/{id}/media', 'put', 'Replace product media', 'Vendor catalogue', true], ['/products/{id}/report', 'post', 'Report a product', 'Safety', true],
   ['/products', 'get', 'List public products', 'Discovery'], ['/products/{slugOrId}', 'get', 'Get public product', 'Discovery'], ['/search', 'get', 'Search products and stores', 'Discovery'], ['/stores/{slug}/products', 'get', 'List public store products', 'Discovery'], ['/collections/{kind}', 'get', 'Get collection', 'Discovery'],
   ['/stores/{id}/follow', 'put', 'Follow store', 'Social', true], ['/stores/{id}/follow', 'delete', 'Unfollow store', 'Social', true], ['/users/me/following', 'get', 'List followed stores', 'Social', true], ['/likes', 'post', 'Like target', 'Social', true], ['/likes', 'delete', 'Remove like', 'Social', true], ['/saves', 'put', 'Save target', 'Social', true], ['/saves', 'delete', 'Remove saved target', 'Social', true], ['/users/me/saved', 'get', 'List saved products', 'Social', true], ['/reports', 'post', 'Report social content', 'Safety', true],
-  ['/products/{id}/comments', 'get', 'List product comments', 'Social'], ['/products/{id}/comments', 'post', 'Create product comment', 'Social', true], ['/comments/{id}', 'patch', 'Update comment', 'Social', true], ['/comments/{id}', 'delete', 'Delete comment', 'Social', true], ['/products/{id}/reviews', 'get', 'List product reviews', 'Social'], ['/products/{id}/reviews', 'post', 'Create product review', 'Social', true], ['/products/{id}/reviews/{reviewId}', 'put', 'Update product review', 'Social', true], ['/products/{id}/reviews/{reviewId}', 'delete', 'Delete product review', 'Social', true], ['/stores/{id}/reviews', 'get', 'List store reviews', 'Social'], ['/stores/{id}/reviews', 'post', 'Create store review', 'Social', true], ['/stores/{id}/reviews/{reviewId}', 'put', 'Update store review', 'Social', true], ['/stores/{id}/reviews/{reviewId}', 'delete', 'Delete store review', 'Social', true], ['/products/{id}/engagement', 'get', 'Get product engagement', 'Social'], ['/stores/{id}/engagement', 'get', 'Get store engagement', 'Social'],
-  ['/posts/reels', 'get', 'List reels', 'Posts'], ['/posts', 'get', 'List posts', 'Posts'], ['/posts/{id}', 'get', 'Get post', 'Posts'], ['/posts/{id}/comments', 'get', 'List post comments', 'Posts'], ['/posts/{id}/comments', 'post', 'Create post comment', 'Posts', true], ['/vendor/stores/{storeId}/posts', 'get', 'List vendor posts', 'Posts', true], ['/vendor/stores/{storeId}/posts', 'post', 'Create post', 'Posts', true], ['/vendor/stores/{storeId}/posts/{postId}', 'patch', 'Update post', 'Posts', true], ['/vendor/stores/{storeId}/posts/{postId}/status', 'post', 'Set post status', 'Posts', true], ['/vendor/stores/{storeId}/posts/{postId}', 'delete', 'Delete post', 'Posts', true],
+  ['/products/{id}/comments', 'get', 'List product comments', 'Social'], ['/products/{id}/comments', 'post', 'Create product comment', 'Social', true], ['/comments/{id}', 'patch', 'Update comment', 'Social', true], ['/comments/{id}', 'delete', 'Delete comment (and its replies)', 'Social', true], ['/comments/{id}/replies', 'get', 'List replies in a comment thread', 'Social'], ['/comments/{id}/replies', 'post', 'Reply to a comment', 'Social', true], ['/users/me/engagement-state', 'get', 'My likes, saves and follows for given ids', 'Social', true], ['/products/{id}/reviews', 'get', 'List product reviews', 'Social'], ['/products/{id}/reviews', 'post', 'Create product review', 'Social', true], ['/products/{id}/reviews/{reviewId}', 'put', 'Update product review', 'Social', true], ['/products/{id}/reviews/{reviewId}', 'delete', 'Delete product review', 'Social', true], ['/stores/{id}/reviews', 'get', 'List store reviews', 'Social'], ['/stores/{id}/reviews', 'post', 'Create store review', 'Social', true], ['/stores/{id}/reviews/{reviewId}', 'put', 'Update store review', 'Social', true], ['/stores/{id}/reviews/{reviewId}', 'delete', 'Delete store review', 'Social', true], ['/products/{id}/engagement', 'get', 'Get product engagement', 'Social'], ['/stores/{id}/engagement', 'get', 'Get store engagement', 'Social'],
+  ['/posts/reels', 'get', 'List reels', 'Posts'], ['/posts', 'get', 'List posts', 'Posts'], ['/posts/{id}', 'get', 'Get post', 'Posts'], ['/posts/{id}/comments', 'get', 'List post comments', 'Posts'], ['/posts/{id}/comments', 'post', 'Create post comment', 'Posts', true], ['/vendor/stores/{storeId}/posts', 'get', 'List vendor posts', 'Posts', true], ['/vendor/stores/{storeId}/posts', 'post', 'Create post', 'Posts', true], ['/vendor/stores/{storeId}/posts/{postId}', 'patch', 'Update post', 'Posts', true], ['/vendor/stores/{storeId}/posts/{postId}/status', 'post', 'Set post status', 'Posts', true], ['/vendor/stores/{storeId}/posts/{postId}', 'delete', 'Delete post', 'Posts', true], ['/users/me/feed/posts', 'get', 'Posts from followed stores', 'Posts', true], ['/statuses', 'get', 'List a store\'s active statuses', 'Posts'], ['/users/me/statuses', 'get', 'Statuses from followed stores', 'Posts', true], ['/statuses/{id}/view', 'post', 'Mark a status as viewed', 'Posts', true],
   ['/events/ingest', 'post', 'Ingest analytics events', 'Analytics'], ['/vendor/analytics/overview', 'get', 'Get vendor analytics overview', 'Analytics', true], ['/vendor/analytics/products', 'get', 'Get vendor product analytics', 'Analytics', true], ['/vendor/analytics/stores', 'get', 'Get vendor store analytics', 'Analytics', true], ['/admin/analytics/platform', 'get', 'Get aggregate platform analytics', 'Admin', true], ['/notifications', 'get', 'List notifications', 'Notifications', true], ['/notifications/read-all', 'post', 'Mark all notifications read', 'Notifications', true], ['/notifications/{id}/read', 'post', 'Mark notification read', 'Notifications', true], ['/users/me/notification-preferences', 'get', 'Get notification preferences', 'Notifications', true], ['/users/me/notification-preferences', 'put', 'Update notification preferences', 'Notifications', true],
   ['/vendor/contact', 'put', 'Update vendor contact details', 'Contact', true], ['/contact/click', 'post', 'Record vendor contact click', 'Contact'], ['/vendor/inquiries', 'get', 'List vendor inquiries', 'Contact', true], ['/vendor/inquiries', 'post', 'Create vendor inquiry', 'Contact', true], ['/vendor/inquiries/{id}', 'patch', 'Update vendor inquiry', 'Contact', true], ['/vendor/analytics/contact', 'get', 'Get contact analytics', 'Contact', true],
   ['/media/upload-url', 'post', 'Create media upload ticket', 'Media', true], ['/media/confirm', 'post', 'Confirm media upload', 'Media', true], ['/media/mine', 'get', 'List my media', 'Media', true], ['/media/{id}', 'get', 'Get public media', 'Media'], ['/media/{id}', 'delete', 'Delete own media', 'Media', true], ['/admin/media', 'get', 'List media for moderation', 'Admin', true], ['/admin/media/{id}', 'patch', 'Moderate media', 'Admin', true],
@@ -269,7 +309,7 @@ export function createOpenApiDocument() {
   const paths: Record<string, Record<string, unknown>> = {}
   for (const [path, method, summary, tag, secured] of endpoints) {
     paths[path] ??= {}
-    const parameters = pathParams(path)
+    const parameters = [...pathParams(path), ...(queries[`${method.toUpperCase()} ${path}`] ?? [])]
     const operation: Record<string, unknown> = {
       tags: [tag], summary,
       ...(parameters.length > 0 ? { parameters } : {}),
