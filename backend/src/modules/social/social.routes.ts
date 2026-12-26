@@ -50,6 +50,7 @@ export function createSocialRouter(deps: SocialRouterDeps) {
   router.put('/stores/:id/follow', ...engageGuard(controller.followStore))
   router.delete('/stores/:id/follow', ...engageGuard(controller.unfollowStore))
   router.get('/users/me/following', authGuard, controller.listFollowing)
+  router.get('/users/me/engagement-state', authGuard, controller.engagementState)
 
   // Likes / saves (DELETE accepts a JSON body — fetch clients send one).
   router.post('/likes', ...engageGuard(controller.like))

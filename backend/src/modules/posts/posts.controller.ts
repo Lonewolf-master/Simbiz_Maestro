@@ -1,15 +1,23 @@
 import type { Request, Response } from 'express'
 import type { AuthzService } from '../../platform/authz/authz.ts'
 import { sendApiError } from '../../platform/http/errors.ts'
-import type { PostsRepository, PostStatus } from './posts.repository.ts'
+import type { PostRow, PostsRepository, PostStatus, PostWriteInput } from './posts.repository.ts'
 import {
   boundedString,
   COMMENT_BODY_MAX_LENGTH,
+  isPostPlacement,
   isValidUuid,
+  optionalCaption,
+  parseBackground,
   parseMediaIds,
+  parsePlacements,
   POST_BODY_MAX_LENGTH,
+  STATUS_WINDOW_MS,
+  type PostPlacement,
 } from './posts.validators.ts'
-import { pageInfo, postCommentView, postView } from './posts.view.ts'
+import { pageInfo, postCommentView, postView, statusGroupsView } from './posts.view.ts'
+
+const MAX_ACTIVE_STATUSES = 300
 
 /**
  * Posts controller — public feed/detail/comments plus vendor CRUD.
@@ -98,6 +106,77 @@ export function createPostsController(deps: PostsControllerDeps) {
     return ids
   }
 
+  /**
+   * Validates a create/update payload into a repository write. Placement
+   * rules (PO decision D4): reels need at least one image/video; a status
+   * needs a caption or media and opens a 24-hour window; every post needs a
+   * caption or media. When placements are omitted on create the post goes to
+   * the community feed, plus reels when a video is attached.
+   */
+  async function resolveWrite(
+    request: Request,
+    response: Response,
+    userId: string,
+    storeId: string,
+    existing: PostRow | null,
+  ): Promise<PostWriteInput | null> {
+    const payload = bodyOf(request)
+    const body = payload.body === undefined && existing !== null
+      ? existing.body
+      : optionalCaption(payload.body, POST_BODY_MAX_LENGTH)
+    if (body === null) {
+      sendError(response, request, 400, 'VALIDATION_ERROR', `body must be a string of at most ${POST_BODY_MAX_LENGTH} characters.`)
+      return null
+    }
+    const mediaIds = payload.media_ids === undefined && existing !== null
+      ? existing.media.map((item) => item.id)
+      : await resolveMediaIds(request, response, payload.media_ids, userId, storeId, false)
+    if (mediaIds === null) return null
+
+    const parsedPlacements = parsePlacements(payload.placements)
+    if (parsedPlacements === 'invalid') {
+      sendError(response, request, 400, 'VALIDATION_ERROR', 'placements must be a non-empty array of: community, reels, status.')
+      return null
+    }
+    const kinds = await repository.mediaKinds(mediaIds)
+    const hasVisual = kinds.some((kind) => kind === 'image' || kind === 'video')
+    let placements: PostPlacement[]
+    if (parsedPlacements !== undefined) placements = parsedPlacements
+    else if (existing !== null) placements = existing.placements
+    else placements = kinds.includes('video') ? ['community', 'reels'] : ['community']
+
+    if (body === '' && mediaIds.length === 0) {
+      sendError(response, request, 400, 'VALIDATION_ERROR', 'A post needs a caption or at least one photo or video.')
+      return null
+    }
+    if (placements.includes('reels') && !hasVisual) {
+      sendError(response, request, 400, 'VALIDATION_ERROR', 'Reels need at least one approved photo or video.')
+      return null
+    }
+
+    const background = parseBackground(payload.background)
+    if (background === 'invalid') {
+      sendError(response, request, 400, 'VALIDATION_ERROR', 'background is not a supported status background.')
+      return null
+    }
+
+    let statusExpiresAt: Date | null = null
+    if (placements.includes('status')) {
+      statusExpiresAt = existing?.placements.includes('status') && existing.status_expires_at !== null
+        ? existing.status_expires_at
+        : new Date(Date.now() + STATUS_WINDOW_MS)
+    }
+
+    return {
+      storeId,
+      body,
+      mediaIds,
+      placements,
+      statusExpiresAt,
+      background: background === undefined ? (existing?.background ?? null) : background,
+    }
+  }
+
   return {
     // ---- Public reads -----------------------------------------------------
 
@@ -123,9 +202,19 @@ export function createPostsController(deps: PostsControllerDeps) {
         }
         mediaKind = request.query.media
       }
+      let placement: PostPlacement = 'community'
+      if (request.query.placement !== undefined && request.query.placement !== '') {
+        if (!isPostPlacement(request.query.placement)) {
+          sendError(response, request, 400, 'VALIDATION_ERROR', 'placement must be community, reels or status.')
+          return
+        }
+        placement = request.query.placement
+      }
       const { items, total } = await repository.listPublished({
         ...(storeId !== undefined ? { storeId } : {}),
         ...(mediaKind !== undefined ? { mediaKind } : {}),
+        placement,
+        ...(placement === 'reels' ? { requireVisualMedia: true } : {}),
         page: paging.page,
         limit: paging.limit,
       })
@@ -141,8 +230,80 @@ export function createPostsController(deps: PostsControllerDeps) {
         sendError(response, request, 400, 'VALIDATION_ERROR', 'page/limit are invalid.')
         return
       }
+      // Reels hold photo and video posts the vendor placed in reels (D4).
       const { items, total } = await repository.listPublished({
-        mediaKind: 'video',
+        placement: 'reels',
+        requireVisualMedia: true,
+        page: paging.page,
+        limit: paging.limit,
+      })
+      response.status(200).json({
+        items: items.map(postView),
+        pagination: pageInfo(paging.page, paging.limit, total),
+      })
+    },
+
+    /** GET /statuses?store_id= — a store's open statuses (public). */
+    async listStoreStatuses(request: Request, response: Response) {
+      const storeId = request.query.store_id
+      if (!isValidUuid(storeId)) {
+        sendError(response, request, 400, 'VALIDATION_ERROR', 'store_id must be a UUID.')
+        return
+      }
+      const rows = await repository.listActiveStatuses({ storeId, limit: MAX_ACTIVE_STATUSES })
+      response.status(200).json({ items: rows.map(postView) })
+    },
+
+    /** GET /users/me/statuses — open statuses of followed stores, grouped. */
+    async listFollowingStatuses(request: Request, response: Response) {
+      const userId = authUserId(request)
+      if (userId === null) {
+        sendError(response, request, 401, 'UNAUTHORIZED', 'Authentication is required.')
+        return
+      }
+      const rows = await repository.listActiveStatuses({
+        followedBy: userId,
+        viewerId: userId,
+        limit: MAX_ACTIVE_STATUSES,
+      })
+      response.status(200).json({ groups: statusGroupsView(rows) })
+    },
+
+    /** POST /statuses/:id/view — marks an open status seen (idempotent). */
+    async markStatusViewed(request: Request, response: Response) {
+      const userId = authUserId(request)
+      if (userId === null) {
+        sendError(response, request, 401, 'UNAUTHORIZED', 'Authentication is required.')
+        return
+      }
+      const id = request.params.id
+      if (!isValidUuid(id)) {
+        sendError(response, request, 400, 'VALIDATION_ERROR', 'id must be a UUID.')
+        return
+      }
+      if (!(await repository.isActiveStatus(id))) {
+        sendError(response, request, 404, 'NOT_FOUND', 'The requested resource was not found.')
+        return
+      }
+      await repository.recordStatusView(id, userId)
+      response.status(200).json({ post_id: id, seen: true })
+    },
+
+    /** GET /users/me/feed/posts — community posts from followed stores. */
+    async listFollowingFeed(request: Request, response: Response) {
+      const userId = authUserId(request)
+      if (userId === null) {
+        sendError(response, request, 401, 'UNAUTHORIZED', 'Authentication is required.')
+        return
+      }
+      const paging = parsePageParams(request)
+      if (paging === null) {
+        sendError(response, request, 400, 'VALIDATION_ERROR', 'page/limit are invalid.')
+        return
+      }
+      const { items, total } = await repository.listPublished({
+        placement: 'community',
+        followedBy: userId,
         page: paging.page,
         limit: paging.limit,
       })
@@ -219,7 +380,7 @@ export function createPostsController(deps: PostsControllerDeps) {
           type: 'post_comment',
           title: { en: 'New comment on your post', fr: 'Nouveau commentaire sur votre publication' },
           body: { en: body.slice(0, 140), fr: body.slice(0, 140) },
-          link: `/updates`,
+          link: post.store_slug !== null ? `/store/${post.store_slug}` : '/updates',
           dedupeSeed: `post_comment:${id}:${userId}`,
         })
       }
@@ -244,7 +405,20 @@ export function createPostsController(deps: PostsControllerDeps) {
         sendError(response, request, 400, 'VALIDATION_ERROR', 'page/limit are invalid.')
         return
       }
-      const { items, total } = await repository.listVendorPosts(storeId, paging.page, paging.limit)
+      let placement: PostPlacement | undefined
+      if (request.query.placement !== undefined && request.query.placement !== '') {
+        if (!isPostPlacement(request.query.placement)) {
+          sendError(response, request, 400, 'VALIDATION_ERROR', 'placement must be community, reels or status.')
+          return
+        }
+        placement = request.query.placement
+      }
+      const { items, total } = await repository.listVendorPosts(storeId, {
+        ...(placement !== undefined ? { placement } : {}),
+        activeOnly: request.query.active === 'true',
+        page: paging.page,
+        limit: paging.limit,
+      })
       response.status(200).json({
         items: items.map(postView),
         pagination: pageInfo(paging.page, paging.limit, total),
@@ -261,14 +435,23 @@ export function createPostsController(deps: PostsControllerDeps) {
       }
       const userId = await ownedStoreOr404(request, response, storeId)
       if (userId === null) return
-      const body = boundedString(bodyOf(request).body, POST_BODY_MAX_LENGTH)
-      if (body === null) {
-        sendError(response, request, 400, 'VALIDATION_ERROR', `body must be a non-empty string of at most ${POST_BODY_MAX_LENGTH} characters.`)
-        return
+      const write = await resolveWrite(request, response, userId, storeId, null)
+      if (write === null) return
+      const post = await repository.createPost({ ...write, authorUserId: userId })
+      // Followers hear about feed/reels posts at most once per store per day;
+      // statuses alone never notify (they live on the rail).
+      if (write.placements.some((placement) => placement !== 'status')) {
+        const storeName = post.store_name ?? 'A store you follow'
+        await repository.notifyStoreFollowers({
+          storeId,
+          type: 'store.new_post',
+          title: { en: `${storeName} shared a new post`, fr: `${storeName} a publié du nouveau contenu` },
+          body: post.body === '' ? undefined : { en: post.body.slice(0, 140), fr: post.body.slice(0, 140) },
+          link: '/updates',
+          dedupeSeed: `store_post:${storeId}`,
+          excludeUserId: userId,
+        })
       }
-      const mediaIds = await resolveMediaIds(request, response, bodyOf(request).media_ids, userId, storeId, false)
-      if (mediaIds === null) return
-      const post = await repository.createPost({ storeId, authorUserId: userId, body, mediaIds })
       response.status(201).json({ post: postView(post) })
     },
 
@@ -281,24 +464,14 @@ export function createPostsController(deps: PostsControllerDeps) {
       }
       const userId = await ownedStoreOr404(request, response, storeId)
       if (userId === null) return
-      const payload = bodyOf(request)
       const existing = await repository.findForVendor(storeId, postId, userId)
       if (existing === null) {
         sendError(response, request, 404, 'NOT_FOUND', 'The requested resource was not found.')
         return
       }
-      const body = payload.body === undefined
-        ? existing.body
-        : boundedString(payload.body, POST_BODY_MAX_LENGTH)
-      if (body === null) {
-        sendError(response, request, 400, 'VALIDATION_ERROR', `body must be a non-empty string of at most ${POST_BODY_MAX_LENGTH} characters.`)
-        return
-      }
-      const mediaIds = payload.media_ids === undefined
-        ? existing.media.map((item) => item.id)
-        : await resolveMediaIds(request, response, payload.media_ids, userId, storeId, false)
-      if (mediaIds === null) return
-      const post = await repository.updatePost({ storeId, postId, body, mediaIds })
+      const write = await resolveWrite(request, response, userId, storeId, existing)
+      if (write === null) return
+      const post = await repository.updatePost({ ...write, postId })
       if (post === null) {
         sendError(response, request, 404, 'NOT_FOUND', 'The requested resource was not found.')
         return

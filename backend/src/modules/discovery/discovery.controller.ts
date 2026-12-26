@@ -19,6 +19,7 @@ import {
   collectionView,
   publicProductDetailView,
   publicProductListItemView,
+  publicStoreListItemView,
   publicStoreSearchItemView,
   renderPublicAttributes,
   searchEnvelope,
@@ -495,6 +496,38 @@ export function createDiscoveryController(deps: DiscoveryControllerDeps) {
       const { items, total } = await repository.listPublicProducts({ ...filters, storeId: store.id })
       trackMetric(null, total === 0)
       response.status(200).json(searchEnvelope(items.map(publicProductListItemView), total, filters.page, filters.limit))
+    },
+
+    /** GET /users/me/feed/products — newest products from followed stores. */
+    async listFollowingProducts(request: Request, response: Response) {
+      const userId = request.auth?.userId
+      if (userId === undefined) {
+        sendApiError(response, 401, 'UNAUTHORIZED', 'Authentication is required.', request.requestId)
+        return
+      }
+      const query = (request.query ?? {}) as Record<string, unknown>
+      const filters = await parseProductQuery(query, request, response, { allowStoreFilter: false })
+      if (filters === null) return
+      const { items, total } = await repository.listPublicProducts({ ...filters, followedBy: userId, sort: 'newest' })
+      response.status(200).json(searchEnvelope(items.map(publicProductListItemView), total, filters.page, filters.limit))
+    },
+
+    /** GET /stores?sort=popular|new — public store directory. */
+    async listStores(request: Request, response: Response) {
+      const query = (request.query ?? {}) as Record<string, unknown>
+      const page = parsePositiveInt(query.page, 1, MAX_PAGE)
+      const limit = parsePositiveInt(query.limit, 20, 50)
+      if (page === null || limit === null) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'page and limit must be positive integers (limit max 50).', request.requestId)
+        return
+      }
+      const sortParam = query.sort ?? 'popular'
+      if (sortParam !== 'popular' && sortParam !== 'new') {
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'sort must be popular or new.', request.requestId)
+        return
+      }
+      const { items, total } = await repository.listPublicStores({ sort: sortParam, page, limit })
+      response.status(200).json(searchEnvelope(items.map(publicStoreListItemView), total, page, limit))
     },
 
     async listCollection(request: Request, response: Response) {

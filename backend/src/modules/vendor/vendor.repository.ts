@@ -56,6 +56,9 @@ export interface StoreRecord {
   logo_media_id: string | null
   banner_media_id: string | null
   opening_hours: string | null
+  /** Owner-visible branding URLs (any non-removed status); null when unset. */
+  logo_url?: string | null
+  banner_url?: string | null
   created_at: Date
   updated_at: Date
 }
@@ -84,6 +87,10 @@ export interface PublicStoreRecord extends StoreRecord {
 export interface StoreListItem extends StoreRecord {
   published_product_count: number
   child_store_count: number
+  follower_count: number
+  total_product_count: number
+  draft_product_count: number
+  pending_product_count: number
 }
 
 export interface CreateStoreInput {
@@ -181,10 +188,26 @@ function mapStoreRow(row: Record<string, unknown>): StoreRecord {
     logo_media_id: (row.logo_media_id as string | null) ?? null,
     banner_media_id: (row.banner_media_id as string | null) ?? null,
     opening_hours: (row.opening_hours as string | null) ?? null,
+    ...('logo_url' in row ? { logo_url: (row.logo_url as string | null) ?? null } : {}),
+    ...('banner_url' in row ? { banner_url: (row.banner_url as string | null) ?? null } : {}),
     created_at: row.created_at as Date,
     updated_at: row.updated_at as Date,
   }
 }
+
+/** Owner-scoped branding + engagement columns (vendor studio reads only). */
+const STORE_STUDIO_COLUMNS = `
+  (SELECT m.secure_url FROM media_assets m
+    WHERE m.id = s.logo_media_id AND m.deleted_at IS NULL AND m.status <> 'removed') AS logo_url,
+  (SELECT m.secure_url FROM media_assets m
+    WHERE m.id = s.banner_media_id AND m.deleted_at IS NULL AND m.status <> 'removed') AS banner_url,
+  (SELECT count(*) FROM follows f WHERE f.store_id = s.id AND f.deleted_at IS NULL) AS follower_count,
+  (SELECT count(*) FROM products p WHERE p.store_id = s.id AND p.deleted_at IS NULL) AS total_product_count,
+  (SELECT count(*) FROM products p
+    WHERE p.store_id = s.id AND p.deleted_at IS NULL AND p.status = 'draft') AS draft_product_count,
+  (SELECT count(*) FROM products p
+    WHERE p.store_id = s.id AND p.deleted_at IS NULL AND p.status = 'pending_review') AS pending_product_count
+`
 
 export interface VendorRepository {
   findVendorByUserId(userId: string): Promise<VendorRecord | null>
@@ -358,7 +381,8 @@ export function createVendorRepository(pool: Pick<Pool, 'query' | 'connect'>): V
                   WHERE p.store_id = s.id AND p.status = 'published'
                     AND p.deleted_at IS NULL) AS published_product_count,
                 (SELECT count(*) FROM stores c
-                  WHERE c.parent_store_id = s.id AND c.deleted_at IS NULL) AS child_store_count
+                  WHERE c.parent_store_id = s.id AND c.deleted_at IS NULL) AS child_store_count,
+                ${STORE_STUDIO_COLUMNS}
          FROM stores s
          WHERE s.vendor_id = $1 AND s.deleted_at IS NULL
          ORDER BY s.is_main DESC, s.created_at ASC`,
@@ -368,12 +392,21 @@ export function createVendorRepository(pool: Pick<Pool, 'query' | 'connect'>): V
         ...mapStoreRow(row),
         published_product_count: Number(row.published_product_count ?? 0),
         child_store_count: Number(row.child_store_count ?? 0),
+        follower_count: Number(row.follower_count ?? 0),
+        total_product_count: Number(row.total_product_count ?? 0),
+        draft_product_count: Number(row.draft_product_count ?? 0),
+        pending_product_count: Number(row.pending_product_count ?? 0),
       }))
     },
 
     async findStoreById(storeId) {
       const result = await pool.query<Record<string, unknown>>(
-        `SELECT ${STORE_COLUMNS} FROM stores s
+        `SELECT ${STORE_COLUMNS},
+                (SELECT m.secure_url FROM media_assets m
+                  WHERE m.id = s.logo_media_id AND m.deleted_at IS NULL AND m.status <> 'removed') AS logo_url,
+                (SELECT m.secure_url FROM media_assets m
+                  WHERE m.id = s.banner_media_id AND m.deleted_at IS NULL AND m.status <> 'removed') AS banner_url
+         FROM stores s
          WHERE s.id = $1 AND s.deleted_at IS NULL
          LIMIT 1`,
         [storeId],

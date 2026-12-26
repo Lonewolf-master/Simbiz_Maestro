@@ -180,7 +180,11 @@ dbTest('public feed: published-only, store/media filters, reels endpoint', async
   const reels = await api('GET', '/api/v1/posts/reels')
   assert.equal(reels.status, 200)
   assert.ok(reels.body.items.some((item) => item.id === videoPost.body.post.id))
-  assert.ok(reels.body.items.every((item) => item.media.some((m) => m.kind === 'video')))
+  // Reels hold photo and video posts placed in reels (PO decision D4);
+  // a video post without explicit placements defaults into reels.
+  assert.ok(reels.body.items.every((item) => item.placements.includes('reels')))
+  assert.ok(reels.body.items.every((item) => item.media.some((m) => m.kind === 'video' || m.kind === 'image')))
+  assert.ok(!reels.body.items.some((item) => item.id === imagePost.body.post.id))
 
   // Hide the video post — it must vanish from feed and reels.
   const hidden = await api('POST', `/api/v1/vendor/stores/${storeId}/posts/${videoPost.body.post.id}/status`, {
@@ -339,3 +343,5 @@ dbTest('post engagement: like/save target_type=post via social endpoints', async
   })
   assert.equal(unlike.status, 200)
 })
+
+

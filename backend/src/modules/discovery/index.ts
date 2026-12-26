@@ -51,6 +51,6 @@ export function createDiscoveryModule(deps: DiscoveryModuleDeps) {
   const repository = createDiscoveryRepository(deps.pool)
   const events = createEventEmitter(deps.pool)
   const controller = createDiscoveryController({ repository, events, authz })
-  const router = createDiscoveryRouter({ controller })
+  const router = createDiscoveryRouter({ controller, authz })
   return { router, repository, authz }
 }

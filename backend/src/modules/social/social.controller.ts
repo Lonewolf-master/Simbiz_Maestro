@@ -226,7 +226,7 @@ export function createSocialController(deps: SocialControllerDeps) {
           type: 'store.followed',
           title: { en: 'New follower', fr: 'Nouvel abonné' },
           body: { en: `Someone started following ${store.name}.`, fr: `Quelqu'un suit désormais ${store.name}.` },
-          link: `/stores/${store.slug}`,
+          link: `/store/${store.slug}`,
           dedupeSeed: `store_follow:${store.id}`,
         })
       }
@@ -292,9 +292,8 @@ export function createSocialController(deps: SocialControllerDeps) {
         sendApiError(response, 400, 'VALIDATION_ERROR', 'target_id must be a UUID.', request.requestId)
         return
       }
-      const target = targetType === 'product'
-        ? await repository.findPublicProduct(String(body.target_id))
-        : await repository.findPublicPost(String(body.target_id))
+      const product = targetType === 'product' ? await repository.findPublicProduct(String(body.target_id)) : null
+      const target = targetType === 'product' ? product : await repository.findPublicPost(String(body.target_id))
       if (target === null) {
         sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
         return
@@ -306,6 +305,24 @@ export function createSocialController(deps: SocialControllerDeps) {
           target_type: targetType,
           target_id: target.id,
         })
+        // Likes land on the store's content and notify its vendor owner at
+        // most once per item per day (users themselves are never liked).
+        if (product !== null) {
+          await notifyVendorOwner(product.store_id, auth.userId, {
+            type: 'product.liked',
+            title: { en: 'Your product got a new like', fr: 'Votre produit a reçu un nouveau j’aime' },
+            body: { en: `People are liking ${product.name}.`, fr: `${product.name} plaît aux visiteurs.` },
+            link: `/product/${product.slug}`,
+            dedupeSeed: `product_like:${product.id}`,
+          })
+        } else {
+          await notifyVendorOwner(target.store_id, auth.userId, {
+            type: 'post.liked',
+            title: { en: 'Your post got a new like', fr: 'Votre publication a reçu un nouveau j’aime' },
+            link: '/vendor/posts',
+            dedupeSeed: `post_like:${target.id}`,
+          })
+        }
       }
       response.status(result === 'created' ? 201 : 200).json({
         liked: true,
@@ -489,7 +506,7 @@ export function createSocialController(deps: SocialControllerDeps) {
         type: 'product.comment_created',
         title: { en: 'New comment', fr: 'Nouveau commentaire' },
         body: { en: `Someone commented on ${product.name}.`, fr: `Quelqu'un a commenté ${product.name}.` },
-        link: `/products/${product.slug}`,
+        link: `/product/${product.slug}`,
         dedupeSeed: `product_comment:${product.id}`,
       })
       response.status(201).json(created === null ? { id: commentId } : commentView(created))
@@ -660,7 +677,7 @@ export function createSocialController(deps: SocialControllerDeps) {
         type: 'product.review_created',
         title: { en: 'New product review', fr: 'Nouvel avis produit' },
         body: { en: `Someone reviewed ${product.name} (${parsed.rating}/5).`, fr: `Quelqu'un a noté ${product.name} (${parsed.rating}/5).` },
-        link: `/products/${product.slug}`,
+        link: `/product/${product.slug}`,
         dedupeSeed: `product_review:${product.id}`,
       })
       const mine = await repository.findOwnProductReview(auth.userId, product.id)
@@ -813,7 +830,7 @@ export function createSocialController(deps: SocialControllerDeps) {
         type: 'store.review_created',
         title: { en: 'New store review', fr: 'Nouvel avis boutique' },
         body: { en: `Someone reviewed ${store.name} (${parsed.rating}/5).`, fr: `Quelqu'un a noté ${store.name} (${parsed.rating}/5).` },
-        link: `/stores/${store.slug}`,
+        link: `/store/${store.slug}`,
         dedupeSeed: `store_review:${store.id}`,
       })
       const mine = await repository.findOwnStoreReview(auth.userId, store.id)
@@ -940,6 +957,41 @@ export function createSocialController(deps: SocialControllerDeps) {
     },
 
     // ---- Engagement summaries ----------------------------------------------
+
+    /**
+     * GET /users/me/engagement-state?products=&posts=&stores= — the caller's
+     * own like/save/follow state for up to 100 ids per list (comma-separated
+     * UUIDs). Lets cards render true toggle state without N requests.
+     */
+    async engagementState(request: Request, response: Response) {
+      const auth = request.auth
+      if (auth === undefined) {
+        sendApiError(response, 401, 'UNAUTHORIZED', 'Authentication is required.', request.requestId)
+        return
+      }
+      const parseIds = (raw: unknown): string[] | null => {
+        if (raw === undefined || raw === '') return []
+        if (typeof raw !== 'string') return null
+        const ids = [...new Set(raw.split(',').map((part) => part.trim()).filter((part) => part !== ''))]
+        if (ids.length > 100 || !ids.every((id) => isValidUuid(id))) return null
+        return ids
+      }
+      const productIds = parseIds(request.query.products)
+      const postIds = parseIds(request.query.posts)
+      const storeIds = parseIds(request.query.stores)
+      if (productIds === null || postIds === null || storeIds === null) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'products, posts and stores must be comma-separated UUID lists (max 100 each).', request.requestId)
+        return
+      }
+      const state = await repository.viewerState(auth.userId, { productIds, postIds, storeIds })
+      response.status(200).json({
+        liked_products: state.liked.product,
+        liked_posts: state.liked.post,
+        saved_products: state.saved.product,
+        saved_posts: state.saved.post,
+        following_stores: state.following,
+      })
+    },
 
     async productEngagement(request: Request, response: Response) {
       const productId = String(request.params.id ?? '')

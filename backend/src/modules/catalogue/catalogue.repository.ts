@@ -1,5 +1,9 @@
 import type { Pool, PoolClient } from 'pg'
 import type { AttributeDefinition } from './attributes.ts'
+import {
+  notifyStoreFollowers as notifyPlatformFollowers,
+  type FollowerNotificationInput,
+} from '../../platform/notifications.ts'
 
 /**
  * Data access for the catalogue module (T6). Owns `categories`,
@@ -383,6 +387,8 @@ export interface CatalogueRepository {
   updateProduct(id: string, fields: UpdateProductFields): Promise<void>
   softDeleteProduct(id: string): Promise<void>
   setProductStatus(id: string, status: ProductStatus): Promise<void>
+  /** Fans a notification out to a store's followers (platform helper). */
+  notifyStoreFollowers(input: FollowerNotificationInput): Promise<number>
   countVendorProducts(vendorId: string): Promise<number>
   countVendorPublishedProducts(vendorId: string): Promise<number>
   resolveListingLimit(vendorId: string): Promise<number | null>
@@ -429,6 +435,10 @@ export function createCatalogueRepository(pool: Pick<Pool, 'query' | 'connect'>)
   }
 
   return {
+    notifyStoreFollowers(input) {
+      return notifyPlatformFollowers(pool, input)
+    },
+
     async listActiveCategoryTree() {
       const result = await pool.query<Record<string, unknown>>(
         `SELECT ${CATEGORY_COLUMNS} FROM categories

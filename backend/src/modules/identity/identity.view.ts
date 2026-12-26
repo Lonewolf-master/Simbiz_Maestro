@@ -1,6 +1,7 @@
 import type {
   ProfileRecord,
   PublicProfileRecord,
+  SessionSummary,
   UserRecord,
   VendorSummary,
 } from './identity.repository.ts'
@@ -48,9 +49,11 @@ export function meView(
   profile: ProfileRecord | null,
   vendor: VendorSummary,
   permissions: string[],
+  avatarUrl: string | null = null,
 ) {
   return {
     ...userView(user, profile),
+    avatar_url: avatarUrl,
     is_vendor: vendor.is_vendor,
     vendor_status: vendor.vendor_status,
     permissions,
@@ -69,4 +72,14 @@ export function publicProfileView(profile: PublicProfileRecord) {
 
 export function authResponseView(user: UserRecord, profile: ProfileRecord | null, tokens: TokenPairView) {
   return { user: userView(user, profile), tokens }
+}
+
+export function sessionView(session: SessionSummary, currentFamilyId: string | null) {
+  return {
+    id: session.id,
+    user_agent: session.user_agent,
+    created_at: session.created_at.toISOString(),
+    expires_at: session.expires_at.toISOString(),
+    current: currentFamilyId !== null && session.family_id === currentFamilyId,
+  }
 }

@@ -165,7 +165,7 @@ export interface SocialRepository {
   findPublicStore(id: string): Promise<PublicStoreGate | null>
   /** Public-visibility gate for a post (published + active store/vendor;
    * same invariant as the posts module public feed). */
-  findPublicPost(id: string): Promise<{ id: string } | null>
+  findPublicPost(id: string): Promise<{ id: string; store_id: string } | null>
   /** Owning vendor's user id for a store (any status — used for ownership
    * checks like self-review blocking where the store need not be public). */
   findStoreVendorUserId(storeId: string): Promise<string | null>
@@ -211,6 +211,15 @@ export interface SocialRepository {
 
   /** Vendor owner (vendors.user_id) for a store; null when unknown. */
   vendorOwnerUserIdForStore(storeId: string): Promise<string | null>
+  /** The viewer's own like/save/follow state for a batch of targets. */
+  viewerState(
+    userId: string,
+    targets: { productIds: string[]; postIds: string[]; storeIds: string[] },
+  ): Promise<{
+    liked: { product: string[]; post: string[] }
+    saved: { product: string[]; post: string[] }
+    following: string[]
+  }>
   /** Vendor owner for the store that owns a product. */
   vendorOwnerUserIdForProduct(productId: string): Promise<string | null>
   /** Store slug/name for notification links (any visibility). */
@@ -322,17 +331,21 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
     },
 
     async findPublicPost(id) {
-      const result = await pool.query<{ id: string }>(
-        `SELECT p.id
+      // Same placement gate as the posts module (migration 0017): a
+      // status-only post is public only while its 24-hour window is open.
+      const result = await pool.query<{ id: string; store_id: string }>(
+        `SELECT p.id, p.store_id
          FROM posts p
          JOIN stores s ON s.id = p.store_id AND s.deleted_at IS NULL AND s.status = 'active'
          JOIN vendors v ON v.id = s.vendor_id AND v.deleted_at IS NULL AND v.status = 'active'
          WHERE p.id = $1 AND p.status = 'published' AND p.deleted_at IS NULL
+           AND (p.placements && ARRAY['community', 'reels']::text[]
+             OR (p.status_expires_at IS NOT NULL AND p.status_expires_at > now()))
          LIMIT 1`,
         [id],
       )
       const row = result.rows[0]
-      return row === undefined ? null : { id: row.id }
+      return row === undefined ? null : { id: row.id, store_id: row.store_id }
     },
 
     async findPublicStore(id) {
@@ -833,6 +846,40 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
         review_count: reviews.review_count,
         review_average: reviews.review_average,
         rating_visible: reviews.rating_visible,
+      }
+    },
+
+    async viewerState(userId, targets) {
+      const ids = [...targets.productIds, ...targets.postIds]
+      const [likes, saves, follows] = await Promise.all([
+        ids.length === 0
+          ? Promise.resolve({ rows: [] as { target_type: string; target_id: string }[] })
+          : pool.query<{ target_type: string; target_id: string }>(
+            `SELECT target_type, target_id FROM likes
+             WHERE user_id = $1 AND target_id = ANY($2::uuid[]) AND deleted_at IS NULL`,
+            [userId, ids],
+          ),
+        ids.length === 0
+          ? Promise.resolve({ rows: [] as { target_type: string; target_id: string }[] })
+          : pool.query<{ target_type: string; target_id: string }>(
+            `SELECT target_type, target_id FROM saves
+             WHERE user_id = $1 AND target_id = ANY($2::uuid[]) AND deleted_at IS NULL`,
+            [userId, ids],
+          ),
+        targets.storeIds.length === 0
+          ? Promise.resolve({ rows: [] as { store_id: string }[] })
+          : pool.query<{ store_id: string }>(
+            `SELECT store_id FROM follows
+             WHERE user_id = $1 AND store_id = ANY($2::uuid[]) AND deleted_at IS NULL`,
+            [userId, targets.storeIds],
+          ),
+      ])
+      const pick = (rows: { target_type: string; target_id: string }[], type: string) =>
+        [...new Set(rows.filter((row) => row.target_type === type).map((row) => row.target_id))]
+      return {
+        liked: { product: pick(likes.rows, 'product'), post: pick(likes.rows, 'post') },
+        saved: { product: pick(saves.rows, 'product'), post: pick(saves.rows, 'post') },
+        following: [...new Set(follows.rows.map((row) => row.store_id))],
       }
     },
 

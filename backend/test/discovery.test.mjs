@@ -627,8 +627,8 @@ dbTest('store products endpoint + collections + metrics', async () => {
   const trending = await api('GET', '/api/v1/collections/trending?limit=50')
   assert.equal(trending.status, 200)
   assert.equal(trending.body.collection, 'trending')
-  // Honest placeholder: trending currently ranks identically to new.
-  assert.equal(trending.body.rule, 'placeholder_same_as_new_pending_engagement_signals')
+  // Trending ranks by 14-day engagement decayed by age, then recency.
+  assert.equal(trending.body.rule, 'engagement_14d_decayed_by_age_then_recency')
   assert.equal(trending.body.sponsored_slots_reserved, true)
 
   const badCollection = await api('GET', '/api/v1/collections/hot')

@@ -18,6 +18,7 @@ import {
   authResponseView,
   meView,
   publicProfileView,
+  sessionView,
   tokenPairView,
 } from './identity.view.ts'
 import {
@@ -104,6 +105,13 @@ export function createIdentityController(deps: IdentityControllerDeps) {
       user,
       profile,
     }
+  }
+
+  async function currentFamilyId(request: Request, userId: string): Promise<string | null> {
+    const token = request.get('x-session-token') ?? ''
+    if (token === '') return null
+    const session = await repository.findRefreshSessionByTokenHash(sha256Hex(token))
+    return session !== null && session.user_id === userId ? session.family_id : null
   }
 
   return {
@@ -336,11 +344,12 @@ export function createIdentityController(deps: IdentityControllerDeps) {
         sendApiError(response, 401, 'UNAUTHORIZED', 'Account no longer exists.', request.requestId)
         return
       }
-      const [profile, vendor] = await Promise.all([
+      const [profile, vendor, avatarUrl] = await Promise.all([
         repository.findProfile(user.id),
         repository.findVendorSummary(user.id),
+        repository.findAvatarUrl(user.avatar_media_id),
       ])
-      response.status(200).json(meView(user, profile, vendor, auth.permissions))
+      response.status(200).json(meView(user, profile, vendor, auth.permissions, avatarUrl))
     },
 
     async updateMe(request: Request, response: Response) {
@@ -356,6 +365,7 @@ export function createIdentityController(deps: IdentityControllerDeps) {
         locale?: Locale
         preferredCurrency?: string
         privacy?: Record<string, unknown>
+        avatarMediaId?: string | null
       } = {}
 
       if (body.display_name !== undefined) {
@@ -388,6 +398,24 @@ export function createIdentityController(deps: IdentityControllerDeps) {
         }
         fields.privacy = body.privacy as Record<string, unknown>
       }
+      if (body.avatar_media_id !== undefined) {
+        if (body.avatar_media_id === null) {
+          fields.avatarMediaId = null
+        } else {
+          if (typeof body.avatar_media_id !== 'string' || !UUID_PATTERN.test(body.avatar_media_id)) {
+            sendApiError(response, 400, 'VALIDATION_ERROR', 'avatar_media_id must be a UUID or null.', request.requestId)
+            return
+          }
+          // Only the caller's own image uploads; pending images may be set
+          // and appear once moderation approves them.
+          const mediaStatus = await repository.findOwnedImageStatus(auth.userId, body.avatar_media_id)
+          if (mediaStatus === null || mediaStatus === 'rejected' || mediaStatus === 'removed') {
+            sendApiError(response, 400, 'MEDIA_NOT_ATTACHABLE', 'avatar_media_id must be one of your own image uploads.', request.requestId)
+            return
+          }
+          fields.avatarMediaId = body.avatar_media_id
+        }
+      }
       if (Object.keys(fields).length === 0) {
         sendApiError(response, 400, 'VALIDATION_ERROR', 'No updatable fields provided.', request.requestId)
         return
@@ -407,11 +435,117 @@ export function createIdentityController(deps: IdentityControllerDeps) {
         sendApiError(response, 401, 'UNAUTHORIZED', 'Account no longer exists.', request.requestId)
         return
       }
-      const [profile, vendor] = await Promise.all([
+      const [profile, vendor, avatarUrl] = await Promise.all([
         repository.findProfile(user.id),
         repository.findVendorSummary(user.id),
+        repository.findAvatarUrl(user.avatar_media_id),
       ])
-      response.status(200).json(meView(user, profile, vendor, auth.permissions))
+      response.status(200).json(meView(user, profile, vendor, auth.permissions, avatarUrl))
+    },
+
+    /**
+     * POST /users/me/password — change password with the current one.
+     * Bumps the auth epoch and revokes every session (other devices are
+     * signed out), then issues a fresh session for this device.
+     */
+    async changePassword(request: Request, response: Response) {
+      const auth = request.auth
+      if (auth === undefined) {
+        sendApiError(response, 401, 'UNAUTHORIZED', 'Authentication is required.', request.requestId)
+        return
+      }
+      const body = (request.body ?? {}) as Record<string, unknown>
+      const current = typeof body.current_password === 'string' ? body.current_password : ''
+      if (current === '') {
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'current_password is required.', request.requestId)
+        return
+      }
+      const policyError = passwordPolicyError(body.new_password)
+      if (policyError !== null) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', policyError, request.requestId)
+        return
+      }
+      const credential = await repository.findCredential(auth.userId)
+      if (credential === null || !(await verifyPassword(credential.password_hash, current))) {
+        await repository.recordFailedLogin(auth.userId)
+        sendApiError(response, 400, 'INVALID_CREDENTIALS', 'Your current password is incorrect.', request.requestId)
+        return
+      }
+      if (current === body.new_password) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'Choose a password different from your current one.', request.requestId)
+        return
+      }
+      await repository.updatePasswordHash(auth.userId, await hashPassword(String(body.new_password)))
+      await repository.incrementAuthEpoch(auth.userId)
+      await repository.revokeAllUserSessions(auth.userId)
+      await repository.insertAudit({
+        actorUserId: auth.userId,
+        action: 'auth.password_changed',
+        targetType: 'user',
+        targetId: auth.userId,
+        metadata: { method: 'current_password' },
+      })
+      const result = await respondWithSession(response, auth.userId, request)
+      if (result !== null) response.status(200).json(result.body)
+    },
+
+    /** GET /users/me/sessions — active devices; `x-session-token` marks the current one. */
+    async listSessions(request: Request, response: Response) {
+      const auth = request.auth
+      if (auth === undefined) {
+        sendApiError(response, 401, 'UNAUTHORIZED', 'Authentication is required.', request.requestId)
+        return
+      }
+      const currentFamily = await currentFamilyId(request, auth.userId)
+      const sessions = await repository.listActiveSessions(auth.userId)
+      response.status(200).json({ items: sessions.map((session) => sessionView(session, currentFamily)) })
+    },
+
+    /** POST /users/me/sessions/revoke-others {refresh_token} — sign out other devices. */
+    async revokeOtherSessions(request: Request, response: Response) {
+      const auth = request.auth
+      if (auth === undefined) {
+        sendApiError(response, 401, 'UNAUTHORIZED', 'Authentication is required.', request.requestId)
+        return
+      }
+      const body = (request.body ?? {}) as Record<string, unknown>
+      const token = typeof body.refresh_token === 'string' ? body.refresh_token : ''
+      const session = token === '' ? null : await repository.findRefreshSessionByTokenHash(sha256Hex(token))
+      if (session === null || session.user_id !== auth.userId) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'refresh_token must be this device\'s current session token.', request.requestId)
+        return
+      }
+      const revoked = await repository.revokeOtherSessions(auth.userId, session.family_id)
+      await repository.insertAudit({
+        actorUserId: auth.userId,
+        action: 'auth.sessions_revoked',
+        targetType: 'user',
+        targetId: auth.userId,
+        metadata: { scope: 'others', revoked },
+      })
+      response.status(200).json({ revoked })
+    },
+
+    /** DELETE /users/me/sessions/:id — sign out one device. */
+    async revokeSession(request: Request, response: Response) {
+      const auth = request.auth
+      if (auth === undefined) {
+        sendApiError(response, 401, 'UNAUTHORIZED', 'Authentication is required.', request.requestId)
+        return
+      }
+      const sessionId = String(request.params.id ?? '')
+      if (!UUID_PATTERN.test(sessionId) || !(await repository.revokeOwnedSession(auth.userId, sessionId))) {
+        sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
+        return
+      }
+      await repository.insertAudit({
+        actorUserId: auth.userId,
+        action: 'auth.sessions_revoked',
+        targetType: 'user',
+        targetId: auth.userId,
+        metadata: { scope: 'one' },
+      })
+      response.status(200).json({ revoked: true })
     },
 
     async deactivateMe(request: Request, response: Response) {

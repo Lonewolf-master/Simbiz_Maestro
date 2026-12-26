@@ -1060,6 +1060,23 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
         target_id: product.id,
       })
       await audit(vendor.userId, 'product.published', product.id, { from: product.status })
+      // Followers of the store hear about new products (one notice per store
+      // per day, preference-aware) — FR-SOC-011 / FR-NOT-001.
+      const storeInfo = await repository.findStoreWithVendor(product.store_id)
+      if (storeInfo !== null) {
+        await repository.notifyStoreFollowers({
+          storeId: product.store_id,
+          type: 'store.new_product',
+          title: {
+            en: `New from ${storeInfo.store.name}`,
+            fr: `Nouveauté chez ${storeInfo.store.name}`,
+          },
+          body: { en: product.name, fr: product.name },
+          link: `/product/${product.slug}`,
+          dedupeSeed: `store_product:${product.store_id}`,
+          excludeUserId: vendor.userId,
+        })
+      }
       const updated = await repository.findProductById(product.id)
       response.status(200).json(updated === null ? productView(product) : productView(updated))
     },

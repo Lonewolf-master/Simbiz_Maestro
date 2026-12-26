@@ -13,13 +13,18 @@ export interface PostsRouterDeps {
  * Mounts the posts module under /api/v1:
  *
  * Public:
- * - GET /posts            feed (optional store_id, media=image|video)
- * - GET /posts/reels      video-only feed (reels viewer)
+ * - GET /posts            community feed (optional store_id, media=image|video,
+ *                         placement=community|reels|status; default community)
+ * - GET /posts/reels      reels feed: posts placed in reels with a photo/video
+ * - GET /statuses?store_id=  a store's open (24 h) statuses
  * - GET /posts/:id        post detail
  * - GET /posts/:id/comments
  *
  * Authenticated:
  * - POST /posts/:id/comments            (social.engage, 60/min)
+ * - GET  /users/me/statuses             followed stores' open statuses, grouped
+ * - POST /statuses/:id/view             mark a status seen (60/min)
+ * - GET  /users/me/feed/posts           community posts from followed stores
  *
  * Vendor (store.manage + ownership enforced in controller):
  * - GET    /vendor/stores/:storeId/posts
@@ -53,6 +58,12 @@ export function createPostsRouter(deps: PostsRouterDeps) {
   router.get('/posts/:id', controller.getPost)
   router.get('/posts/:id/comments', controller.listComments)
   router.post('/posts/:id/comments', authGuard, engageLimiter('post-comment'), controller.createComment)
+
+  // Statuses (24 h, store-attributed) and the following feed.
+  router.get('/statuses', controller.listStoreStatuses)
+  router.post('/statuses/:id/view', authGuard, engageLimiter('status-view'), controller.markStatusViewed)
+  router.get('/users/me/statuses', authGuard, controller.listFollowingStatuses)
+  router.get('/users/me/feed/posts', authGuard, controller.listFollowingFeed)
 
   // Vendor management.
   router.get('/vendor/stores/:storeId/posts', authGuard, requirePermission(authz, PERMISSIONS.storeManage), controller.listVendorPosts)

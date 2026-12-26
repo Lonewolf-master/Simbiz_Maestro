@@ -39,6 +39,8 @@ export interface PublicProductFilters {
    * a key, AND across keys). Keys are pre-validated as filterable definitions
    * by the controller; values are compared as text via jsonb `->>`. */
   attributes?: Record<string, string[]> | undefined
+  /** Only products of stores this user follows (Updates community feed). */
+  followedBy?: string | undefined
   sort: ProductSort
   page: number
   limit: number
@@ -315,6 +317,12 @@ function mapStoreGateRow(row: Record<string, unknown>): PublicStoreGateRow {
   }
 }
 
+export interface PublicStoreListRow extends PublicStoreSearchRow {
+  follower_count: number
+  city: string | null
+  area: string | null
+}
+
 export interface DiscoveryRepository {
   /** Public product browse. Returns an empty page (never an error) when the
    * category/store slug does not resolve to a public entity. */
@@ -331,9 +339,12 @@ export interface DiscoveryRepository {
   findPublicStoreBySlug(slug: string): Promise<PublicStoreGateRow | null>
   searchProducts(q: string, page: number, limit: number): Promise<{ items: PublicProductRow[]; total: number }>
   searchStores(q: string, page: number, limit: number): Promise<{ items: PublicStoreSearchRow[]; total: number }>
-  /** Collection rails. `trending` currently aliases the `new` ordering — a
-   * documented placeholder pending engagement signals (TODO-0051). */
+  /** Collection rails. `new` = published_at desc; `trending` = 14-day
+   * engagement score (likes + 2×saves + 2×comments) blended with freshness,
+   * falling back to recency when there is no engagement. */
   listCollectionProducts(kind: CollectionKind, limit: number): Promise<PublicProductRow[]>
+  /** Public store directory (main stores; sub-stores behind feature.substores). */
+  listPublicStores(options: { sort: 'popular' | 'new'; page: number; limit: number }): Promise<{ items: PublicStoreListRow[]; total: number }>
   /** Resolves a category slug to its id when it is publicly listable
    * (active, physical-goods, not services). Used for metrics bucketing. */
   findPublicCategoryIdBySlug(slug: string): Promise<string | null>
@@ -362,6 +373,11 @@ export function createDiscoveryRepository(pool: Pick<Pool, 'query'>): DiscoveryR
       clauses.push(`s.id = ${push(filters.storeId)}`)
     } else if (filters.storeSlug !== undefined) {
       clauses.push(`s.slug = ${push(filters.storeSlug)}`)
+    }
+
+    if (filters.followedBy !== undefined) {
+      clauses.push(`EXISTS (SELECT 1 FROM follows f
+        WHERE f.store_id = s.id AND f.user_id = ${push(filters.followedBy)} AND f.deleted_at IS NULL)`)
     }
 
     if (filters.categorySlug !== undefined) {
@@ -662,19 +678,71 @@ export function createDiscoveryRepository(pool: Pick<Pool, 'query'>): DiscoveryR
     },
 
     async listCollectionProducts(kind, limit) {
-      // 'trending' is an honest placeholder: identical to 'new' until
-      // engagement signals (likes, saves, inquiries) exist — TODO-0051.
-      // `popular_placeholder` sort aliases the same ordering for the same reason.
+      if (kind === 'new') {
+        const result = await pool.query<Record<string, unknown>>(
+          `${PRODUCT_SELECT}
+           ORDER BY p.published_at DESC NULLS LAST, p.created_at DESC, p.id ASC
+           LIMIT $1`,
+          [limit],
+        )
+        return result.rows.map(mapProductRow)
+      }
+      // Trending (FR-DISC-006/010): recent engagement blended with freshness
+      // so newer vendors still surface; ties fall back to recency.
       const result = await pool.query<Record<string, unknown>>(
         `${PRODUCT_SELECT}
-         ORDER BY p.published_at DESC NULLS LAST, p.created_at DESC, p.id ASC
+         ORDER BY (
+           (SELECT count(*) FROM likes l WHERE l.target_type = 'product' AND l.target_id = p.id
+              AND l.deleted_at IS NULL AND l.created_at > now() - interval '14 days')
+           + 2 * (SELECT count(*) FROM saves sv WHERE sv.target_type = 'product' AND sv.target_id = p.id
+              AND sv.deleted_at IS NULL AND sv.created_at > now() - interval '14 days')
+           + 2 * (SELECT count(*) FROM comments c WHERE c.target_type = 'product' AND c.target_id = p.id
+              AND c.deleted_at IS NULL AND c.status = 'visible' AND c.created_at > now() - interval '14 days')
+         ) / (1 + extract(epoch FROM (now() - COALESCE(p.published_at, p.created_at))) / 604800.0) DESC,
+         p.published_at DESC NULLS LAST, p.created_at DESC, p.id ASC
          LIMIT $1`,
         [limit],
-        // kind is accepted for API clarity; both collections share the
-        // placeholder ranking documented in the module README.
       )
-      void kind
       return result.rows.map(mapProductRow)
+    },
+
+    async listPublicStores(options) {
+      const substoresEnabled = await pool.query<{ value: unknown }>(
+        `SELECT value FROM platform_config WHERE key = 'feature.substores' LIMIT 1`,
+      )
+      const substores = substoresEnabled.rows[0]?.value === true
+      const from = `
+        FROM stores s
+        JOIN vendors v ON v.id = s.vendor_id AND v.deleted_at IS NULL AND v.status = 'active'
+        LEFT JOIN media_assets logo
+          ON logo.id = s.logo_media_id AND logo.status = 'approved' AND logo.deleted_at IS NULL
+        WHERE s.deleted_at IS NULL AND s.status = 'active'
+          AND (s.is_main OR $1::boolean)`
+      const countResult = await pool.query<{ count: string }>(`SELECT count(*)::text AS count ${from}`, [substores])
+      const order = options.sort === 'popular'
+        ? 'ORDER BY follower_count DESC, published_product_count DESC, s.created_at DESC, s.id ASC'
+        : 'ORDER BY s.created_at DESC, s.id ASC'
+      const itemsResult = await pool.query<Record<string, unknown>>(
+        `SELECT s.id, s.slug, s.name, s.description, s.is_main, s.created_at, s.city, s.area,
+                logo.secure_url AS logo_url,
+                (SELECT count(*) FROM products p
+                  WHERE p.store_id = s.id AND p.status = 'published' AND p.deleted_at IS NULL) AS published_product_count,
+                (SELECT count(*) FROM follows f
+                  WHERE f.store_id = s.id AND f.deleted_at IS NULL) AS follower_count
+         ${from}
+         ${order}
+         LIMIT $2 OFFSET $3`,
+        [substores, options.limit, (options.page - 1) * options.limit],
+      )
+      return {
+        items: itemsResult.rows.map((row) => ({
+          ...mapStoreSearchRow(row),
+          follower_count: Number(row.follower_count ?? 0),
+          city: (row.city as string | null) ?? null,
+          area: (row.area as string | null) ?? null,
+        })),
+        total: Number(countResult.rows[0]?.count ?? 0),
+      }
     },
 
     async findPublicCategoryIdBySlug(slug) {
