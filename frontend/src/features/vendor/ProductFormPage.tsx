@@ -404,7 +404,7 @@ export function ProductFormPage() {
             <Link to={`/product/${product.slug}`} className="btn btn--secondary btn--md"><Icon name="external" size={16} /> View live</Link>
           ) : null}
           {editable ? (
-            <Button type="submit" form="product-form" loading={saving} disabled={saveDisabled}>
+            <Button type="submit" form="product-form" loading={saving} disabled={saveDisabled} className="studio-head__submit">
               {saving ? COPY.saving : isCreate ? 'Create product' : COPY.save}
             </Button>
           ) : null}

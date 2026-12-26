@@ -12,6 +12,7 @@ import { Avatar, EmptyBlock } from '../../components/ui.tsx'
 import { compactNumber } from '../../components/format.ts'
 import { useVendor } from '../../app/vendor-context.ts'
 import { STORE_STATUS_LABELS } from '../types.ts'
+import { BusinessProfileCard } from './BusinessProfileCard.tsx'
 
 export function StudioStoresPage() {
   const vendor = useVendor()
@@ -31,6 +32,8 @@ export function StudioStoresPage() {
           <p>Each store has its own products, posts, status and followers.</p>
         </div>
       </header>
+
+      <BusinessProfileCard />
 
       {vendor.stores.length === 0 ? (
         <EmptyBlock icon="store" title="No stores yet" body="Finish onboarding to create your main store." action={<Link to="/vendor/onboarding" className="btn btn--primary btn--sm">Continue onboarding</Link>} />

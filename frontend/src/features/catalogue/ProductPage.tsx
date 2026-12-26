@@ -127,6 +127,7 @@ export function ProductPage() {
   } | null>(null)
 
   const [activeMediaPick, setActiveMediaPick] = useState<{ productId: string; index: number } | null>(null)
+  const [brokenHero, setBrokenHero] = useState<string | null>(null)
   const [variantPick, setVariantPick] = useState<{ productId: string; variantId: string } | null>(null)
   const [contacting, setContacting] = useState(false)
   const [reportOpen, setReportOpen] = useState(false)
@@ -340,10 +341,10 @@ export function ProductPage() {
       <div className="pd-layout">
         <div className="pd-gallery">
           <div className="pd-hero">
-            {heroSrc ? (
-              <img src={heroSrc} alt={product.name} />
+            {heroSrc && heroSrc !== brokenHero ? (
+              <img src={heroSrc} alt={product.name} onError={() => setBrokenHero(heroSrc)} />
             ) : (
-              <span className="pcard__placeholder"><Icon name="package" size={64} strokeWidth={1.2} /></span>
+              <span className="pcard__placeholder"><Icon name="image" size={48} strokeWidth={1.2} /></span>
             )}
             {media.length > 1 ? (
               <>
@@ -369,7 +370,7 @@ export function ProductPage() {
                   onClick={() => setActiveMediaPick({ productId: product.id, index: i })}
                   aria-label={`Photo ${i + 1}`}
                 >
-                  <img src={m.url} alt="" loading="lazy" />
+                  <img src={m.url} alt="" loading="lazy" onError={(event) => { event.currentTarget.style.visibility = 'hidden' }} />
                 </button>
               ))}
             </div>

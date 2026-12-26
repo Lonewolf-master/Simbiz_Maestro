@@ -484,7 +484,7 @@ This log records all approved product and architectural decisions for the Local 
 ### DEC-0028: Vendor Studio Always Uses the Deep-Black Palette
 - **Date**: 2026-12-26
 - **Title**: Studio renders in the "midnight" palette regardless of the user's app theme
-- **Status**: Proposed
+- **Status**: Superseded by DEC-0031 (2026-12-26). The product owner rejected the fixed palette: the studio must pick up the user's appearance changes.
 - **Context**: The brief §1 asks for a studio with a deep black background, grey and white text, matching the auth and profile palette. Users can now pick an app theme, including a light one (§4). The brief does not say whether the studio should follow that choice.
 - **Decision (proposed)**: The studio wrapper sets `data-theme="midnight"`, so it is always deep black, while the rest of the app follows the user's theme.
 - **Alternatives**: The studio follows the user's theme.
@@ -513,6 +513,17 @@ This log records all approved product and architectural decisions for the Local 
 - **Authority**: Product Owner (answer D4, 2026-12-26)
 - **Affected Code**: posts module (`placements`), `ComposerPages.tsx`, `ReelsPage.tsx`, `UpdatesPage.tsx`, `StorePage.tsx`
 - **Traceability**: UI brief §2, §3; FR-0011; FR-0151
+
+### DEC-0031: Vendor Studio Follows the User's Appearance Theme
+- **Date**: 2026-12-26
+- **Title**: The studio uses the same theme as the rest of the app
+- **Status**: Confirmed
+- **Context**: DEC-0028 (Proposed) fixed the studio to the midnight palette. After review, the product owner reported that the studio "seems not to sync the appearance changes" and asked that it pick up those changes "to keep the app in sync".
+- **Decision**: The studio wrapper no longer sets its own `data-theme`. It inherits the theme from the document root, like every other screen, and studio colours use theme tokens only. The Appearance setting says that it applies to Vendor Studio too.
+- **Supersedes**: DEC-0028
+- **Authority**: Product Owner (feedback, 2026-12-26)
+- **Affected Code**: `frontend/src/features/vendor/StudioLayout.tsx`, studio section of `frontend/src/styles/app.css`, `features/auth/AccountPage.tsx`
+- **Traceability**: UI brief §1, §4; FR-0166; FR-0163
 
 ---
 
@@ -547,9 +558,10 @@ This log records all approved product and architectural decisions for the Local 
 | DEC-0025 | Popular and Trending Ranking Signals | Proposed | 2026-12-26 |
 | DEC-0026 | Purple Reserved for Primary Actions | Confirmed | 2026-12-26 |
 | DEC-0027 | Responsive Mobile, Tablet and Desktop Layouts | Confirmed | 2026-12-26 |
-| DEC-0028 | Vendor Studio Always Deep Black | Proposed | 2026-12-26 |
+| DEC-0028 | Vendor Studio Always Deep Black | Superseded by DEC-0031 | 2026-12-26 |
 | DEC-0029 | People Follow and Like Stores, Never People | Confirmed | 2026-12-26 |
 | DEC-0030 | Vendor-Selected Post Placements | Confirmed | 2026-12-26 |
+| DEC-0031 | Vendor Studio Follows the User's Theme | Confirmed | 2026-12-26 |
 
 ---
 

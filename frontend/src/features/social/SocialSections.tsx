@@ -106,7 +106,7 @@ function signInPath(from: string): string {
 /** Shared TikTok-style half-sheet for product conversation and reviews. */
 function EngagementSheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   return (
-    <Drawer open={open} onClose={onClose} title={title} className="engagement-drawer">
+    <Drawer open={open} onClose={onClose} title={title} side="responsive" className="engagement-drawer">
       <section className="engagement-sheet" aria-label={title}>{children}</section>
     </Drawer>
   )

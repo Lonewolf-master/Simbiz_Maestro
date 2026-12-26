@@ -4,6 +4,27 @@ This file summarizes workspace changes. Detailed historical project delivery not
 [`docs/08-delivery/CHANGELOG.md`](./docs/08-delivery/CHANGELOG.md). Entries here describe repository changes only;
 they do not imply product approval or tester acceptance.
 
+## 2026-12-26 — UI adjustments after review: mobile density, side panel, centring, studio sync
+
+Follows product-owner review of the UI enhancement. DEC-0031 (Confirmed) supersedes DEC-0028: the studio now
+follows the user's theme. The traceability rows are under "UI adjustments after review" in
+`docs/00-governance/traceability.md` (NFR-0064–NFR-0066, FR-0170, FR-0171).
+
+- **Mobile density:** below 768 px, buttons, headings, prices, thumbnails, the social actions row (now a single
+  three-column row), the store card, the breadcrumb and upload areas are smaller, mainly on product detail.
+- **Off-design screens:** empty states, toasts, cards and dialog titles now use the shared design. The product
+  editor no longer shows two Create product buttons on smaller screens. Dropzones are more compact. A broken
+  product hero image shows a placeholder.
+- **Reviews and comments panel:** on tablet and desktop it is a right-hand panel (30% width, full height) that
+  slides in and out; on phones it stays a bottom sheet. Only the backdrop fades, so the panel stays opaque.
+- **Desktop centring:** the top-bar search, notifications, updates, storefront posts and reviews, and the Vendor
+  Studio main area are centred.
+- **Vendor Studio:** follows the appearance theme (DEC-0031). It greets the signed-in owner by first name. A new
+  Business profile card (Studio → Stores) shows and edits the business name and description.
+  `PATCH /vendor/me` already existed. The "Good morning, string" greeting came from a business name that was
+  literally saved as `string`.
+- No backend changes.
+
 ## 2026-12-26 — UI enhancement: studio, create flows, notifications, profile, home/explore, storefront
 
 Implements the product-owner UI brief (`UI_ENHANCEMENT.md`) and answers D1–D5. Decisions are recorded as

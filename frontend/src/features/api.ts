@@ -345,6 +345,11 @@ export function getOnboardingStatus(): Promise<OnboardingStatus> {
 
 /* ---------- Vendor studio: dashboard & stores ---------- */
 
+/** PATCH /vendor/me — the signed-in vendor's business profile. */
+export function updateVendorProfile(patch: { business_name?: string; business_description?: string | null }): Promise<unknown> {
+  return apiPatch('/vendor/me', patch)
+}
+
 export function getVendorDashboard(): Promise<VendorDashboard> {
   return apiGet('/vendor/dashboard')
 }

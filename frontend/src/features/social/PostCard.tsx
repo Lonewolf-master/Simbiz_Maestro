@@ -226,7 +226,7 @@ export function PostCommentsSheet({
   const all = [...comments.items, ...posted.filter((comment) => !known.has(comment.id))]
 
   return (
-    <Drawer open={open} onClose={onClose} title="Comments" className="sheet comments-sheet">
+    <Drawer open={open} onClose={onClose} title="Comments" side="responsive" className="comments-sheet">
       <div className="comments">
         {comments.isPending ? (
           <p className="text-muted text-sm">Loading comments…</p>

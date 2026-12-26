@@ -1,10 +1,10 @@
 /**
  * Vendor Studio chrome (`/vendor/*`).
  *
- * Always rendered on the deep-black studio palette (grey/white text, black
- * pill buttons with grey borders, purple reserved for the primary action),
- * independent of the shopper's chosen theme — so the studio reads as one
- * professional workspace (UI brief item 1; DEC-0028, proposed).
+ * Uses the same tokens as the rest of the app, so it follows the user's
+ * appearance theme (DEC-0031): deep black by default with grey/white text,
+ * pill buttons with grey borders, and purple reserved for the primary action
+ * (UI brief item 1).
  *
  * Layout: desktop/tablet → fixed sidebar (store switcher + sections);
  * phone → compact top bar with a horizontally scrolling section tab strip.
@@ -65,7 +65,7 @@ export function StudioLayout() {
   const store = vendor.activeStore
 
   return (
-    <div className="studio" data-theme="midnight">
+    <div className="studio">
       <aside className="studio-nav" aria-label="Studio">
         <Link to="/vendor" className="brand studio-brand">
           <span className="brand__mark" aria-hidden="true">S</span>

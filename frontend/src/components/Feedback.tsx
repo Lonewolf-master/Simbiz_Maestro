@@ -50,9 +50,9 @@ export interface EmptyStateProps {
 
 export function EmptyState({ icon = 'package', title, description, action }: EmptyStateProps) {
   return (
-    <div className="empty-state">
-      <Icon name={icon} size={22} />
-      <p><strong>{title}</strong></p>
+    <div className="empty" role="status">
+      <span className="empty__icon"><Icon name={icon} size={24} /></span>
+      <h3>{title}</h3>
       {description ? <p>{description}</p> : null}
       {action}
     </div>

@@ -308,7 +308,8 @@ Source: `UI_ENHANCEMENT.md`, the product-owner UI brief kept at the repository r
 |-----------------|---------------------------|----------------|---------------------|---------------------|--------|
 | UI brief | §1 Vendor studio | FR-0164 | Store ownership is known app-wide: a shared vendor context (vendor, stores, active store, totals) drives the shell, Create menu, composers and Studio; onboarding and store edits refresh it | frontend/src/app/VendorProvider.tsx, vendor-context.ts | Confirmed |
 | UI brief | §1 Vendor studio | FR-0163 | Professional Vendor Studio: sidebar workspace with overview KPIs, launch checklist, products table, posts manager, stores, store branding (logo/cover) and product editor | frontend/src/features/vendor/* (StudioLayout, StudioOverviewPage, ProductsPage, ProductFormPage, StudioPostsPage, StudioStoresPage, StoreManagePage) | Confirmed |
-| UI brief | §1 Vendor studio | DEC-0028 | Studio always renders in the deep-black palette regardless of the app theme | 00-governance/decision-log.md#DEC-0028 | Proposed |
+| UI brief | §1 Vendor studio | DEC-0028 | Studio always renders in the deep-black palette regardless of the app theme | 00-governance/decision-log.md#DEC-0028 | Superseded by DEC-0031 |
+| PO feedback 2026-12-26 | Studio appearance sync | DEC-0031 | Studio follows the user's appearance theme (no fixed palette) | 00-governance/decision-log.md#DEC-0031; features/vendor/StudioLayout.tsx | Confirmed |
 | UI brief | §1 Vendor studio | FR-0162 | Product image upload in Add product (signed upload; approved photos are linked on create; pending ones are explained) | frontend/src/features/vendor/ProductFormPage.tsx, social/use-media-uploads.ts | Confirmed |
 | UI brief | §1 Vendor studio; D2 | NFR-0061 | Visual system: deep black, grey and white text, black pill buttons with grey borders; purple only for the primary action; Geist type scale | 00-governance/decision-log.md#DEC-0026; frontend/src/styles/app.css | Confirmed |
 | UI brief | §1 Vendor studio; overall; D3 | NFR-0062 | Responsive mobile, tablet and desktop layouts with element repositioning; no overlapping or squeezed elements | 00-governance/decision-log.md#DEC-0027; frontend/src/app/AppShell.tsx; styles/app.css | Confirmed |
@@ -335,6 +336,19 @@ Source: `UI_ENHANCEMENT.md`, the product-owner UI brief kept at the repository r
 | UI brief | Other screens | CON-0059 | No delivery or fulfilment wording: product detail shows "Availability & pickup"; buyers contact the store on WhatsApp | features/catalogue/ProductPage.tsx; DEC-0002 | Confirmed |
 | UI brief | Auth screens | — | "Continue with Google" sign-in (non-functional placeholder removed) | 07-decisions/open-decisions.md#ODP-0011 | Open |
 | UI brief | D5 | — | Cloudinary credentials configured for real uploads in development; uploads stay pending until moderated | 06-operations/configuration.md; 07-decisions/open-decisions.md#ODP-0012 | Confirmed (moderation mode Open) |
+
+### UI adjustments after review (2026-12-26)
+
+Source: product-owner review feedback in the working session on 2026-12-26 (not a separate document). Each item refines a row above.
+
+| Source Document | Source Section / Reference | Requirement ID | Requirement Summary | Destination Document | Status |
+|-----------------|---------------------------|----------------|---------------------|---------------------|--------|
+| PO feedback 2026-12-26 | Mobile view | NFR-0064 | Phone density: elements must not stand out too much, especially on product detail. Below 768 px, buttons, headings, prices, thumbnails, social actions, store card and upload areas are reduced | frontend/src/styles/app.css (phone density block); refines NFR-0062 | Confirmed |
+| PO feedback 2026-12-26 | Off-design screens | NFR-0065 | Screens that differed from the new design are aligned: empty states, toasts, cards, modal and drawer titles, the duplicate Create product button on the product editor, oversized dropzones | components/Feedback.tsx; features/vendor/ProductFormPage.tsx; styles/app.css; refines FR-0168 | Confirmed |
+| PO feedback 2026-12-26 | Studio appearance sync | FR-0166 | Theme selection applies to Vendor Studio too | DEC-0031 | Confirmed |
+| PO feedback 2026-12-26 | Desktop 1 | FR-0170 | Reviews and comments open in a right-hand slide-in panel (30% width, full height) on tablet and desktop, with smooth open and close; a bottom sheet on phones | components/Modal.tsx (Drawer side="responsive"); features/social/SocialSections.tsx; features/social/PostCard.tsx; styles/app.css | Confirmed |
+| PO feedback 2026-12-26 | Desktop 2 | NFR-0066 | Main-area content is centred on desktop, including the top bar search, notifications, updates, storefront and Vendor Studio | styles/app.css (shell-top, studio-main, centring rules); refines NFR-0062 | Confirmed |
+| PO feedback 2026-12-26 | Studio greeting | FR-0171 | The studio greets the signed-in owner by name (from the account), not by business name, and the business name and description can be edited in Studio → Stores → Business profile | features/vendor/StudioOverviewPage.tsx; features/vendor/BusinessProfileCard.tsx; api.ts updateVendorProfile (PATCH /vendor/me); refines FR-0164 | Confirmed |
 
 ---
 

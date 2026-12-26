@@ -9,6 +9,7 @@ import { Icon, type IconName } from '../../components/icons.tsx'
 import { Avatar, EmptyBlock } from '../../components/ui.tsx'
 import { compactNumber, timeAgo } from '../../components/format.ts'
 import { useVendor } from '../../app/vendor-context.ts'
+import { useAuth } from '../../app/auth-context.ts'
 import { qk } from '../../app/query.ts'
 import { listVendorPosts, listVendorProducts } from '../api.ts'
 import { formatPrice, PRODUCT_STATUS_LABELS } from '../types.ts'
@@ -25,8 +26,16 @@ function Kpi({ label, value, icon, to, hint }: { label: string; value: number; i
   return to ? <Link to={to} className="kpi">{body}</Link> : <div className="kpi">{body}</div>
 }
 
+function greeting(): string {
+  const hour = new Date().getHours()
+  if (hour < 12) return 'Good morning'
+  if (hour < 17) return 'Good afternoon'
+  return 'Good evening'
+}
+
 export function StudioOverviewPage() {
   const vendor = useVendor()
+  const { user } = useAuth()
   const store = vendor.activeStore
   const totals = vendor.totals
   const storeId = store?.id ?? ''
@@ -63,7 +72,10 @@ export function StudioOverviewPage() {
     { done: (posts.data?.items.length ?? 0) > 0, label: 'Share a post or status', to: '/create/post' },
   ]
   const remaining = checklist.filter((item) => !item.done).length
-  const firstName = vendor.vendor?.business_name ?? store.name
+  // Greet the signed-in owner (their account name), never the business
+  // record: the business name describes the company, not the person.
+  const ownerName = user?.display_name.trim().split(/\s+/)[0] || null
+  const businessName = vendor.vendor?.business_name ?? null
   const statusItems = statuses.data?.items ?? []
 
   return (
@@ -71,8 +83,11 @@ export function StudioOverviewPage() {
       <header className="studio-head">
         <div>
           <p className="eyebrow">Overview</p>
-          <h1>Welcome back, {firstName}</h1>
-          <p>Here is how {store.name} is doing.</p>
+          <h1>{greeting()}{ownerName ? `, ${ownerName}` : ''}</h1>
+          <p>
+            Here is how <strong>{store.name}</strong> is doing
+            {businessName && businessName !== store.name ? <> · {businessName}</> : null}.
+          </p>
         </div>
         <div className="studio-head__actions">
           <Link to="/create/status" className="btn btn--secondary btn--md"><Icon name="circle-dashed" size={16} /> Status</Link>

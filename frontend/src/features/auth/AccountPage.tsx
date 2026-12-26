@@ -374,7 +374,7 @@ function NotificationsSection() {
 function AppearanceSection() {
   const { prefs, update } = usePreferences()
   return (
-    <Panel title="Appearance" description="Applies to this device. Vendor Studio always uses its dark workspace.">
+    <Panel title="Appearance" description="Applies to this device, including Vendor Studio.">
       <div className="theme-grid" role="radiogroup" aria-label="Theme">
         {THEMES.map((theme) => (
           <button
