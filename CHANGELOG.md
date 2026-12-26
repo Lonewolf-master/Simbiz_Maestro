@@ -4,6 +4,19 @@ This file summarizes workspace changes. Detailed historical project delivery not
 [`docs/08-delivery/CHANGELOG.md`](./docs/08-delivery/CHANGELOG.md). Entries here describe repository changes only;
 they do not imply product approval or tester acceptance.
 
+## 2026-12-26 — 90% display scale by default
+
+Follows the product owner's request to make the 90% browser-zoom look the default (DEC-0032, NFR-0069).
+
+- At 768 px and wider the whole interface renders at 90% (`zoom: 0.9` on the root, `--ui-zoom`). Text, spacing,
+  icons, borders and radii all scale uniformly, as with browser zoom.
+- Full-height and full-width sizes defined in viewport units are divided by `--ui-zoom`, so the sidebar, studio
+  navigation, drawers, the 20% side panel, reels, the status viewer and auth pages still fill the screen. The side
+  panel is now exactly 20% wide at 1440 px (288 px).
+- Phones stay at 100% to keep touch targets at their minimum size (**Proposed**).
+- Fix: on desktop the Reels previous/next arrows overlapped the Search button. They are now centred on the right
+  edge.
+
 ## 2026-12-26 — Store reviews in the review panel
 
 Follows the product owner's fourth review (traceability: FR-0170, "Store reviews").

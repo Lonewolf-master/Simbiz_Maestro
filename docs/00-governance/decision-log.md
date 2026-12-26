@@ -525,6 +525,17 @@ This log records all approved product and architectural decisions for the Local 
 - **Affected Code**: `frontend/src/features/vendor/StudioLayout.tsx`, studio section of `frontend/src/styles/app.css`, `features/auth/AccountPage.tsx`
 - **Traceability**: UI brief §1, §4; FR-0166; FR-0163
 
+### DEC-0032: 90% Display Scale on Tablet and Desktop
+- **Date**: 2026-12-26
+- **Title**: The interface renders at the size of the browser's 90% zoom by default
+- **Status**: Confirmed (applying it only to screens of 768 px and wider is **Proposed**)
+- **Context**: After viewing the site at 90% browser zoom, the product owner asked that this display size be the default for the whole platform.
+- **Decision**: At 768 px and wider, the document root gets `zoom: 0.9` (`--ui-zoom`). This scales every length uniformly, as browser zoom does. Viewport-unit sizes (full-height sidebars, drawers, reels, the status viewer, auth pages, the 20% side panel) divide by `--ui-zoom`, so they still fill the screen. Users' text-size preference still applies on top.
+- **Proposed detail**: Phones (< 768 px) stay at 100%. At 90%, primary touch targets would fall below the 44 px minimum (NFR-0063), and the phone density pass (NFR-0064) already reduced sizes there.
+- **Authority**: Product Owner (feedback, 2026-12-26)
+- **Affected Code**: `frontend/src/index.css` (display scale), viewport-unit sizes in `index.css`, `components/components.css`, `styles/app.css`
+- **Traceability**: NFR-0062; NFR-0063; NFR-0064; NFR-0069
+
 ---
 
 ## Decision Index
@@ -562,6 +573,7 @@ This log records all approved product and architectural decisions for the Local 
 | DEC-0029 | People Follow and Like Stores, Never People | Confirmed | 2026-12-26 |
 | DEC-0030 | Vendor-Selected Post Placements | Confirmed | 2026-12-26 |
 | DEC-0031 | Vendor Studio Follows the User's Theme | Confirmed | 2026-12-26 |
+| DEC-0032 | 90% Display Scale on Tablet and Desktop | Confirmed (phone exclusion Proposed) | 2026-12-26 |
 
 ---
 

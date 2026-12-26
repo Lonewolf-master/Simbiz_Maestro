@@ -272,10 +272,23 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
+/*
+ * Display scale (PO decision, 2026-12-26): tablets and desktops render at 90%,
+ * the look of the browser's 90% zoom. `zoom` scales every length (px, rem,
+ * borders, icons) uniformly. Viewport units are scaled too, so full-height and
+ * full-width sizes divide by --ui-zoom to keep filling the screen. Phones stay
+ * at 100% so touch targets keep their minimum size.
+ */
+:root { --ui-zoom: 1; }
+@media (min-width: 768px) {
+  :root { --ui-zoom: 0.9; }
+  html { zoom: var(--ui-zoom); }
+}
+
 body {
   margin: 0;
   min-width: 320px;
-  min-height: 100vh;
+  min-height: calc(100vh / var(--ui-zoom));
   font-family: var(--font-sans);
   font-size: var(--text-base);
   line-height: 1.55;

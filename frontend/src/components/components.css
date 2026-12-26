@@ -425,7 +425,7 @@ textarea.field__control {
 
 .modal {
   width: min(100%, 30rem);
-  max-height: min(85vh, 42rem);
+  max-height: min(calc(85vh / var(--ui-zoom)), 42rem);
   overflow: auto;
   background: var(--color-surface);
   border-radius: var(--radius-xl);
@@ -485,7 +485,7 @@ textarea.field__control {
   left: 0;
   right: 0;
   bottom: 0;
-  max-height: 85vh;
+  max-height: calc(85vh / var(--ui-zoom));
   border-radius: var(--radius-xl) var(--radius-xl) 0 0;
   animation: slide-up var(--transition-base);
 }
@@ -881,7 +881,7 @@ textarea.field__control {
 /* ---------- App shell ---------- */
 
 .app-shell {
-  min-height: 100vh;
+  min-height: calc(100vh / var(--ui-zoom));
   display: flex;
 }
 
@@ -949,7 +949,7 @@ textarea.field__control {
   background: var(--color-surface);
   position: sticky;
   top: 0;
-  height: 100vh;
+  height: calc(100vh / var(--ui-zoom));
   overflow-y: auto;
 }
 
