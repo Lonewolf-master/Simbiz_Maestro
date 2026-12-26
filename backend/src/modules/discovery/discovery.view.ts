@@ -63,6 +63,7 @@ export function publicProductListItemView(product: PublicProductRow) {
           logo_url: product.store_logo_url,
         },
     rating: ratingPlaceholder(),
+    engagement: { like_count: product.like_count, comment_count: product.comment_count },
     // Sponsored slots are reserved for the advertising wave (Wave N); every
     // organic item is explicitly flagged so clients can label placements.
     sponsored: false,

@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+import { insertNotification, type NotificationInput } from '../../platform/notifications.ts'
 
 /**
  * Data access for the vendor module. Owns reads/writes against `vendors`,
@@ -241,6 +242,8 @@ export interface VendorRepository {
   findCategory(id: string): Promise<CategoryRef | null>
   mediaAssetExists(mediaId: string): Promise<boolean>
   getConfigFlag(key: string): Promise<unknown>
+  /** In-app notification to the vendor owner (store approved / live). */
+  notifyOwner(input: NotificationInput): Promise<void>
   insertAudit(input: {
     actorUserId: string | null
     action: string
@@ -635,6 +638,10 @@ export function createVendorRepository(pool: Pick<Pool, 'query' | 'connect'>): V
         [key],
       )
       return result.rows[0]?.value
+    },
+
+    async notifyOwner(input) {
+      await insertNotification(pool, input)
     },
 
     async insertAudit(input) {

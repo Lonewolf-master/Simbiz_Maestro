@@ -440,3 +440,59 @@ dbTest('following feed + follower notifications for new posts', async () => {
   assert.equal(products.status, 200)
   assert.ok(Array.isArray(products.body.items))
 })
+
+dbTest('popular product sort ranks by engagement and lists engagement counts', async () => {
+  const vendor = await seedActiveStore()
+  const quiet = await seedProduct(vendor.storeId)
+  const loved = await seedProduct(vendor.storeId)
+  const fan = await registerAndLogin()
+  assert.equal((await api('POST', '/api/v1/likes', { token: fan.tokens.access_token, body: { target_type: 'product', target_id: loved.id } })).status, 201)
+
+  const popular = await api('GET', `/api/v1/products?store=${vendor.storeSlug}&sort=popular`)
+  assert.equal(popular.status, 200, JSON.stringify(popular.body))
+  const ids = popular.body.items.map((item) => item.id)
+  assert.ok(ids.indexOf(loved.id) !== -1 && ids.indexOf(quiet.id) !== -1)
+  assert.ok(ids.indexOf(loved.id) < ids.indexOf(quiet.id), 'liked product ranks first')
+  const lovedItem = popular.body.items.find((item) => item.id === loved.id)
+  assert.equal(lovedItem.engagement.like_count, 1)
+
+  const legacy = await api('GET', `/api/v1/products?store=${vendor.storeSlug}&sort=popular_placeholder`)
+  assert.equal(legacy.status, 200)
+})
+
+dbTest('studio product list carries the primary photo and its moderation state', async () => {
+  const vendor = await seedActiveStore()
+  const product = await seedProduct(vendor.storeId)
+  const mediaId = await insertMediaAsset({ storeId: vendor.storeId, ownerUserId: vendor.user.id, status: 'pending' })
+  await pool.query(
+    `INSERT INTO product_media (product_id, media_id, sort_order, is_primary) VALUES ($1, $2, 0, true)`,
+    [product.id, mediaId],
+  )
+  const list = await api('GET', `/api/v1/vendor/stores/${vendor.storeId}/products`, { token: vendor.token })
+  assert.equal(list.status, 200, JSON.stringify(list.body))
+  const row = list.body.items.find((item) => item.id === product.id)
+  assert.ok(row.image_url.startsWith('https://'))
+  assert.equal(row.image_status, 'pending')
+})
+
+dbTest('vendor onboarding and store go-live notify the owner', async () => {
+  const { tokens } = await registerAndLogin()
+  const created = await onboard(tokens.access_token)
+  assert.equal(created.status, 201, JSON.stringify(created.body))
+  const inbox = await api('GET', '/api/v1/notifications', { token: tokens.access_token })
+  assert.equal(inbox.status, 200)
+  assert.ok(
+    inbox.body.items.some((n) => n.type === 'vendor.application_received' || n.type === 'vendor.approved'),
+    'owner hears about their application',
+  )
+
+  await setVendorStatus(created.body.vendor.id, 'active')
+  const storeId = created.body.main_store.id
+  await pool.query(`UPDATE stores SET status = 'draft' WHERE id = $1`, [storeId])
+  const live = await api('PATCH', `/api/v1/vendor/stores/${storeId}`, { token: tokens.access_token, body: { status: 'active' } })
+  assert.equal(live.status, 200, JSON.stringify(live.body))
+  const after = await api('GET', '/api/v1/notifications', { token: tokens.access_token })
+  const liveNotice = after.body.items.find((n) => n.type === 'store.live')
+  assert.ok(liveNotice, 'store.live notification exists')
+  assert.equal(liveNotice.link, `/store/${created.body.main_store.slug}`)
+})

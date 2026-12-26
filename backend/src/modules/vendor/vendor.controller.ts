@@ -454,6 +454,25 @@ export function createVendorController(deps: VendorControllerDeps) {
         metadata: { status, auto_activated: config.vendorAutoActivate === true },
       })
 
+      // Tell the owner where their application stands (Notifications page).
+      await repository.notifyOwner(status === 'active'
+        ? {
+            userId: auth.userId,
+            type: 'vendor.approved',
+            title: { en: 'Your store is approved', fr: 'Votre boutique est approuvée' },
+            body: { en: `${businessName} can now publish products, posts and statuses.`, fr: `${businessName} peut maintenant publier des produits, publications et statuts.` },
+            link: '/vendor',
+            dedupeSeed: `vendor_approved:${created.vendorId}`,
+          }
+        : {
+            userId: auth.userId,
+            type: 'vendor.application_received',
+            title: { en: 'Store application received', fr: 'Demande de boutique reçue' },
+            body: { en: `We are reviewing ${businessName}. You will be notified once it is approved.`, fr: `Nous examinons ${businessName}. Vous serez notifié dès son approbation.` },
+            link: '/vendor/onboarding',
+            dedupeSeed: `vendor_application:${created.vendorId}`,
+          })
+
       const vendor = await repository.findVendorById(created.vendorId)
       const store = await repository.findStoreById(created.storeId)
       response.status(201).json({
@@ -740,6 +759,17 @@ export function createVendorController(deps: VendorControllerDeps) {
           ? { from: store.status, to: fields.status, fields: touched }
           : { fields: touched },
       })
+
+      if (statusChanged && fields.status === 'active') {
+        await repository.notifyOwner({
+          userId: vendor.user_id,
+          type: 'store.live',
+          title: { en: `${store.name} is live`, fr: `${store.name} est en ligne` },
+          body: { en: 'Shoppers can now find and follow your store.', fr: 'Les clients peuvent maintenant trouver et suivre votre boutique.' },
+          link: store.slug ? `/store/${store.slug}` : '/vendor',
+          dedupeSeed: `store_live:${store.id}`,
+        })
+      }
 
       const updated = await repository.findStoreById(store.id)
       response.status(200).json(updated === null ? storeView(store) : storeView(updated))

@@ -21,7 +21,7 @@ import type { Pool } from 'pg'
  * only. Query text, user identity, IP, and session data are never stored.
  */
 
-export type ProductSort = 'newest' | 'price_asc' | 'price_desc' | 'popular_placeholder'
+export type ProductSort = 'newest' | 'price_asc' | 'price_desc' | 'popular' | 'popular_placeholder'
 export type SearchType = 'products' | 'stores' | 'all'
 export type CollectionKind = 'new' | 'trending'
 
@@ -69,6 +69,9 @@ export interface PublicProductRow {
   store_logo_url: string | null
   image_url: string | null
   image_kind: string | null
+  /** Public engagement counters (likes, visible comments). */
+  like_count: number
+  comment_count: number
 }
 
 export interface PublicVariantRow {
@@ -181,14 +184,21 @@ const PRODUCT_SELECT = `
          cat.slug AS category_slug, cat.names AS category_names,
          s.slug AS store_slug, s.name AS store_name,
          logo.secure_url AS store_logo_url,
-         img.image_url, img.image_kind
+         img.image_url, img.image_kind,
+         (SELECT count(*) FROM likes lk
+           WHERE lk.target_type = 'product' AND lk.target_id = p.id AND lk.deleted_at IS NULL) AS like_count,
+         (SELECT count(*) FROM comments cm
+           WHERE cm.target_type = 'product' AND cm.target_id = p.id
+             AND cm.deleted_at IS NULL AND cm.status = 'visible') AS comment_count
   ${PRODUCT_FROM}
 `
 
 /** ORDER BY for the public product list. When a text query is present the
  * default `newest` sort degrades to relevance (ts_rank) + recency — explicit
- * price sorts still win. `popular_placeholder` intentionally aliases `newest`
- * until engagement metrics exist (TODO-0051 — see module README). */
+ * price sorts still win. `popular` ranks by all-time engagement
+ * (likes + 2×saves + 2×comments, same weights as the trending collection),
+ * then recency. `popular_placeholder` is kept as a backward-compatible alias
+ * of `popular`. */
 function orderClause(sort: ProductSort, qPlaceholder: string | null): string {
   if (qPlaceholder !== null && sort !== 'price_asc' && sort !== 'price_desc') {
     return `ORDER BY ts_rank(
@@ -204,8 +214,16 @@ function orderClause(sort: ProductSort, qPlaceholder: string | null): string {
       return 'ORDER BY p.price_minor_units ASC, p.created_at DESC, p.id ASC'
     case 'price_desc':
       return 'ORDER BY p.price_minor_units DESC, p.created_at DESC, p.id ASC'
-    case 'newest':
+    case 'popular':
     case 'popular_placeholder':
+      return `ORDER BY (
+                (SELECT count(*) FROM likes l WHERE l.target_type = 'product' AND l.target_id = p.id AND l.deleted_at IS NULL)
+                + 2 * (SELECT count(*) FROM saves sv WHERE sv.target_type = 'product' AND sv.target_id = p.id AND sv.deleted_at IS NULL)
+                + 2 * (SELECT count(*) FROM comments c WHERE c.target_type = 'product' AND c.target_id = p.id
+                         AND c.deleted_at IS NULL AND c.status = 'visible')
+              ) DESC,
+              p.published_at DESC NULLS LAST, p.created_at DESC, p.id ASC`
+    case 'newest':
     default:
       return 'ORDER BY p.published_at DESC NULLS LAST, p.created_at DESC, p.id ASC'
   }
@@ -233,6 +251,8 @@ function mapProductRow(row: Record<string, unknown>): PublicProductRow {
     store_logo_url: (row.store_logo_url as string | null) ?? null,
     image_url: (row.image_url as string | null) ?? null,
     image_kind: (row.image_kind as string | null) ?? null,
+    like_count: Number(row.like_count ?? 0),
+    comment_count: Number(row.comment_count ?? 0),
   }
 }
 

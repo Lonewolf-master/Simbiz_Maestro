@@ -46,7 +46,7 @@ const AVAILABILITIES = [
   'made_to_order',
 ] as const
 
-const SORTS: readonly ProductSort[] = ['newest', 'price_asc', 'price_desc', 'popular_placeholder']
+const SORTS: readonly ProductSort[] = ['newest', 'price_asc', 'price_desc', 'popular', 'popular_placeholder']
 const SEARCH_TYPES: readonly SearchType[] = ['products', 'stores', 'all']
 const COLLECTION_KINDS: readonly CollectionKind[] = ['new', 'trending']
 

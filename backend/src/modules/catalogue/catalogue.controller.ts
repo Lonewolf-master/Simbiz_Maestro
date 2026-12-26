@@ -826,8 +826,13 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
         status = query.status
       }
       const { items, total } = await repository.listProductsByStore(context.store.id, { status, page, limit })
+      const thumbs = await repository.productThumbnails(items.map((item) => item.id))
       response.status(200).json({
-        items: items.map(productView),
+        items: items.map((item) => ({
+          ...productView(item),
+          image_url: thumbs.get(item.id)?.url ?? null,
+          image_status: thumbs.get(item.id)?.status ?? null,
+        })),
         total,
         page,
         limit,

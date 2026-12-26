@@ -383,6 +383,8 @@ export interface CatalogueRepository {
   findProductById(id: string): Promise<ProductRecord | null>
   productSlugExists(slug: string, excludeId?: string): Promise<boolean>
   listProductsByStore(storeId: string, options: { status?: ProductStatus | undefined; page: number; limit: number }): Promise<{ items: ProductRecord[]; total: number }>
+  /** Primary (else first) image per product for studio thumbnails, any moderation state. */
+  productThumbnails(productIds: string[]): Promise<Map<string, { url: string | null; status: string }>>
   listVariantsByProduct(productId: string): Promise<ProductVariantRecord[]>
   updateProduct(id: string, fields: UpdateProductFields): Promise<void>
   softDeleteProduct(id: string): Promise<void>
@@ -795,6 +797,21 @@ export function createCatalogueRepository(pool: Pick<Pool, 'query' | 'connect'>)
         [slug, excludeId ?? null],
       )
       return result.rows[0]?.exists === true
+    },
+
+    async productThumbnails(productIds) {
+      const map = new Map<string, { url: string | null; status: string }>()
+      if (productIds.length === 0) return map
+      const result = await pool.query<{ product_id: string; secure_url: string | null; status: string }>(
+        `SELECT DISTINCT ON (pm.product_id) pm.product_id, m.secure_url, m.status
+           FROM product_media pm
+           JOIN media_assets m ON m.id = pm.media_id AND m.deleted_at IS NULL AND m.kind = 'image'
+          WHERE pm.product_id = ANY($1::uuid[])
+          ORDER BY pm.product_id, pm.is_primary DESC, pm.sort_order ASC, pm.created_at ASC`,
+        [productIds],
+      )
+      for (const row of result.rows) map.set(row.product_id, { url: row.secure_url, status: row.status })
+      return map
     },
 
     async listProductsByStore(storeId, options) {

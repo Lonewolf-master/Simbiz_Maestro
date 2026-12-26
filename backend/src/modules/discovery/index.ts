@@ -34,9 +34,9 @@ export interface DiscoveryModuleDeps {
  * - Search uses PostgreSQL FTS (`to_tsvector`/`ts_rank`, 'simple' config) +
  *   pg_trgm similarity — the ODP-0010 proposal, pending decision. Indexes:
  *   migration 0012.
- * - Ranking is honestly minimal: recency + text relevance only;
- *   `popular_placeholder` sort and the `trending` collection alias `new`
- *   until engagement signals exist (TODO-0051).
+ * - Ranking: recency + text relevance for search; the `popular` product
+ *   sort (alias `popular_placeholder`) ranks by all-time engagement and the
+ *   `trending` collection by 14-day engagement decayed by age (DEC-0025).
  * - Metrics write to `daily_discovery_metrics` (date + category + counters;
  *   no query text, identity, or IP — DEC-0011).
  * - T9: emits USER_VIEWED_PRODUCT, USER_SEARCHED_PRODUCT, and
