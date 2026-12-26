@@ -13,8 +13,9 @@ import { useVendor } from '../../app/vendor-context.ts'
 import { useAuth } from '../../app/auth-context.ts'
 import { qk } from '../../app/query.ts'
 import { listVendorPosts, listVendorProducts } from '../api.ts'
-import { formatPrice, PRODUCT_STATUS_LABELS } from '../types.ts'
 import { InsightsSection } from './insights/InsightsSection.tsx'
+import { ProductGrid, ProductGridSkeleton, ProductTable, ViewToggle } from './ProductViews.tsx'
+import { useViewPreference } from './view-preference.ts'
 
 function Kpi({ label, value, icon, to, hint }: { label: string; value: number; icon: IconName; to?: string; hint?: string }) {
   const body = (
@@ -41,10 +42,11 @@ export function StudioOverviewPage() {
   const store = vendor.activeStore
   const totals = vendor.totals
   const storeId = store?.id ?? ''
+  const [recentView, setRecentView] = useViewPreference('studio-overview-recent', 'table')
 
   const recent = useQuery({
     queryKey: [...qk.vendorProducts(storeId), 'recent'],
-    queryFn: () => listVendorProducts(storeId, { page: 1, limit: 5 }),
+    queryFn: () => listVendorProducts(storeId, { page: 1, limit: 6 }),
     enabled: store !== null,
   })
   const statuses = useQuery({
@@ -145,29 +147,21 @@ export function StudioOverviewPage() {
         <section className="studio-card" aria-labelledby="recent-products">
           <div className="studio-card__head">
             <h2 id="recent-products">Recent products</h2>
-            <Link to="/vendor/products" className="section-link">All products <Icon name="chevron-right" size={16} /></Link>
+            <div className="studio-card__tools">
+              <ViewToggle value={recentView} onChange={setRecentView} label="Recent products layout" />
+              <Link to="/vendor/products" className="section-link">All products <Icon name="chevron-right" size={16} /></Link>
+            </div>
           </div>
           {recent.isPending ? (
-            <div className="studio-list">{Array.from({ length: 3 }, (_, index) => <div key={index} className="studio-row shimmer" style={{ height: 64 }} />)}</div>
+            recentView === 'grid'
+              ? <ProductGridSkeleton count={6} compact />
+              : <div className="studio-list">{Array.from({ length: 3 }, (_, index) => <div key={index} className="studio-row shimmer" style={{ height: 64 }} />)}</div>
           ) : (recent.data?.items.length ?? 0) === 0 ? (
             <EmptyBlock icon="package" title="No products yet" body="Add photos, a price and a description — it takes about two minutes." action={<Link to="/vendor/products/new" className="btn btn--primary btn--sm">Add your first product</Link>} />
+          ) : recentView === 'grid' ? (
+            <ProductGrid products={recent.data?.items ?? []} compact label="Recent products" />
           ) : (
-            <ul className="studio-list">
-              {recent.data?.items.map((product) => (
-                <li key={product.id}>
-                  <Link to={`/vendor/products/${product.id}`} className="studio-row">
-                    <span className="studio-thumb">
-                      {product.image_url ? <img src={product.image_url} alt="" /> : <Icon name="image" size={18} />}
-                    </span>
-                    <span className="studio-row__main">
-                      <strong>{product.name}</strong>
-                      <small>{formatPrice({ amount_minor: product.price_minor_units, currency: product.currency })} · updated {timeAgo(product.updated_at)}</small>
-                    </span>
-                    <span className={`chip chip--${product.status}`}>{PRODUCT_STATUS_LABELS[product.status] ?? product.status}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
+            <ProductTable products={recent.data?.items ?? []} compact label="Recent products" />
           )}
         </section>
 

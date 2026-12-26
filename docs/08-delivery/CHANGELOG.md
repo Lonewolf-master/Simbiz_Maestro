@@ -2,6 +2,17 @@
 
 This is an append-only work log for implementation and delivery-document changes. It helps a later agent resume without assuming that uncommitted work was merged. The canonical task list is [`implementation-todo.md`](implementation-todo.md); current setup instructions and required reading order are in [`README.md`](README.md).
 
+## 2026-12-26 — Grid/table toggle in Studio products and Overview
+
+Follows the product owner's request for a choice of layout in the Studio product catalogue and the Overview (FR-0184).
+
+- **Products page.** A Grid / Table toggle sits beside the status filters. Grid shows photo cards with status, price,
+  availability and last update; Table keeps the existing rows.
+- **Overview.** Recent products (now six) get the same toggle in the card header: a three-across grid or a compact
+  table without the Availability and Updated columns.
+- **Remembered choice.** Each screen keeps its own layout on the device (`localStorage`, `simbiz-view:*`); table is
+  the default (Proposed). On phones the toggle shows icons only and the compact table shows the price under the name.
+
 ## 2026-12-26 — Cloudinary upload pipeline connected; 30-second video limit
 
 Follows the product owner's request to connect Cloudinary for testing (DEC-0037, FR-0182, FR-0183, NFR-0078).

@@ -2,7 +2,8 @@
  * Studio products (`/vendor/products`, `/vendor/stores/:storeId/products`).
  *
  * Lists the active store's products (or the store in the URL, which then
- * becomes the active store), filtered by status, paginated. Rows show the
+ * becomes the active store), filtered by status, paginated, as a table or a
+ * grid of cards (the choice is remembered on this device). Both show the
  * primary photo and its moderation state so vendors can see what shoppers
  * will see.
  */
@@ -12,11 +13,12 @@ import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Icon } from '../../components/icons.tsx'
 import { EmptyBlock, ErrorBlock } from '../../components/ui.tsx'
-import { timeAgo } from '../../components/format.ts'
 import { useVendor } from '../../app/vendor-context.ts'
 import { qk } from '../../app/query.ts'
 import { listVendorProducts } from '../api.ts'
-import { AVAILABILITY_LABELS, formatPrice, PRODUCT_STATUS_LABELS, type ProductStatus } from '../types.ts'
+import type { ProductStatus } from '../types.ts'
+import { ProductGrid, ProductGridSkeleton, ProductTable, ViewToggle } from './ProductViews.tsx'
+import { useViewPreference } from './view-preference.ts'
 
 const FILTERS: { value: ProductStatus | ''; label: string }[] = [
   { value: '', label: 'All' },
@@ -35,6 +37,7 @@ export function ProductsPage() {
   const [params, setParams] = useSearchParams()
   const status = (FILTERS.find((filter) => filter.value === params.get('status'))?.value ?? '') as ProductStatus | ''
   const page = Math.max(1, Number(params.get('page') ?? '1') || 1)
+  const [view, setView] = useViewPreference('studio-products', 'table')
 
   // A store in the URL becomes the active store (deep links, switcher).
   const { ownedStore, setActiveStoreId, activeStore } = vendor
@@ -82,17 +85,22 @@ export function ProductsPage() {
         </div>
       </header>
 
-      <div className="pill-row studio-filters" role="tablist" aria-label="Filter by status">
-        {FILTERS.map((filter) => (
-          <button key={filter.value || 'all'} type="button" role="tab" className="pill" aria-selected={status === filter.value} onClick={() => setFilter(filter.value)}>
-            {filter.label}
-          </button>
-        ))}
+      <div className="studio-toolbar">
+        <div className="pill-row studio-filters" role="tablist" aria-label="Filter by status">
+          {FILTERS.map((filter) => (
+            <button key={filter.value || 'all'} type="button" role="tab" className="pill" aria-selected={status === filter.value} onClick={() => setFilter(filter.value)}>
+              {filter.label}
+            </button>
+          ))}
+        </div>
+        <ViewToggle value={view} onChange={setView} label="Product layout" />
       </div>
 
-      <section className="studio-card studio-card--flush" aria-live="polite">
+      <section className={`studio-card${view === 'table' ? ' studio-card--flush' : ''}`} aria-live="polite">
         {products.isPending ? (
-          <div className="studio-list">{Array.from({ length: 5 }, (_, index) => <div key={index} className="studio-row shimmer" style={{ height: 72 }} />)}</div>
+          view === 'grid'
+            ? <ProductGridSkeleton count={8} />
+            : <div className="studio-list">{Array.from({ length: 5 }, (_, index) => <div key={index} className="studio-row shimmer" style={{ height: 72 }} />)}</div>
         ) : products.isError ? (
           <ErrorBlock message="Products could not be loaded." onRetry={() => void products.refetch()} />
         ) : (data?.items.length ?? 0) === 0 ? (
@@ -104,35 +112,7 @@ export function ProductsPage() {
           />
         ) : (
           <>
-            <div className="studio-table" role="table" aria-label="Products">
-              <div className="studio-table__head" role="row">
-                <span role="columnheader">Product</span>
-                <span role="columnheader">Price</span>
-                <span role="columnheader">Availability</span>
-                <span role="columnheader">Status</span>
-                <span role="columnheader">Updated</span>
-              </div>
-              {data?.items.map((product) => (
-                <Link key={product.id} to={`/vendor/products/${product.id}`} className="studio-table__row" role="row">
-                  <span role="cell" className="studio-table__product">
-                    <span className="studio-thumb">
-                      {product.image_url ? <img src={product.image_url} alt="" loading="lazy" /> : <Icon name="image" size={18} />}
-                      {product.image_status === 'pending' ? <span className="studio-thumb__badge" title="Photo awaiting review"><Icon name="clock" size={11} /></span> : null}
-                    </span>
-                    <span className="studio-row__main">
-                      <strong>{product.name}</strong>
-                      <small className="studio-table__mobile-meta">
-                        {formatPrice({ amount_minor: product.price_minor_units, currency: product.currency })} · {AVAILABILITY_LABELS[product.availability]}
-                      </small>
-                    </span>
-                  </span>
-                  <span role="cell" className="nums studio-table__desk">{formatPrice({ amount_minor: product.price_minor_units, currency: product.currency })}</span>
-                  <span role="cell" className="studio-table__desk">{AVAILABILITY_LABELS[product.availability]}</span>
-                  <span role="cell"><span className={`chip chip--${product.status}`}>{PRODUCT_STATUS_LABELS[product.status] ?? product.status}</span></span>
-                  <span role="cell" className="text-faint text-sm studio-table__desk">{timeAgo(product.updated_at)}</span>
-                </Link>
-              ))}
-            </div>
+            {view === 'grid' ? <ProductGrid products={data?.items ?? []} /> : <ProductTable products={data?.items ?? []} />}
             {data && data.total_pages > 1 ? (
               <nav className="pager" aria-label="Pagination">
                 <button type="button" className="btn btn--secondary btn--sm" disabled={page <= 1} onClick={() => setPage(page - 1)}><Icon name="chevron-left" size={16} /> Previous</button>
