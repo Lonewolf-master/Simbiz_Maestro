@@ -3194,6 +3194,8 @@ a.studio-row:hover { background: var(--color-surface-hover); text-decoration: no
 .store-hero__stats dt { color: var(--color-text-muted); font-size: var(--text-xs); }
 .store-hero__stats dd { display: inline-flex; align-items: center; gap: 4px; margin: 0; font-size: var(--text-lg); font-weight: var(--weight-semibold); }
 .store-hero__stats dd svg { color: var(--color-warning); }
+.store-hero__stat-link button { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.store-hero__stat-link button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .store-hero__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .store-hero__actions > .btn { flex: 1 1 auto; }
 .store-hero__about { max-width: 70ch; color: var(--color-text-muted); font-size: var(--text-sm); line-height: 1.6; white-space: pre-line; }
@@ -3222,6 +3224,9 @@ a.studio-row:hover { background: var(--color-surface-hover); text-decoration: no
   font-weight: var(--weight-semibold);
   cursor: pointer;
 }
+.store-tabs__list { display: flex; gap: var(--space-1); }
+.store-tabs__reviews svg { color: var(--color-text-faint); }
+.store-tabs__reviews:hover svg { color: var(--color-warning); }
 .store-tabs button:hover { color: var(--color-text); }
 .store-tabs button[aria-selected="true"] { border-bottom-color: var(--color-text); color: var(--color-text); }
 .store-tabs__count { padding: 0 6px; border-radius: var(--radius-full); background: var(--color-surface-raised); font-size: var(--text-2xs); }
@@ -3270,7 +3275,6 @@ a.studio-row:hover { background: var(--color-surface-hover); text-decoration: no
   .store-hero__share-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 }
 .review-sheet { display: flex; flex-direction: column; gap: var(--space-3); }
-.reviews-inline { max-width: 720px; width: 100%; }
 .not-found { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--space-3); min-height: 55vh; padding: var(--space-8) var(--space-4); text-align: center; }
 .not-found h1 { font-size: var(--text-2xl); font-weight: var(--weight-bold); letter-spacing: -0.02em; }
 .not-found p { max-width: 26rem; color: var(--color-text-muted); }
@@ -3520,7 +3524,6 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; appe
 .review-composer { display: flex; flex-direction: column; gap: var(--space-3); max-height: 52dvh; overflow-y: auto; }
 .review-composer__head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); font-size: var(--text-sm); font-weight: var(--weight-semibold); }
 .review-composer__actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
-.reviews-inline.review-sheet { gap: var(--space-4); }
 @media (min-width: 768px) {
   .drawer--responsive.thread-drawer { height: 100dvh; }
   .thread__scroll { padding: var(--space-4) var(--space-5); }
@@ -3622,8 +3625,7 @@ input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; appe
 }
 .notifications,
 .updates .post-feed,
-.store-posts,
-.reviews-inline { margin-inline: auto; }
+.store-posts { margin-inline: auto; }
 .search-page__field { max-width: none; }
 /* Fade only the backdrop so the sliding panel stays fully opaque. */
 .overlay--drawer { animation: drawer-backdrop-in 260ms ease both; }

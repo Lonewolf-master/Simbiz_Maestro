@@ -2,10 +2,12 @@
  * Public storefront: `/store/:slug`.
  *
  * Header (cover, logo with status ring → /status/:storeId, trust badges,
- * stats, Follow / WhatsApp / Share), then three tabs:
+ * stats, Follow / WhatsApp / Share), then two tabs:
  *   - Products — infinite grid with sort + availability filters;
- *   - Posts    — the store's community posts (photos, videos, announcements);
- *   - Reviews  — store reviews.
+ *   - Posts    — the store's community posts (photos, videos, announcements).
+ * Reviews open in the shared review panel (side panel on desktop, bottom
+ * sheet on phones), the same one product pages use. `?reviews=open` (and the
+ * legacy `?tab=reviews`) opens it directly.
  * People follow and review stores, never other people (DEC-0029). There is no
  * cart or checkout: buyers contact the store on WhatsApp (SRS scope).
  */
@@ -41,11 +43,10 @@ const COPY = {
   viewStatus: 'View status',
 } as const
 
-type Tab = 'products' | 'posts' | 'reviews'
+type Tab = 'products' | 'posts'
 const TABS: { id: Tab; label: string }[] = [
   { id: 'products', label: 'Products' },
   { id: 'posts', label: 'Posts' },
-  { id: 'reviews', label: 'Reviews' },
 ]
 
 const SORT_OPTIONS = [
@@ -111,7 +112,8 @@ function Storefront({ store }: { store: PublicStore }) {
   const queryClient = useQueryClient()
   const [params, setParams] = useSearchParams()
   const tabParam = params.get('tab')
-  const tab: Tab = tabParam === 'posts' || tabParam === 'reviews' ? tabParam : 'products'
+  const tab: Tab = tabParam === 'posts' ? 'posts' : 'products'
+  const reviewsOpen = params.get('reviews') === 'open' || tabParam === 'reviews'
   const [contacting, setContacting] = useState(false)
 
   const engagementKey = ['store-engagement', store.id] as const
@@ -127,6 +129,14 @@ function Storefront({ store }: { store: PublicStore }) {
     const copy = new URLSearchParams(params)
     if (next === 'products') copy.delete('tab')
     else copy.set('tab', next)
+    setParams(copy, { replace: true })
+  }
+
+  const setReviewsOpen = (next: boolean) => {
+    const copy = new URLSearchParams(params)
+    if (copy.get('tab') === 'reviews') copy.delete('tab')
+    if (next) copy.set('reviews', 'open')
+    else copy.delete('reviews')
     setParams(copy, { replace: true })
   }
 
@@ -187,12 +197,14 @@ function Storefront({ store }: { store: PublicStore }) {
           <dl className="store-hero__stats">
             <div><dt>Products</dt><dd className="nums">{formatCount(store.published_product_count)}</dd></div>
             <div><dt>Followers</dt><dd className="nums">{formatCount(engagement.data?.follower_count)}</dd></div>
-            <div>
+            <div className="store-hero__stat-link">
               <dt>Rating</dt>
               <dd className="nums">
-                {engagement.data?.rating_visible && engagement.data.review_average !== null
-                  ? <><Icon name="star" size={14} /> {engagement.data.review_average.toFixed(1)}</>
-                  : '—'}
+                <button type="button" onClick={() => setReviewsOpen(true)} aria-label="Open store reviews">
+                  {engagement.data?.rating_visible && engagement.data.review_average !== null
+                    ? <><Icon name="star" size={14} /> {engagement.data.review_average.toFixed(1)}</>
+                    : '—'}
+                </button>
               </dd>
             </div>
           </dl>
@@ -222,28 +234,48 @@ function Storefront({ store }: { store: PublicStore }) {
         </div>
       </section>
 
-      <div className="store-tabs" role="tablist" aria-label="Store sections">
-        {TABS.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            role="tab"
-            id={`store-tab-${item.id}`}
-            aria-selected={tab === item.id}
-            aria-controls={`store-panel-${item.id}`}
-            onClick={() => selectTab(item.id)}
-          >
-            {item.label}
-            {item.id === 'reviews' && engagement.data ? <span className="store-tabs__count nums">{engagement.data.review_count}</span> : null}
-          </button>
-        ))}
+      <div className="store-tabs">
+        <div className="store-tabs__list" role="tablist" aria-label="Store sections">
+          {TABS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="tab"
+              id={`store-tab-${item.id}`}
+              aria-selected={tab === item.id}
+              aria-controls={`store-panel-${item.id}`}
+              onClick={() => selectTab(item.id)}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        {/* Reviews open the shared review panel rather than a tab panel. */}
+        <button
+          type="button"
+          className="store-tabs__reviews"
+          aria-haspopup="dialog"
+          aria-expanded={reviewsOpen}
+          onClick={() => setReviewsOpen(true)}
+        >
+          <Icon name="star" size={15} />
+          Reviews
+          {engagement.data ? <span className="store-tabs__count nums">{engagement.data.review_count}</span> : null}
+        </button>
       </div>
 
       <div role="tabpanel" id={`store-panel-${tab}`} aria-labelledby={`store-tab-${tab}`} className="store-panel">
         {tab === 'products' ? <StoreProducts slug={store.slug} /> : null}
         {tab === 'posts' ? <StorePosts storeId={store.id} /> : null}
-        {tab === 'reviews' ? <ReviewsSection target="store" targetId={store.id} inline /> : null}
       </div>
+
+      <ReviewsSection
+        target="store"
+        targetId={store.id}
+        open={reviewsOpen}
+        onOpenChange={setReviewsOpen}
+        onChanged={() => void queryClient.invalidateQueries({ queryKey: engagementKey })}
+      />
     </div>
   )
 }

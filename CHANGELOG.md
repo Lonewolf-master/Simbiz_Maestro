@@ -4,6 +4,17 @@ This file summarizes workspace changes. Detailed historical project delivery not
 [`docs/08-delivery/CHANGELOG.md`](./docs/08-delivery/CHANGELOG.md). Entries here describe repository changes only;
 they do not imply product approval or tester acceptance.
 
+## 2026-12-26 — Store reviews in the review panel
+
+Follows the product owner's fourth review (traceability: FR-0170, "Store reviews").
+
+- The storefront's reviews now open in the shared review panel, the same one product pages use: a 20% side panel
+  on desktop and a bottom sheet on phones, with reviews on top and Write a review pinned below. The inline Reviews
+  tab panel is removed.
+- Open it from **Reviews** (with count) in the store tab row, or by tapping the **Rating** figure in the store
+  header. `?reviews=open` links straight to it, and the old `?tab=reviews` links still work.
+- Adding, editing or deleting a store review refreshes the store's rating and count.
+
 ## 2026-12-26 — Guest access and borderless desktop auth
 
 Follows the product owner's third review and the SRS rule that accounts are optional (AC-0011 anonymous browsing,

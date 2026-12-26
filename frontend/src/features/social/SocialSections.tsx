@@ -294,12 +294,20 @@ const RATING_FILTERS = [0, 1, 2, 3, 4, 5] as const
 export function ReviewsSection({
   target,
   targetId,
-  inline = false,
+  open: controlledOpen,
+  onOpenChange,
+  onChanged,
 }: {
   target: 'product' | 'store'
   targetId: string
-  /** Render the list in place (store Reviews tab) instead of behind a sheet. */
-  inline?: boolean
+  /**
+   * Controlled panel state. When given, the caller owns the trigger (e.g. the
+   * storefront's Reviews tab) and no trigger button is rendered here.
+   */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
+  /** Called after a review is added, edited or deleted (refresh counts). */
+  onChanged?: () => void
 }) {
   const navigate = useNavigate()
   const { toast } = useToast()
@@ -312,7 +320,13 @@ export function ReviewsSection({
   const [error, setError] = useState<unknown>(null)
   const [draft, setDraft] = useState<ReviewDraft | null>(null)
   const [busy, setBusy] = useState(false)
-  const [open, setOpen] = useState(false)
+  const [ownOpen, setOwnOpen] = useState(false)
+  const controlled = controlledOpen !== undefined
+  const open = controlled ? controlledOpen : ownOpen
+  const setOpen = (next: boolean) => {
+    if (!controlled) setOwnOpen(next)
+    onOpenChange?.(next)
+  }
 
   const fetchPage = useCallback(
     (targetPage: number, rating: number, append: boolean) => {
@@ -334,7 +348,7 @@ export function ReviewsSection({
   )
 
   useEffect(() => {
-    if (!open && !inline) return
+    if (!open) return
     let cancelled = false
     const params = { page: 1, limit: 10, ...(minRating > 0 ? { min_rating: minRating } : {}) }
     const request = target === 'product'
@@ -351,7 +365,7 @@ export function ReviewsSection({
       })
       .catch((err: unknown) => { if (!cancelled) setError(err) })
     return () => { cancelled = true }
-  }, [target, targetId, minRating, open, inline])
+  }, [target, targetId, minRating, open])
 
   const reload = useCallback(() => { void fetchPage(1, minRating, false) }, [fetchPage, minRating])
 
@@ -379,6 +393,7 @@ export function ReviewsSection({
       }
       setDraft(null)
       reload()
+      onChanged?.()
     } catch (err) {
       toast(err instanceof ApiError ? err.message : COPY.reviewFailed, 'error')
     } finally {
@@ -394,6 +409,7 @@ export function ReviewsSection({
       else await deleteStoreReview(targetId, review.id)
       toast(COPY.reviewDeleted, 'info')
       reload()
+      onChanged?.()
     } catch (err) {
       toast(err instanceof ApiError ? err.message : COPY.reviewFailed, 'error')
     } finally {
@@ -530,22 +546,14 @@ export function ReviewsSection({
     </>
   )
 
-  if (inline) {
-    // In a page (store Reviews tab) the composer leads, then the reviews.
-    return (
-      <section aria-label={COPY.reviewsTitle} className="reviews-inline review-sheet">
-        {toolbar}
-        {composer}
-        {list}
-      </section>
-    )
-  }
   // In the panel the reviews scroll on top and the composer is pinned below.
   return (
     <section aria-label={COPY.reviewsTitle} className="reviews-entry">
-      <button type="button" className="engage-btn" onClick={() => setOpen(true)}>
-        <Icon name="star" size={17} /> <span>Reviews</span>
-      </button>
+      {controlled ? null : (
+        <button type="button" className="engage-btn" onClick={() => setOpen(true)}>
+          <Icon name="star" size={17} /> <span>Reviews</span>
+        </button>
+      )}
       <Drawer open={open} onClose={() => { if (!busy) setOpen(false) }} title={COPY.reviewsTitle} side="responsive" className="thread-drawer">
         <div className="thread">
           <div className="thread__scroll review-sheet">
