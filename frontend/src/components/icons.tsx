@@ -79,6 +79,8 @@ export type IconName =
   | 'tag'
   | 'layout'
   | 'accessibility'
+  | 'shield'
+  | 'flag'
   | 'file-text'
   | 'circle-alert'
   | 'check-circle'
@@ -167,6 +169,13 @@ const PATHS: Record<IconName, ReactNode> = {
   ),
   'layout': (
     <><rect width="7" height="9" x="3" y="3" rx="1" /><rect width="7" height="5" x="14" y="3" rx="1" /><rect width="7" height="9" x="14" y="12" rx="1" /><rect width="7" height="5" x="3" y="16" rx="1" /></>
+  ),
+  'shield': <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />,
+  'flag': (
+    <>
+      <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
+      <line x1="4" x2="4" y1="22" y2="15" />
+    </>
   ),
   'accessibility': (
     <><circle cx="16" cy="4" r="1" /><path d="m18 19 1-7-6 1" /><path d="m5 8 3-3 5.5 3-2.36 3.5" /><path d="M4.24 14.5a5 5 0 0 0 6.88 6" /><path d="M13.76 17.5a5 5 0 0 0-6.88-6" /></>

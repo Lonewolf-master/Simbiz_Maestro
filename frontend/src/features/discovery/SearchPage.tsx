@@ -15,18 +15,18 @@ import type { SearchAllResult } from '../types.ts'
 import { ErrorBlock, ProductGrid, StoreGrid } from '../catalogue/components.tsx'
 
 const COPY = {
-  eyebrow: 'FIND YOUR FAVOURITE',
   title: 'Search',
-  placeholder: 'Search products, stores or keywords...',
-  recentTitle: 'RECENT SEARCHES',
+  placeholder: 'Search products, stores or keywords',
+  recentTitle: 'Recent searches',
   clearRecent: 'Clear',
   productsTitle: 'Products',
   storesTitle: 'Stores',
   noResultsTitle: 'No results for',
   noResultsDescription: 'Try a different spelling, a category name, or browse the explore page.',
-  browseExplore: 'Browse explore',
+  browseExplore: 'Browse Explore',
+  seeAllProducts: 'See all in Explore',
   promptTitle: 'Search Simbiz',
-  promptDescription: 'Find products and stores from vendors across Cameroon.',
+  promptDescription: 'Find products and stores from local vendors. Try a product name, a brand or a store.',
   searching: 'Searching…',
 } as const
 
@@ -122,53 +122,59 @@ export function SearchPage() {
   const showPrompt = debounced === ''
 
   return (
-    <div>
-      <div className="page-heading">
-        <p className="eyebrow">{COPY.eyebrow}</p>
-        <h1>{COPY.title}</h1>
-      </div>
-
-      <form role="search" onSubmit={submit}>
-        <div className="search-bar">
-          <Icon name="search" size={19} />
-          <input
-            autoFocus
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            placeholder={COPY.placeholder}
-            aria-label={COPY.placeholder}
-          />
-          {input !== '' ? (
-            <button type="button" onClick={() => { setInput(''); setParams({}) }} aria-label="Clear search">
-              <Icon name="x" size={16} />
-            </button>
-          ) : null}
+    <div className="search-page">
+      <header className="page-head">
+        <div>
+          <h1>{COPY.title}</h1>
         </div>
+      </header>
+
+      <form role="search" onSubmit={submit} className="search-field search-page__field">
+        <Icon name="search" size={18} />
+        <input
+          type="search"
+          autoFocus
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder={COPY.placeholder}
+          aria-label={COPY.placeholder}
+          enterKeyHint="search"
+        />
+        {input !== '' ? (
+          <button type="button" className="search-field__action" onClick={() => { setInput(''); setParams({}) }} aria-label="Clear search">
+            <Icon name="x" size={16} />
+          </button>
+        ) : null}
       </form>
 
       {showPrompt ? (
-        <div>
-          <EmptyState icon="search" title={COPY.promptTitle} description={COPY.promptDescription} />
+        <>
           {recent.length > 0 ? (
-            <div className="quick-search">
-              <span>{COPY.recentTitle}</span>
-              {recent.map((term) => (
-                <button key={term} type="button" onClick={() => { setInput(term); setParams({ q: term }) }}>
-                  {term}
-                  <Icon name="arrow-right" size={15} />
-                </button>
-              ))}
-              <button type="button" onClick={clearRecent} style={{ justifyContent: 'flex-start' }}>
-                {COPY.clearRecent}
-              </button>
-            </div>
-          ) : null}
-        </div>
+            <section className="section" aria-labelledby="recent-searches">
+              <div className="section-head">
+                <div><h2 id="recent-searches">{COPY.recentTitle}</h2></div>
+                <button type="button" className="section-link text-btn" onClick={clearRecent}>{COPY.clearRecent}</button>
+              </div>
+              <ul className="settings-list">
+                {recent.map((term) => (
+                  <li key={term}>
+                    <button type="button" className="settings-row" onClick={() => { setInput(term); setParams({ q: term }) }}>
+                      <span className="settings-row__icon"><Icon name="clock" size={18} /></span>
+                      <span className="settings-row__text"><strong>{term}</strong></span>
+                      <Icon name="arrow-right" size={16} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : (
+            <EmptyState icon="search" title={COPY.promptTitle} description={COPY.promptDescription} />
+          )}
+        </>
       ) : null}
 
       {!showPrompt && loading ? (
-        <div className="stack" style={{ gap: '1.5rem' }}>
-          <p className="muted small" role="status">{COPY.searching}</p>
+        <div role="status" aria-label={COPY.searching}>
           <ProductGridSkeleton count={6} />
         </div>
       ) : null}
@@ -180,31 +186,38 @@ export function SearchPage() {
           icon="search"
           title={`${COPY.noResultsTitle} “${debounced}”`}
           description={COPY.noResultsDescription}
-          action={<Link to="/explore" className="btn btn--primary btn--md">{COPY.browseExplore}</Link>}
+          action={<Link to="/explore" className="btn btn--secondary btn--md">{COPY.browseExplore}</Link>}
         />
       ) : null}
 
       {!showPrompt && !loading && !error && result && hasResults ? (
-        <div className="stack" style={{ gap: '2rem' }}>
+        <>
+          {result.stores.items.length > 0 ? (
+            <section className="section" aria-labelledby="search-stores">
+              <div className="section-head">
+                <div>
+                  <h2 id="search-stores">{COPY.storesTitle}</h2>
+                  <p>{result.stores.total} found</p>
+                </div>
+              </div>
+              <StoreGrid items={result.stores.items.slice(0, 4)} />
+            </section>
+          ) : null}
           {result.products.items.length > 0 ? (
-            <section aria-label={COPY.productsTitle}>
-              <div className="section-heading" style={{ marginBottom: 10 }}>
-                <h2>{COPY.productsTitle}</h2>
-                <span className="muted small">{result.products.total} found</span>
+            <section className="section" aria-labelledby="search-products">
+              <div className="section-head">
+                <div>
+                  <h2 id="search-products">{COPY.productsTitle}</h2>
+                  <p aria-live="polite">{result.products.total} found</p>
+                </div>
+                <Link to={`/explore?q=${encodeURIComponent(debounced)}`} className="section-link">
+                  {COPY.seeAllProducts} <Icon name="chevron-right" size={16} />
+                </Link>
               </div>
               <ProductGrid items={result.products.items} />
             </section>
           ) : null}
-          {result.stores.items.length > 0 ? (
-            <section aria-label={COPY.storesTitle}>
-              <div className="section-heading" style={{ marginBottom: 10 }}>
-                <h2>{COPY.storesTitle}</h2>
-                <span className="muted small">{result.stores.total} found</span>
-              </div>
-              <StoreGrid items={result.stores.items} />
-            </section>
-          ) : null}
-        </div>
+        </>
       ) : null}
     </div>
   )

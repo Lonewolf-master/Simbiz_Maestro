@@ -13,7 +13,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { Avatar } from '../../components/Cards.tsx'
+import { Avatar } from '../../components/ui.tsx'
 import { Button } from '../../components/Button.tsx'
 import { Input, Select, Textarea } from '../../components/FormControls.tsx'
 import { LoadingBlock } from '../../components/Feedback.tsx'
@@ -23,6 +23,7 @@ import { RatingStars } from '../../components/RatingStars.tsx'
 import { useToast } from '../../components/toast-context.ts'
 import { ApiError } from '../../app/api.ts'
 import { useAuth } from '../../app/auth-context.ts'
+import { useEngagementState, useEngagementToggle } from './engagement.ts'
 import {
   createProductComment,
   createProductReview,
@@ -33,10 +34,6 @@ import {
   listProductComments,
   listProductReviews,
   listStoreReviews,
-  likeProduct,
-  unlikeProduct,
-  followStore,
-  unfollowStore,
   updateProductComment,
   updateProductReview,
   updateStoreReview,
@@ -176,6 +173,8 @@ function ReportContentButton({ targetType, targetId }: { targetType: SocialRepor
 
 /* ---------- Like button ---------- */
 
+/** Likes land on the product (owned by a store), never on a person. State
+ * comes from the shared engagement cache so it is accurate on load. */
 export function LikeButton({
   productId,
   likeCount,
@@ -188,41 +187,33 @@ export function LikeButton({
   const navigate = useNavigate()
   const { toast } = useToast()
   const { status } = useAuth()
-  const [liked, setLiked] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const state = useEngagementState({ products: [productId] })
+  const toggle = useEngagementToggle()
+  const liked = state.likedProduct(productId)
 
-  const toggle = async () => {
-    if (busy) return
-    if (status === 'anonymous') {
+  const onClick = () => {
+    if (status !== 'authenticated') {
       navigate(signInPath(window.location.pathname))
       return
     }
-    setBusy(true)
-    const next = !liked
-    setLiked(next)
-    try {
-      if (next) await likeProduct(productId)
-      else await unlikeProduct(productId)
-      onChanged()
-    } catch (err) {
-      setLiked(!next)
-      toast(err instanceof ApiError ? err.message : COPY.commentFailed, 'error')
-    } finally {
-      setBusy(false)
-    }
+    toggle.mutate({ kind: 'like-product', id: productId, on: !liked }, {
+      onSuccess: onChanged,
+      onError: (err) => toast(err instanceof ApiError ? err.message : COPY.commentFailed, 'error'),
+    })
   }
 
   return (
-    <Button variant="secondary" size="sm" className={`product-like-toggle${liked ? ' is-liked' : ''}`} onClick={toggle} loading={busy} aria-pressed={liked}>
-      <Icon name="heart" size={16} fill={liked ? 'currentColor' : 'none'} />
-      {liked ? COPY.liked : COPY.like}
-      {likeCount !== null ? <span className="muted small">{likeCount}</span> : null}
-    </Button>
+    <button type="button" className="engage-btn engage-btn--like" onClick={onClick} disabled={toggle.isPending} aria-pressed={liked}>
+      <Icon name="heart" size={17} fill={liked ? 'currentColor' : 'none'} />
+      <span>{liked ? COPY.liked : COPY.like}</span>
+      {likeCount !== null ? <span className="engage-btn__count nums">{likeCount}</span> : null}
+    </button>
   )
 }
 
 /* ---------- Follow button ---------- */
 
+/** People follow stores (never other people). */
 export function FollowButton({
   storeId,
   followerCount,
@@ -235,34 +226,25 @@ export function FollowButton({
   const navigate = useNavigate()
   const { toast } = useToast()
   const { status } = useAuth()
-  const [following, setFollowing] = useState(false)
-  const [busy, setBusy] = useState(false)
+  const state = useEngagementState({ stores: [storeId] })
+  const toggle = useEngagementToggle()
+  const following = state.following(storeId)
 
-  const toggle = async () => {
-    if (busy) return
-    if (status === 'anonymous') {
+  const onClick = () => {
+    if (status !== 'authenticated') {
       navigate(signInPath(window.location.pathname))
       return
     }
-    setBusy(true)
-    const next = !following
-    setFollowing(next)
-    try {
-      if (next) await followStore(storeId)
-      else await unfollowStore(storeId)
-      onChanged()
-    } catch (err) {
-      setFollowing(!next)
-      toast(err instanceof ApiError ? err.message : COPY.commentFailed, 'error')
-    } finally {
-      setBusy(false)
-    }
+    toggle.mutate({ kind: 'follow-store', id: storeId, on: !following }, {
+      onSuccess: onChanged,
+      onError: (err) => toast(err instanceof ApiError ? err.message : COPY.commentFailed, 'error'),
+    })
   }
 
   return (
-    <Button variant={following ? 'secondary' : 'primary'} size="sm" onClick={toggle} loading={busy} aria-pressed={following}>
-      {following ? COPY.following : COPY.follow}
-      {followerCount !== null ? <span className="muted small">{COPY.followers(followerCount)}</span> : null}
+    <Button variant={following ? 'secondary' : 'primary'} size="md" onClick={onClick} loading={toggle.isPending} aria-pressed={following}>
+      {following ? <><Icon name="check" size={16} /> {COPY.following}</> : <><Icon name="plus" size={16} /> {COPY.follow}</>}
+      {followerCount !== null ? <span className="engage-btn__count nums">{followerCount}</span> : null}
     </Button>
   )
 }
@@ -367,9 +349,9 @@ export function CommentsSection({
 
   return (
     <section aria-label={COPY.commentsTitle} className="comments-entry">
-      <button type="button" className="detail-comment-trigger" onClick={() => setOpen(true)}>
-        <Icon name="chat" size={16} />
-        {COPY.commentsTitle}{commentCount !== null ? <span>{commentCount}</span> : null}
+      <button type="button" className="engage-btn" onClick={() => setOpen(true)}>
+        <Icon name="chat" size={17} />
+        <span>{COPY.commentsTitle}</span>{commentCount !== null ? <span className="engage-btn__count nums">{commentCount}</span> : null}
       </button>
       <EngagementSheet open={open} onClose={() => { if (!busy) setOpen(false) }} title={COPY.commentsTitle}>
         <div className="comments-sheet">
@@ -438,9 +420,12 @@ const RATING_FILTERS = [0, 1, 2, 3, 4, 5] as const
 export function ReviewsSection({
   target,
   targetId,
+  inline = false,
 }: {
   target: 'product' | 'store'
   targetId: string
+  /** Render the list in place (store Reviews tab) instead of behind a sheet. */
+  inline?: boolean
 }) {
   const navigate = useNavigate()
   const { toast } = useToast()
@@ -475,7 +460,7 @@ export function ReviewsSection({
   )
 
   useEffect(() => {
-    if (!open) return
+    if (!open && !inline) return
     let cancelled = false
     const params = { page: 1, limit: 10, ...(minRating > 0 ? { min_rating: minRating } : {}) }
     const request = target === 'product'
@@ -492,7 +477,7 @@ export function ReviewsSection({
       })
       .catch((err: unknown) => { if (!cancelled) setError(err) })
     return () => { cancelled = true }
-  }, [target, targetId, minRating, open])
+  }, [target, targetId, minRating, open, inline])
 
   const reload = useCallback(() => { void fetchPage(1, minRating, false) }, [fetchPage, minRating])
 
@@ -545,13 +530,8 @@ export function ReviewsSection({
   const isOwn = (review: SocialReview) => user !== null && review.author.user_id === user.id
   const aggregate = data?.aggregate ?? null
 
-  return (
-    <section aria-label={COPY.reviewsTitle} className="reviews-entry">
-      <button type="button" className="detail-review-trigger" onClick={() => setOpen(true)}>
-        <Icon name="star" size={16} fill="currentColor" /> View reviews
-      </button>
-      <EngagementSheet open={open} onClose={() => { if (!busy) setOpen(false) }} title={COPY.reviewsTitle}>
-        <section className="stack social-section review-sheet" style={{ gap: '0.75rem' }}>
+  const body = (
+    <div className="review-sheet">
       <div className="row row--wrap" style={{ gap: '0.5rem', justifyContent: 'flex-end' }}>
         <Select
           value={String(minRating)}
@@ -680,7 +660,19 @@ export function ReviewsSection({
           {COPY.loadMore}
         </Button>
       ) : null}
-        </section>
+    </div>
+  )
+
+  if (inline) {
+    return <section aria-label={COPY.reviewsTitle} className="reviews-inline">{body}</section>
+  }
+  return (
+    <section aria-label={COPY.reviewsTitle} className="reviews-entry">
+      <button type="button" className="engage-btn" onClick={() => setOpen(true)}>
+        <Icon name="star" size={17} /> <span>Reviews</span>
+      </button>
+      <EngagementSheet open={open} onClose={() => { if (!busy) setOpen(false) }} title={COPY.reviewsTitle}>
+        {body}
       </EngagementSheet>
     </section>
   )

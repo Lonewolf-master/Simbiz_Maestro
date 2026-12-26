@@ -780,14 +780,15 @@ textarea.field__control {
 }
 
 .pagination__btn:hover:not(:disabled):not(.pagination__btn--active) {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
+  border-color: var(--color-text-faint);
+  color: var(--color-text);
 }
 
+/* Neutral current page: purple is reserved for primary actions (D2). */
 .pagination__btn--active {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: var(--color-primary-ink);
+  background: var(--color-text);
+  border-color: var(--color-text);
+  color: var(--color-bg);
 }
 
 .pagination__btn:disabled {

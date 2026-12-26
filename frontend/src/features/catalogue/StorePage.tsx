@@ -1,167 +1,140 @@
 /**
- * Store page (T11): `/store/:slug`.
- * Public storefront from `GET /stores/:slug` + `GET /stores/:slug/products`.
- * WhatsApp contact via POST /contact/click. Follow button is a disabled slot —
- * engagement wiring lands in T13; anonymous users get a sign-in prompt.
+ * Public storefront: `/store/:slug`.
+ *
+ * Header (cover, logo with status ring → /status/:storeId, trust badges,
+ * stats, Follow / WhatsApp / Share), then three tabs:
+ *   - Products — infinite grid with sort + availability filters;
+ *   - Posts    — the store's community posts (photos, videos, announcements);
+ *   - Reviews  — store reviews.
+ * People follow and review stores, never other people (DEC-0029). There is no
+ * cart or checkout: buyers contact the store on WhatsApp (SRS scope).
  */
 
-import { useCallback, useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { Select } from '../../components/FormControls.tsx'
-import { EmptyState, ProductGridSkeleton } from '../../components/Feedback.tsx'
+import { useState } from 'react'
+import { Link, useParams, useSearchParams } from 'react-router-dom'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Icon } from '../../components/icons.tsx'
-import { Pagination } from '../../components/Navigation.tsx'
+import { Avatar, EmptyBlock, ErrorBlock as InlineError, ProductGridSkeleton } from '../../components/ui.tsx'
 import { useToast } from '../../components/toast-context.ts'
 import { ApiError } from '../../app/api.ts'
-import { useAuth } from '../../app/auth-context.ts'
-import { getPublicStore, getStoreEngagement, listStoreProducts, listPosts as listStorePostsFeed, recordContactClick } from '../api.ts'
-import type { Availability, EngagementSummary, Page, ProductListItem, PublicStore } from '../types.ts'
+import { qk } from '../../app/query.ts'
+import { useInfiniteFeed } from '../../app/use-infinite-feed.ts'
+import { InfiniteSentinel } from '../../app/infinite.tsx'
+import { getPublicStore, getStoreEngagement, listPosts, listStoreProducts, listStoreStatuses, recordContactClick } from '../api.ts'
+import { localizedName, type Availability, type Post, type ProductListItem, type PublicStore } from '../types.ts'
 import { FollowButton, ReviewsSection } from '../social/SocialSections.tsx'
-import { ErrorBlock, TrustBadges } from './components.tsx'
-import { MaestroProductGrid, PostFeedCard, StoreAvatar } from '../discovery/maestro.tsx'
-import type { Post } from '../types.ts'
+import { PostFeed, PostFeedSkeleton } from '../social/PostCard.tsx'
+import { ProductGrid } from '../discovery/ProductCard.tsx'
+import { TrustBadges } from './components.tsx'
 
 const COPY = {
   notFoundTitle: 'Store not found',
   notFoundDescription: 'This store may have closed or is not publicly listed.',
-  browseAll: 'Browse all products',
-  contactStore: 'Contact store on WhatsApp',
-  contacting: 'Opening WhatsApp…',
-  contactUnavailable: 'This store has not configured WhatsApp yet.',
+  browseAll: 'Browse stores',
+  loadFailed: 'This store could not be loaded. Check your connection and try again.',
+  contactStore: 'Chat on WhatsApp',
+  contacting: 'Opening…',
+  contactUnavailable: 'This store has not set up WhatsApp contact yet.',
   contactFailed: 'Could not start the chat. Please try again.',
-  productsTitle: 'Products',
-  productsSubtitle: (n: number) => `${n} ${n === 1 ? 'product' : 'products'} listed`,
-  sortLabel: 'Sort by',
-  sortNewest: 'Newest',
-  sortPriceAsc: 'Price: low to high',
-  sortPriceDesc: 'Price: high to low',
-  availabilityLabel: 'Availability',
-  anyAvailability: 'Any availability',
-  emptyTitle: 'No products listed yet',
-  emptyDescription: 'This store has not published any products yet.',
-  share: 'Share store',
-  shareCopied: 'Link copied to clipboard.',
-  signInToFollow: 'Sign in to follow stores',
-  reviewsTitle: 'Reviews',
-  locationLabel: 'Location',
-  categoryLabel: 'Category',
-  descriptionTitle: 'About',
+  share: 'Share',
+  shareCopied: 'Store link copied.',
+  viewStatus: 'View status',
 } as const
 
-const SORT_OPTIONS = [
-  { value: 'newest', label: COPY.sortNewest },
-  { value: 'price_asc', label: COPY.sortPriceAsc },
-  { value: 'price_desc', label: COPY.sortPriceDesc },
-] as const
+type Tab = 'products' | 'posts' | 'reviews'
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'products', label: 'Products' },
+  { id: 'posts', label: 'Posts' },
+  { id: 'reviews', label: 'Reviews' },
+]
 
-const AVAILABILITY_OPTIONS = [
-  { value: '', label: COPY.anyAvailability },
-  { value: 'available', label: 'Available' },
-  { value: 'out_of_stock', label: 'Out of stock' },
-  { value: 'temporarily_unavailable', label: 'Temporarily unavailable' },
-  { value: 'made_to_order', label: 'Made to order' },
+const SORT_OPTIONS = [
+  { value: 'newest', label: 'Newest' },
+  { value: 'price_asc', label: 'Price: low to high' },
+  { value: 'price_desc', label: 'Price: high to low' },
 ] as const
+type StoreSort = (typeof SORT_OPTIONS)[number]['value']
+
+const AVAILABILITY_OPTIONS: { value: '' | Availability; label: string }[] = [
+  { value: '', label: 'Any availability' },
+  { value: 'available', label: 'Available' },
+  { value: 'made_to_order', label: 'Made to order' },
+  { value: 'temporarily_unavailable', label: 'Temporarily unavailable' },
+  { value: 'out_of_stock', label: 'Out of stock' },
+]
+
+function formatCount(n: number | null | undefined): string {
+  if (n === null || n === undefined) return '—'
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}K`
+  return String(n)
+}
 
 export function StorePage() {
   const { slug = '' } = useParams<{ slug: string }>()
+  const storeQuery = useQuery({
+    queryKey: ['store', slug],
+    queryFn: () => getPublicStore(slug),
+    retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 2,
+  })
+
+  if (storeQuery.isPending) {
+    return (
+      <div className="page store-page">
+        <div className="store-hero store-hero--loading shimmer" aria-hidden="true" />
+        <ProductGridSkeleton count={8} />
+      </div>
+    )
+  }
+  if (storeQuery.isError) {
+    const notFound = storeQuery.error instanceof ApiError && storeQuery.error.status === 404
+    return (
+      <div className="page store-page">
+        {notFound ? (
+          <EmptyBlock
+            icon="store"
+            title={COPY.notFoundTitle}
+            body={COPY.notFoundDescription}
+            action={<Link to="/explore?tab=stores" className="btn btn--secondary btn--sm">{COPY.browseAll}</Link>}
+          />
+        ) : (
+          <InlineError message={COPY.loadFailed} onRetry={() => void storeQuery.refetch()} />
+        )}
+      </div>
+    )
+  }
+  return <Storefront store={storeQuery.data} />
+}
+
+function Storefront({ store }: { store: PublicStore }) {
   const { toast } = useToast()
-  const { status } = useAuth()
-
-  // Tagged-state pattern: fetch results carry the query key they belong to,
-  // so stale data is derived-away instead of reset synchronously inside the
-  // effect (react-hooks/set-state-in-effect).
-  const [reloadKey, setReloadKey] = useState(0)
-  const storeKey = `${slug}#${reloadKey}`
-  const [storeState, setStoreState] = useState<{
-    key: string
-    data?: PublicStore
-    error?: unknown
-    notFound?: boolean
-  } | null>(null)
-
-  const [sort, setSort] = useState('newest')
-  const [availability, setAvailability] = useState('')
-  const [page, setPage] = useState(1)
-  const productsKey = `${slug}|${sort}|${availability}|${page}#${reloadKey}`
-  const [productsState, setProductsState] = useState<{
-    key: string
-    data?: Page<ProductListItem>
-    error?: unknown
-  } | null>(null)
+  const queryClient = useQueryClient()
+  const [params, setParams] = useSearchParams()
+  const tabParam = params.get('tab')
+  const tab: Tab = tabParam === 'posts' || tabParam === 'reviews' ? tabParam : 'products'
   const [contacting, setContacting] = useState(false)
-  const [engagementState, setEngagementState] = useState<{ id: string; data: EngagementSummary | null } | null>(null)
-  const [engagementKey, setEngagementKey] = useState(0)
-  const [storePosts, setStorePosts] = useState<Post[] | null>(null)
 
-  useEffect(() => {
-    let cancelled = false
-    getPublicStore(slug)
-      .then((data) => { if (!cancelled) setStoreState({ key: storeKey, data }) })
-      .catch((err: unknown) => {
-        if (cancelled) return
-        if (err instanceof ApiError && err.status === 404) setStoreState({ key: storeKey, notFound: true })
-        else setStoreState({ key: storeKey, error: err })
-      })
-    return () => { cancelled = true }
-  }, [slug, storeKey])
+  const engagementKey = ['store-engagement', store.id] as const
+  const engagement = useQuery({ queryKey: engagementKey, queryFn: () => getStoreEngagement(store.id) })
+  const statuses = useQuery({ queryKey: qk.storeStatuses(store.id), queryFn: () => listStoreStatuses(store.id) })
+  const statusItems = statuses.data?.items ?? []
+  const ring = statusItems.length === 0 ? undefined : statusItems.some((item) => item.seen !== true) ? 'unseen' : 'seen'
 
-  useEffect(() => {
-    let cancelled = false
-    listStoreProducts(slug, {
-      sort: sort as 'newest' | 'price_asc' | 'price_desc',
-      availability: (availability || undefined) as Availability | undefined,
-      page,
-      limit: 24,
-    })
-      .then((data) => { if (!cancelled) setProductsState({ key: productsKey, data }) })
-      .catch((err: unknown) => { if (!cancelled) setProductsState({ key: productsKey, error: err }) })
-    return () => { cancelled = true }
-  }, [slug, sort, availability, page, productsKey])
+  const location = [store.location.area, store.location.city].filter(Boolean).join(', ')
+  const hasWhatsApp = Boolean(store.contact.whatsapp_e164)
 
-  const retry = useCallback(() => setReloadKey((k) => k + 1), [])
-
-  const storeCurrent = storeState !== null && storeState.key === storeKey ? storeState : null
-  const store = storeCurrent?.data ?? null
-  const storeError = storeCurrent !== null && 'error' in storeCurrent ? storeCurrent.error : null
-  const notFound = storeCurrent?.notFound === true
-
-  const productsCurrent = productsState !== null && productsState.key === productsKey ? productsState : null
-  const products = productsCurrent?.data ?? null
-  const productsLoading = productsCurrent === null
-  const productsError = productsCurrent !== null && 'error' in productsCurrent ? productsCurrent.error : null
-
-  useEffect(() => {
-    const id = store?.id
-    if (id === undefined) return
-    let cancelled = false
-    getStoreEngagement(id)
-      .then((data) => { if (!cancelled) setEngagementState({ id, data }) })
-      .catch(() => { if (!cancelled) setEngagementState({ id, data: null }) })
-    return () => { cancelled = true }
-  }, [store?.id, engagementKey])
-
-  const engagement = engagementState !== null && engagementState.id === store?.id ? engagementState.data : null
-  const refreshEngagement = useCallback(() => setEngagementKey((k) => k + 1), [])
-
-  useEffect(() => {
-    const id = store?.id
-    if (id === undefined) return
-    let cancelled = false
-    listStorePostsFeed({ store_id: id, limit: 6 })
-      .then((data) => { if (!cancelled) setStorePosts(data.items) })
-      .catch(() => { if (!cancelled) setStorePosts([]) })
-    return () => { cancelled = true }
-  }, [store?.id])
+  const selectTab = (next: Tab) => {
+    const copy = new URLSearchParams(params)
+    if (next === 'products') copy.delete('tab')
+    else copy.set('tab', next)
+    setParams(copy, { replace: true })
+  }
 
   const contactStore = async () => {
-    if (!store || contacting) return
+    if (contacting) return
     setContacting(true)
     try {
-      const result = await recordContactClick({
-        target_type: 'store',
-        target_id: store.id,
-        client_event_id: crypto.randomUUID(),
-      })
+      const result = await recordContactClick({ target_type: 'store', target_id: store.id, client_event_id: crypto.randomUUID() })
       window.open(result.contact_url, '_blank', 'noopener,noreferrer')
     } catch (err) {
       toast(err instanceof ApiError && err.code === 'CONTACT_NOT_CONFIGURED' ? COPY.contactUnavailable : COPY.contactFailed, 'error')
@@ -171,13 +144,13 @@ export function StorePage() {
   }
 
   const share = async () => {
-    const url = `${window.location.origin}/store/${slug}`
+    const url = `${window.location.origin}/store/${store.slug}`
     const nav = navigator as Navigator & { share?: (data: { title: string; url: string }) => Promise<void> }
     if (typeof nav.share === 'function') {
       try {
-        await nav.share({ title: store?.name ?? 'Store', url })
+        await nav.share({ title: store.name, url })
         return
-      } catch { /* fall through */ }
+      } catch { /* cancelled — fall back to copying */ }
     }
     try {
       await navigator.clipboard.writeText(url)
@@ -187,163 +160,152 @@ export function StorePage() {
     }
   }
 
-  if (notFound || (!storeError && !store)) {
-    return (
-      <div className="page--bare">
-        <EmptyState
-          icon="store"
-          title={COPY.notFoundTitle}
-          description={COPY.notFoundDescription}
-          action={<Link to="/explore" className="btn btn--primary btn--md">{COPY.browseAll}</Link>}
-        />
-      </div>
-    )
-  }
-
-  if (storeError) {
-    return (
-      <div className="page--bare">
-        <ErrorBlock error={storeError} onRetry={retry} />
-      </div>
-    )
-  }
-
-  if (!store) {
-    return (
-      <div className="page--bare">
-        <ProductGridSkeleton count={4} />
-      </div>
-    )
-  }
-
-  const locationText = [store.location.area, store.location.city, store.location.country]
-    .filter(Boolean)
-    .join(', ') || null
+  const logo = <Avatar name={store.name} src={store.branding.logo_url} size={88} ring={ring} className="store-hero__logo" />
 
   return (
-    <div>
-      {/* Store header — mockup profile-cover style */}
-      <div className="profile-cover" style={{ marginBottom: 16 }}>
-        <div className="cover-glow" />
-        {store.branding.banner_url ? (
-          <img
-            src={store.branding.banner_url}
-            alt=""
-            style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'cover', opacity: 0.35 }}
-          />
-        ) : null}
-        <div className="profile-identity" style={{ position: 'relative' }}>
-          <span style={{ position: 'relative' }}>
-            <StoreAvatar name={store.name} logoUrl={store.branding.logo_url} big />
-            <span className="verified-stamp" title="Store"><Icon name="check" size={10} /></span>
-          </span>
-          <div style={{ minWidth: 0 }}>
-            <span className="member-label">{COPY.productsSubtitle(store.published_product_count)}</span>
-            <h1 style={{ fontSize: 22 }}>{store.name}</h1>
-            <p>{[store.vendor.business_name, locationText].filter(Boolean).join(' · ') || COPY.locationLabel}</p>
+    <div className="page store-page">
+      <section className="store-hero" aria-labelledby="store-name">
+        <div className="store-hero__cover">
+          {store.branding.banner_url ? <img src={store.branding.banner_url} alt="" /> : null}
+        </div>
+        <div className="store-hero__body">
+          <div className="store-hero__identity">
+            {ring ? (
+              <Link to={`/status/${store.id}`} className="store-hero__logo-link" aria-label={`${COPY.viewStatus}: ${store.name}`}>{logo}</Link>
+            ) : logo}
+            <div className="store-hero__titles">
+              <h1 id="store-name">{store.name}</h1>
+              <p className="store-hero__meta">
+                {store.category ? <span>{localizedName(store.category.names, store.category.slug ?? '')}</span> : null}
+                {location ? <span><Icon name="map-pin" size={14} /> {location}</span> : null}
+                {!store.is_main ? <span>Branch of {store.vendor.business_name}</span> : null}
+              </p>
+              <TrustBadges trust={store.trust} />
+            </div>
           </div>
-        </div>
-        <TrustBadges trust={store.trust} />
-        <div className="profile-stats" style={{ marginTop: 14, marginBottom: 0 }}>
-          <div><strong>{store.published_product_count}</strong><span>Products</span></div>
-          <i />
-          <div><strong>{engagement?.follower_count ?? '—'}</strong><span>Followers</span></div>
-          <i />
-          <div><strong>{engagement?.like_count ?? '—'}</strong><span>Likes</span></div>
-        </div>
-        <div className="detail-actions" style={{ marginTop: 14 }}>
-          <button type="button" className="contact-button" onClick={contactStore} disabled={contacting || !store.contact.whatsapp_e164}>
-            <Icon name="chat" size={17} />
-            {contacting ? COPY.contacting : COPY.contactStore}
-          </button>
-          <button type="button" className="outline-action" onClick={share}>
-            <Icon name="share" size={15} /> {COPY.share}
-          </button>
-          {status === 'anonymous' ? (
-            <Link to={`/auth/sign-in?from=${encodeURIComponent(`/store/${slug}`)}`} className="outline-action" style={{ textDecoration: 'none' }}>
-              {COPY.signInToFollow}
-            </Link>
-          ) : (
+
+          <dl className="store-hero__stats">
+            <div><dt>Products</dt><dd className="nums">{formatCount(store.published_product_count)}</dd></div>
+            <div><dt>Followers</dt><dd className="nums">{formatCount(engagement.data?.follower_count)}</dd></div>
+            <div>
+              <dt>Rating</dt>
+              <dd className="nums">
+                {engagement.data?.rating_visible && engagement.data.review_average !== null
+                  ? <><Icon name="star" size={14} /> {engagement.data.review_average.toFixed(1)}</>
+                  : '—'}
+              </dd>
+            </div>
+          </dl>
+
+          <div className="store-hero__actions">
             <FollowButton
               storeId={store.id}
-              followerCount={engagement?.follower_count ?? null}
-              onChanged={refreshEngagement}
+              followerCount={null}
+              onChanged={() => void queryClient.invalidateQueries({ queryKey: engagementKey })}
             />
-          )}
+            <button
+              type="button"
+              className="btn btn--secondary btn--md"
+              onClick={contactStore}
+              disabled={contacting || !hasWhatsApp}
+              title={hasWhatsApp ? undefined : COPY.contactUnavailable}
+            >
+              <Icon name="chat" size={16} /> {contacting ? COPY.contacting : COPY.contactStore}
+            </button>
+            <button type="button" className="btn btn--ghost btn--md" onClick={share} aria-label={COPY.share}>
+              <Icon name="share" size={16} /> <span className="store-hero__share-label">{COPY.share}</span>
+            </button>
+          </div>
+          {!hasWhatsApp ? <p className="form-note">{COPY.contactUnavailable}</p> : null}
+
+          {store.description ? <p className="store-hero__about">{store.description}</p> : null}
         </div>
-        {!store.contact.whatsapp_e164 ? (
-          <p className="small muted" style={{ marginTop: '0.5rem' }}>{COPY.contactUnavailable}</p>
-        ) : null}
-      </div>
-
-      {store.description ? (
-        <section aria-label={COPY.descriptionTitle} style={{ marginBottom: 16 }}>
-          <h2 style={{ fontSize: 17, marginBottom: 6 }}>{COPY.descriptionTitle}</h2>
-          <p style={{ margin: 0, color: '#b5afc4', fontSize: 12, lineHeight: 1.6, whiteSpace: 'pre-line' }}>{store.description}</p>
-        </section>
-      ) : null}
-
-      {/* Store posts (reels/status updates) */}
-      {storePosts !== null && storePosts.length > 0 ? (
-        <section aria-label="Updates" style={{ marginBottom: 18 }}>
-          <div className="section-heading" style={{ marginBottom: 10 }}>
-            <h2 style={{ fontSize: 17 }}>Updates</h2>
-          </div>
-          <div className="updates-list">
-            {storePosts.map((post) => (
-              <PostFeedCard key={post.id} post={post} />
-            ))}
-          </div>
-        </section>
-      ) : null}
-
-      {/* Products */}
-      <section aria-label={COPY.productsTitle}>
-        <div className="section-heading" style={{ marginBottom: 10 }}>
-          <h2 style={{ fontSize: 17 }}>{COPY.productsTitle}</h2>
-          <span className="text-link" style={{ cursor: 'default' }}>{products ? COPY.productsSubtitle(products.total) : ''}</span>
-        </div>
-        <div className="row row--wrap store-filters" style={{ gap: '0.5rem', marginBottom: 12 }}>
-          <Select value={sort} onChange={(e) => { setSort(e.target.value); setPage(1) }} aria-label={COPY.sortLabel} style={{ width: 'auto' }}>
-            {SORT_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </Select>
-          <Select value={availability} onChange={(e) => { setAvailability(e.target.value); setPage(1) }} aria-label={COPY.availabilityLabel} style={{ width: 'auto' }}>
-            {AVAILABILITY_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </Select>
-        </div>
-
-        {productsLoading ? (
-          <div className="product-grid">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="product-card" style={{ aspectRatio: '0.84' }} />
-            ))}
-          </div>
-        ) : null}
-        {!productsLoading && productsError ? <ErrorBlock error={productsError} onRetry={retry} /> : null}
-        {!productsLoading && !productsError && products && products.items.length === 0 ? (
-          <div className="empty-state">
-            <Icon name="package" size={26} />
-            <strong>{COPY.emptyTitle}</strong>
-            <p>{COPY.emptyDescription}</p>
-          </div>
-        ) : null}
-        {!productsLoading && !productsError && products && products.items.length > 0 ? (
-          <MaestroProductGrid items={products.items} />
-        ) : null}
-        {products && products.total_pages > 1 ? (
-          <div style={{ marginTop: '1.25rem' }}>
-            <Pagination page={products.page} totalPages={products.total_pages} onChange={setPage} />
-          </div>
-        ) : null}
       </section>
 
-      <div style={{ marginTop: 20 }}>
-        <ReviewsSection target="store" targetId={store.id} />
+      <div className="store-tabs" role="tablist" aria-label="Store sections">
+        {TABS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            id={`store-tab-${item.id}`}
+            aria-selected={tab === item.id}
+            aria-controls={`store-panel-${item.id}`}
+            onClick={() => selectTab(item.id)}
+          >
+            {item.label}
+            {item.id === 'reviews' && engagement.data ? <span className="store-tabs__count nums">{engagement.data.review_count}</span> : null}
+          </button>
+        ))}
       </div>
+
+      <div role="tabpanel" id={`store-panel-${tab}`} aria-labelledby={`store-tab-${tab}`} className="store-panel">
+        {tab === 'products' ? <StoreProducts slug={store.slug} /> : null}
+        {tab === 'posts' ? <StorePosts storeId={store.id} /> : null}
+        {tab === 'reviews' ? <ReviewsSection target="store" targetId={store.id} inline /> : null}
+      </div>
+    </div>
+  )
+}
+
+function StoreProducts({ slug }: { slug: string }) {
+  const [sort, setSort] = useState<StoreSort>('newest')
+  const [availability, setAvailability] = useState<'' | Availability>('')
+  const feed = useInfiniteFeed<ProductListItem>({
+    queryKey: ['store-products', slug, sort, availability],
+    fetchPage: (page) => listStoreProducts(slug, { sort, availability: availability || undefined, page, limit: 24 }),
+  })
+
+  return (
+    <>
+      <div className="store-filters">
+        <label className="select-pill">
+          <span className="sr-only">Sort by</span>
+          <select value={sort} onChange={(event) => setSort(event.target.value as StoreSort)}>
+            {SORT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+          <Icon name="chevron-down" size={14} />
+        </label>
+        <label className="select-pill">
+          <span className="sr-only">Availability</span>
+          <select value={availability} onChange={(event) => setAvailability(event.target.value as '' | Availability)}>
+            {AVAILABILITY_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          </select>
+          <Icon name="chevron-down" size={14} />
+        </label>
+      </div>
+      {feed.isPending ? <ProductGridSkeleton count={8} /> : null}
+      {feed.isError ? <InlineError message="Products could not be loaded." onRetry={() => void feed.refetch()} /> : null}
+      {feed.isSuccess && feed.items.length === 0 ? (
+        <EmptyBlock
+          title={availability ? 'No products match this filter' : 'No products listed yet'}
+          body={availability ? 'Try a different availability.' : 'This store has not published any products yet.'}
+        />
+      ) : null}
+      {feed.items.length > 0 ? (
+        <>
+          <ProductGrid items={feed.items} />
+          <InfiniteSentinel hasNextPage={feed.hasNextPage} isFetchingNextPage={feed.isFetchingNextPage} fetchNextPage={feed.fetchNextPage} />
+        </>
+      ) : null}
+    </>
+  )
+}
+
+function StorePosts({ storeId }: { storeId: string }) {
+  const feed = useInfiniteFeed<Post>({
+    queryKey: ['store-posts', storeId],
+    fetchPage: (page) => listPosts({ store_id: storeId, placement: 'community', page, limit: 10 }),
+  })
+  if (feed.isPending) return <PostFeedSkeleton />
+  if (feed.isError) return <InlineError message="Posts could not be loaded." onRetry={() => void feed.refetch()} />
+  if (feed.items.length === 0) {
+    return <EmptyBlock icon="megaphone" title="No posts yet" body="Photos, videos and announcements from this store appear here." />
+  }
+  return (
+    <div className="store-posts">
+      <PostFeed items={feed.items} />
+      <InfiniteSentinel hasNextPage={feed.hasNextPage} isFetchingNextPage={feed.isFetchingNextPage} fetchNextPage={feed.fetchNextPage} />
     </div>
   )
 }

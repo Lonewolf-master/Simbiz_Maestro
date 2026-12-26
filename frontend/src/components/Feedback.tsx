@@ -24,20 +24,19 @@ export function Skeleton({ className = '', style }: { className?: string; style?
   return <div className={`skeleton ${className}`} style={style} aria-hidden="true" />
 }
 
-/** Skeleton grid mimicking maestro product cards while real data loads. */
+/** Skeleton grid matching the product cards while real data loads. */
 export function ProductGridSkeleton({ count = 8 }: { count?: number }) {
   return (
     <div className="product-grid" role="status" aria-label="Loading products">
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="product-card">
-          <Skeleton style={{ aspectRatio: '0.84', borderRadius: 0 }} />
-          <div style={{ padding: '9px 9px 10px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <Skeleton className="skeleton--title" />
-            <Skeleton className="skeleton--text" style={{ width: '45%' }} />
+        <div key={i} className="pcard pcard-skeleton" aria-hidden="true">
+          <div className="pcard__media shimmer" />
+          <div className="pcard__body">
+            <div className="shimmer" style={{ height: 12, width: '92%' }} />
+            <div className="shimmer" style={{ height: 14, width: '45%', marginTop: 6 }} />
           </div>
         </div>
       ))}
-      <span className="visually-hidden">Loading products…</span>
     </div>
   )
 }

@@ -4,10 +4,10 @@
  * (T14). Passwords use the backend policy: min 10 chars, letter + number.
  */
 
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Button } from '../../components/Button.tsx'
-import { Input, Select } from '../../components/FormControls.tsx'
+import { FormField, Input, Select } from '../../components/FormControls.tsx'
 import { Icon } from '../../components/icons.tsx'
 import { ApiError, apiPost } from '../../app/api.ts'
 import { useAuth } from '../../app/auth-context.ts'
@@ -68,12 +68,9 @@ function AuthScreen({ title, subtitle, children }: { title: string; subtitle: st
   return (
     <main className="auth-page">
       <div className="auth-content" role="region" aria-label={title}>
-        <NavLink to="/" className="brand-lockup" aria-label="Simbiz home">
-          <span className="brand-mark" aria-hidden="true"><span>S</span></span>
-          <div>
-            <strong>Simbiz</strong>
-            <span>maestro</span>
-          </div>
+        <NavLink to="/" className="brand auth-brand" aria-label="Simbiz home">
+          <span className="brand__mark" aria-hidden="true">S</span>
+          <span className="brand__name">Simbiz</span>
         </NavLink>
         <h1>{title}</h1>
         <p className="auth-sub">{subtitle}</p>
@@ -83,42 +80,25 @@ function AuthScreen({ title, subtitle, children }: { title: string; subtitle: st
   )
 }
 
-/**
- * The OAuth hand-off deliberately remains client-only until the identity
- * provider callback is configured. The event gives the future integration a
- * stable, framework-neutral hook without pretending authentication succeeded.
- */
-function GoogleAuthButton({ mode }: { mode: 'sign-in' | 'sign-up' }) {
-  const startGoogleAuth = () => {
-    window.dispatchEvent(new CustomEvent('simbiz:google-auth', { detail: { mode } }))
-  }
-
-  return (
-    <button type="button" className="google-auth-button" onClick={startGoogleAuth}>
-      <span className="google-auth-mark" aria-hidden="true">G</span>
-      Continue with Google
-    </button>
-  )
-}
-
-function AuthDivider() {
-  return <div className="auth-divider" role="separator"><span>or continue with email</span></div>
-}
-
-function PasswordInput(props: React.ComponentProps<typeof Input>) {
+function PasswordInput({ label, hint, id, ...props }: React.ComponentProps<typeof Input>) {
   const [visible, setVisible] = useState(false)
+  const autoId = useId()
+  const controlId = id ?? autoId
   return (
-    <div className="password-field">
-      <Input {...props} type={visible ? 'text' : 'password'} />
-      <button
-        type="button"
-        className="password-toggle"
-        onClick={() => setVisible((v) => !v)}
-        aria-label={visible ? COPY.hidePassword : COPY.showPassword}
-      >
-        <Icon name={visible ? 'eye-off' : 'eye'} size={17} />
-      </button>
-    </div>
+    <FormField label={label ?? ''} htmlFor={controlId} hint={hint}>
+      <div className="password-field">
+        <Input {...props} id={controlId} aria-describedby={hint ? `${controlId}-hint` : undefined} type={visible ? 'text' : 'password'} />
+        <button
+          type="button"
+          className="password-toggle"
+          onClick={() => setVisible((v) => !v)}
+          aria-label={visible ? COPY.hidePassword : COPY.showPassword}
+          aria-pressed={visible}
+        >
+          <Icon name={visible ? 'eye-off' : 'eye'} size={17} />
+        </button>
+      </div>
+    </FormField>
   )
 }
 
@@ -126,10 +106,19 @@ function errorMessage(err: unknown): string {
   return err instanceof ApiError ? err.message : COPY.genericError
 }
 
+/** Only same-origin paths ("/x", never "//host") are accepted as targets. */
+function isSafePath(value: string | null | undefined): value is string {
+  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//')
+}
+
+/** Where to go after auth: router state `from`, else `?from=`, else /account. */
 function useRedirectTarget(): string {
   const location = useLocation()
   const state = location.state as { from?: string } | null
-  return state?.from && state.from.startsWith('/') ? state.from : '/account'
+  const query = new URLSearchParams(location.search).get('from')
+  if (isSafePath(state?.from)) return state.from
+  if (isSafePath(query)) return query
+  return '/account'
 }
 
 /* ---------- Sign in ---------- */
@@ -158,8 +147,6 @@ export function SignInPage() {
 
   return (
     <AuthScreen title={COPY.signInTitle} subtitle={COPY.signInSubtitle}>
-      <GoogleAuthButton mode="sign-in" />
-      <AuthDivider />
       <form className="stack" style={{ gap: '1rem' }} onSubmit={submit}>
         <Input
           label={COPY.identifierLabel}
@@ -187,7 +174,7 @@ export function SignInPage() {
       </p>
       <p className="small muted center">
         {COPY.noAccount}{' '}
-        <Link to="/auth/sign-up">{COPY.createAccount}</Link>
+        <Link to="/auth/sign-up" state={{ from: redirectTo }}>{COPY.createAccount}</Link>
       </p>
     </AuthScreen>
   )
@@ -235,8 +222,6 @@ export function SignUpPage() {
 
   return (
     <AuthScreen title={COPY.signUpTitle} subtitle={COPY.signUpSubtitle}>
-      <GoogleAuthButton mode="sign-up" />
-      <AuthDivider />
       <form className="stack" style={{ gap: '1rem' }} onSubmit={submit}>
         <Input
           label={COPY.displayNameLabel}
@@ -300,7 +285,7 @@ export function SignUpPage() {
       </form>
       <p className="small muted center">
         {COPY.haveAccount}{' '}
-        <Link to="/auth/sign-in">{COPY.signInSubmit.toLowerCase()}</Link>
+        <Link to="/auth/sign-in" state={{ from: redirectTo }}>{COPY.signInSubmit.toLowerCase()}</Link>
       </p>
     </AuthScreen>
   )

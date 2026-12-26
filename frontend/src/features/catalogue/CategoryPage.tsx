@@ -21,7 +21,6 @@ import { localizedName } from '../types.ts'
 import { ErrorBlock, ProductGrid } from './components.tsx'
 
 const COPY = {
-  eyebrow: 'SHOP BY CATEGORY',
   products: 'products',
   filters: 'Filters',
   clearFilters: 'Clear filters',
@@ -144,15 +143,7 @@ function FiltersForm({
   const scalarAttributes = filterableAttributes.filter((attr) => attr.type !== 'list')
 
   return (
-    <div className="filter-panel">
-      <div>
-        <span className="field__label">{COPY.sortLabel}</span>
-        <Select value={filters.sort} onChange={(e) => set({ sort: e.target.value })} aria-label={COPY.sortLabel}>
-          {SORT_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </Select>
-      </div>
+    <div className="filter-form">
       <div>
         <span className="field__label">{COPY.availabilityLabel}</span>
         <Select value={filters.availability} onChange={(e) => set({ availability: e.target.value })} aria-label={COPY.availabilityLabel}>
@@ -200,8 +191,8 @@ function FiltersForm({
           ))}
         </div>
       ) : null}
-      <div className="row" style={{ gap: '0.5rem' }}>
-        <Button variant="secondary" size="sm" onClick={() => onChange(DEFAULT_FILTERS)}>
+      <div>
+        <Button variant="ghost" size="sm" onClick={() => onChange(DEFAULT_FILTERS)}>
           {COPY.clearFilters}
         </Button>
       </div>
@@ -341,35 +332,41 @@ export function CategoryPage() {
     || filters.sort !== 'newest'
     || Object.keys(filters.attrs).length > 0
 
+  const activeCount = [filters.minPrice, filters.maxPrice, filters.availability].filter(Boolean).length
+    + Object.keys(filters.attrs).length + (filters.includeSubs ? 0 : 1)
+
   return (
-    <div>
-      <div className="page-heading">
-        <nav className="small muted" aria-label="Breadcrumb" style={{ marginBottom: 6 }}>
-          <Link to="/explore">{COPY.browseAll}</Link>
-          {' / '}
-          <span>{title}</span>
+    <div className="explore category-page">
+      <nav className="pd-crumbs" aria-label="Breadcrumb">
+        <Link to="/explore">Explore</Link>
+        <Icon name="chevron-right" size={14} />
+        <span aria-current="page">{title}</span>
+      </nav>
+      <header className="page-head page-head--stack">
+        <div>
+          <h1>{title}</h1>
+          <p>{category?.description || 'Browse products from stores in this category.'}</p>
+        </div>
+      </header>
+
+      {category && category.children.length > 0 ? (
+        <nav className="pill-row explore-categories" aria-label="Subcategories">
+          {category.children.map((child) => (
+            <Link key={child.id} to={`/category/${child.slug}`} className="pill pill--soft">
+              {localizedName(child.names, child.slug)}
+            </Link>
+          ))}
         </nav>
-        <p className="eyebrow">{COPY.eyebrow}</p>
-        <h1>{title}</h1>
-        {category?.description ? <p>{category.description}</p> : <p>Good things, made close to home.</p>}
-        {category && category.children.length > 0 ? (
-          <div className="category-rail" role="tablist" aria-label="Subcategories" style={{ marginTop: 12 }}>
-            {category.children.map((child) => (
-              <Link key={child.id} to={`/category/${child.slug}`} className="category-chip" style={{ textDecoration: 'none' }}>
-                {localizedName(child.names, child.slug)}
-              </Link>
-            ))}
-          </div>
-        ) : null}
-      </div>
+      ) : null}
 
       {categoryError ? (
         <EmptyState icon="grid" title={COPY.categoryError} action={<Link to="/explore" className="btn btn--secondary btn--md">{COPY.browseAll}</Link>} />
       ) : null}
 
       <div className="explore-layout">
-        <aside className="filter-aside card" aria-label={COPY.filters}>
-          <div className="card__body">
+        <aside className="explore-filters panel" aria-label={COPY.filters}>
+          <div className="panel__head"><h2>{COPY.filters}</h2>{activeCount > 0 ? <span className="text-faint text-xs">{activeCount} active</span> : null}</div>
+          <div className="panel__body">
             <FiltersForm
               filters={filters}
               onChange={updateFilters}
@@ -378,22 +375,31 @@ export function CategoryPage() {
           </div>
         </aside>
 
-        <section aria-label={title} className="stack" style={{ gap: '1rem' }}>
-          <div className="row row--between row--wrap">
-            <p className="muted small" role="status">
-              {products ? COPY.resultCount(products.total) : '…'}
-              {hasActiveFilters ? (
-                <>
-                  {' · '}
-                  <button type="button" className="btn btn--ghost btn--sm" onClick={resetFilters}>
-                    {COPY.clearFilters}
-                  </button>
-                </>
-              ) : null}
-            </p>
-            <Button variant="secondary" size="sm" onClick={() => setDrawerOpen(true)}>
-              <Icon name="filter" size={16} /> {COPY.filters}
-            </Button>
+        <section aria-label={title} className="explore-results">
+          <div className="toolbar">
+            <button type="button" className="btn btn--secondary btn--sm explore-filter-btn" onClick={() => setDrawerOpen(true)}>
+              <Icon name="sliders" size={16} /> {COPY.filters}{activeCount > 0 ? ` · ${activeCount}` : ''}
+            </button>
+            <div className="pill-row" role="group" aria-label={COPY.sortLabel}>
+              {SORT_OPTIONS.map((option) => (
+                <button
+                  key={option.value}
+                  type="button"
+                  className="pill"
+                  aria-pressed={filters.sort === option.value}
+                  onClick={() => updateFilters({ ...filters, sort: option.value, page: 1 })}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="section-head">
+            <div>
+              <h2>{products ? COPY.resultCount(products.total) : 'Products'}</h2>
+            </div>
+            {hasActiveFilters ? <button type="button" className="section-link text-btn" onClick={resetFilters}>{COPY.clearFilters}</button> : null}
           </div>
 
           {loading ? <ProductGridSkeleton count={8} /> : null}
@@ -404,11 +410,11 @@ export function CategoryPage() {
               title={COPY.emptyTitle}
               description={hasActiveFilters ? COPY.emptyFiltered : COPY.emptyDescription}
               action={
-                <div className="row" style={{ gap: '0.5rem', justifyContent: 'center' }}>
+                <div className="not-found__actions">
                   {hasActiveFilters ? (
                     <Button variant="secondary" onClick={resetFilters}>{COPY.clearFilters}</Button>
                   ) : null}
-                  <Link to="/explore" className="btn btn--primary btn--md">{COPY.browseAll}</Link>
+                  <Link to="/explore" className="btn btn--secondary btn--md">{COPY.browseAll}</Link>
                 </div>
               }
             />
@@ -424,11 +430,11 @@ export function CategoryPage() {
       <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} title={COPY.filters}>
         <FiltersForm
           filters={filters}
-          onChange={(next) => { updateFilters(next); setDrawerOpen(false) }}
+          onChange={updateFilters}
           filterableAttributes={category?.filterable_attributes ?? []}
         />
         <div style={{ marginTop: '1rem' }}>
-          <Button block onClick={() => setDrawerOpen(false)}>{COPY.apply}</Button>
+          <Button variant="solid" block onClick={() => setDrawerOpen(false)}>{COPY.apply}</Button>
         </div>
       </Drawer>
     </div>

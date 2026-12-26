@@ -273,6 +273,12 @@ export interface SavedItem {
     name: string
     store_slug: string | null
     store_name: string | null
+    price_minor_units?: number | null
+    currency?: string | null
+    availability?: Availability | null
+    image_url?: string | null
+    /** False once the product is unpublished — shown as "No longer listed". */
+    listed?: boolean
   } | null
 }
 

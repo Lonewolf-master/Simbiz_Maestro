@@ -3,7 +3,6 @@ import { createRoot } from 'react-dom/client'
 import '@fontsource-variable/geist'
 import './index.css'
 import './components/components.css'
-import './styles/maestro.css'
 import './styles/app.css'
 import App from './app/App.tsx'
 

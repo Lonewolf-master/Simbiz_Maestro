@@ -1,8 +1,9 @@
 /**
- * Product detail page (T11 + Maestro redesign): `/product/:slug`.
- * Mockup-faithful layout — hero image with back/save overlays, store row,
- * pricing, rating, accordions (description/details/options), WhatsApp
- * contact CTA, reviews & comments.
+ * Product detail page: `/product/:slug`.
+ * Phones: gallery, then details. Tablet/desktop: gallery and thumbnails on
+ * the left, a sticky buy-box on the right (price, availability, options,
+ * contact the store, save/share), then description, specifications,
+ * availability & pickup, reviews, comments and related products.
  *
  * HARD SCOPE RULE: this page has NO cart, checkout, order, payment, or
  * delivery UI. Transactions happen directly between buyer and vendor
@@ -14,18 +15,21 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '../../components/Button.tsx'
 import { Select, Textarea } from '../../components/FormControls.tsx'
 import { Modal } from '../../components/Modal.tsx'
-import { EmptyState, LoadingBlock } from '../../components/Feedback.tsx'
+import { EmptyState } from '../../components/Feedback.tsx'
 import { Icon } from '../../components/icons.tsx'
 import { RatingStars } from '../../components/RatingStars.tsx'
 import { useToast } from '../../components/toast-context.ts'
 import { ApiError } from '../../app/api.ts'
 import { useAuth } from '../../app/auth-context.ts'
-import { getProduct, getProductEngagement, listProducts, recordContactClick, reportProduct, saveProduct, unsaveProduct } from '../api.ts'
+import { getProduct, getProductEngagement, listProducts, recordContactClick, reportProduct } from '../api.ts'
 import type { Availability, EngagementSummary, ProductDetail, ProductListItem, ProductVariant, RenderedAttribute } from '../types.ts'
 import { AVAILABILITY_LABELS, formatPrice, localizedName } from '../types.ts'
 import { CommentsSection, LikeButton, ReviewsSection } from '../social/SocialSections.tsx'
 import { ErrorBlock, TrustBadges } from './components.tsx'
-import { StoreAvatar } from '../discovery/maestro.tsx'
+import { Avatar } from '../../components/ui.tsx'
+import { ProductGrid } from '../discovery/ProductCard.tsx'
+import { recordRecentlyViewed } from '../discovery/recent.ts'
+import { useEngagementState, useEngagementToggle } from '../social/engagement.ts'
 
 const COPY = {
   backToExplore: 'Explore',
@@ -55,7 +59,7 @@ const COPY = {
   price: 'Price',
   availability: 'Availability',
   disclaimer:
-    'Transactions happen directly between you and the vendor on WhatsApp. Simbiz Maestro does not process payments, hold orders, or arrange delivery.',
+    'You arrange purchase, payment and pickup directly with the store. Simbiz does not process payments, hold orders or arrange delivery.',
   loading: 'Loading product…',
   updatedAt: 'Listing updated',
   ratingLabel: 'Average rating',
@@ -90,15 +94,15 @@ function variantLabel(variant: ProductVariant): string {
 function Accordion({ title, hint, children, defaultOpen = false }: { title: string; hint?: string; children: ReactNode; defaultOpen?: boolean }) {
   const [open, setOpen] = useState(defaultOpen)
   return (
-    <div className="detail-accordion">
-      <button type="button" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
+    <div className={`pd-acc${open ? ' open' : ''}`}>
+      <button type="button" className="pd-acc__head" onClick={() => setOpen((value) => !value)} aria-expanded={open}>
         <span>
           {title}
-          {hint ? <small style={{ display: 'block', color: '#8f89a0', fontSize: 10, fontWeight: 500 }}>{hint}</small> : null}
+          {hint ? <small>{hint}</small> : null}
         </span>
-        <Icon name="chevron-down" size={16} className={open ? 'turned' : ''} />
+        <Icon name="chevron-down" size={18} />
       </button>
-      {open ? <div className="detail-accordion__body">{children}</div> : null}
+      {open ? <div className="pd-acc__body">{children}</div> : null}
     </div>
   )
 }
@@ -125,7 +129,6 @@ export function ProductPage() {
   const [activeMediaPick, setActiveMediaPick] = useState<{ productId: string; index: number } | null>(null)
   const [variantPick, setVariantPick] = useState<{ productId: string; variantId: string } | null>(null)
   const [contacting, setContacting] = useState(false)
-  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle')
   const [reportOpen, setReportOpen] = useState(false)
   const [reportReason, setReportReason] = useState('')
   const [reportDetails, setReportDetails] = useState('')
@@ -164,6 +167,14 @@ export function ProductPage() {
   }, [product?.id, engagementKey])
 
   const engagement = engagementState !== null && engagementState.id === product?.id ? engagementState.data : null
+  const viewer = useEngagementState({ products: product ? [product.id] : [] })
+  const toggle = useEngagementToggle()
+  const saved = product !== null && viewer.savedProduct(product.id)
+
+  // On-device "recently viewed" for Home.
+  useEffect(() => {
+    if (product !== null) recordRecentlyViewed(product)
+  }, [product])
   const refreshEngagement = useCallback(() => setEngagementKey((k) => k + 1), [])
 
   // Related finds: same-category products, excluding the current one.
@@ -173,9 +184,9 @@ export function ProductPage() {
     const id = product?.id
     if (id === undefined || categorySlug === undefined) return
     let cancelled = false
-    listProducts({ category: categorySlug, include_subcategories: true, limit: 5 })
+    listProducts({ category: categorySlug, include_subcategories: true, limit: 9 })
       .then((page) => {
-        if (!cancelled) setRelatedState({ id, items: page.items.filter((item) => item.id !== id).slice(0, 4) })
+        if (!cancelled) setRelatedState({ id, items: page.items.filter((item) => item.id !== id).slice(0, 8) })
       })
       .catch(() => { if (!cancelled) setRelatedState({ id, items: [] }) })
     return () => { cancelled = true }
@@ -226,31 +237,16 @@ export function ProductPage() {
     }
   }
 
-  const toggleSave = async () => {
+  const toggleSave = () => {
     if (!product) return
-    if (status === 'anonymous') {
-      navigate(`/auth/sign-in?from=${encodeURIComponent(`/product/${product.slug}`)}`)
+    if (status !== 'authenticated') {
+      navigate('/auth/sign-in', { state: { from: `/product/${product.slug}` } })
       return
     }
-    if (saveState === 'saved') {
-      try {
-        await unsaveProduct(product.id)
-        setSaveState('idle')
-        toast('Removed from saved items.', 'info')
-      } catch {
-        toast(COPY.contactFailed, 'error')
-      }
-      return
-    }
-    setSaveState('saving')
-    try {
-      await saveProduct(product.id)
-      setSaveState('saved')
-      toast('Saved to your account.', 'success')
-    } catch (err) {
-      setSaveState('idle')
-      toast(err instanceof ApiError ? err.message : COPY.contactFailed, 'error')
-    }
+    toggle.mutate({ kind: 'save-product', id: product.id, on: !saved }, {
+      onSuccess: () => toast(saved ? 'Removed from saved items.' : 'Saved to your list.', 'success'),
+      onError: () => toast('Could not update saved items.', 'error'),
+    })
   }
 
   const share = async () => {
@@ -294,15 +290,21 @@ export function ProductPage() {
 
   if (loading) {
     return (
-      <div className="page--bare">
-        <LoadingBlock label={COPY.loading} />
+      <div className="pd pd--loading" aria-busy="true">
+        <div className="pd-gallery"><div className="pd-hero shimmer" /></div>
+        <div className="pd-info">
+          <div className="shimmer" style={{ height: 14, width: '40%' }} />
+          <div className="shimmer" style={{ height: 28, width: '85%', marginTop: 12 }} />
+          <div className="shimmer" style={{ height: 24, width: '30%', marginTop: 16 }} />
+          <span className="sr-only">{COPY.loading}</span>
+        </div>
       </div>
     )
   }
 
   if (notFound || (!error && !product)) {
     return (
-      <div className="page--bare">
+      <div className="section">
         <EmptyState
           icon="package"
           title={COPY.notFoundTitle}
@@ -315,7 +317,7 @@ export function ProductPage() {
 
   if (error || !product) {
     return (
-      <div className="page--bare">
+      <div className="section">
         <ErrorBlock error={error} onRetry={retry} />
       </div>
     )
@@ -323,214 +325,173 @@ export function ProductPage() {
 
   const categoryName = product.category ? localizedName(product.category.names) : null
   const storeLocation = product.store
-    ? [product.store.location.city, product.store.location.area].filter(Boolean).join(', ') || null
+    ? [product.store.location.area, product.store.location.city].filter(Boolean).join(', ') || null
     : null
+  const canContact = Boolean(product.store?.whatsapp_e164)
 
   return (
-    <div className="detail-page">
-      {/* Hero image */}
-      <div className="detail-image">
-        {heroSrc ? (
-          <img src={heroSrc} alt={product.name} />
-        ) : (
-          <div style={{ display: 'grid', placeItems: 'center', width: '100%', height: '100%', color: '#4a4557' }}>
-            <Icon name="package" size={64} strokeWidth={1.2} />
+    <article className="pd">
+      <nav className="pd-crumbs" aria-label="Breadcrumb">
+        <button type="button" className="top-icon" onClick={() => navigate(-1)} aria-label="Back"><Icon name="arrow-left" size={20} /></button>
+        <Link to="/explore">Explore</Link>
+        {product.category ? (<><Icon name="chevron-right" size={14} /><Link to={`/category/${product.category.slug}`}>{categoryName}</Link></>) : null}
+      </nav>
+
+      <div className="pd-layout">
+        <div className="pd-gallery">
+          <div className="pd-hero">
+            {heroSrc ? (
+              <img src={heroSrc} alt={product.name} />
+            ) : (
+              <span className="pcard__placeholder"><Icon name="package" size={64} strokeWidth={1.2} /></span>
+            )}
+            {media.length > 1 ? (
+              <>
+                <button type="button" className="post-media__nav post-media__nav--prev" aria-label="Previous photo" disabled={activeMedia === 0} onClick={() => setActiveMediaPick({ productId: product.id, index: Math.max(0, activeMedia - 1) })}>
+                  <Icon name="chevron-left" size={18} />
+                </button>
+                <button type="button" className="post-media__nav post-media__nav--next" aria-label="Next photo" disabled={activeMedia >= media.length - 1} onClick={() => setActiveMediaPick({ productId: product.id, index: Math.min(media.length - 1, activeMedia + 1) })}>
+                  <Icon name="chevron-right" size={18} />
+                </button>
+                <span className="pd-hero__count nums">{activeMedia + 1} / {media.length}</span>
+              </>
+            ) : null}
           </div>
-        )}
-        <button type="button" className="detail-back" onClick={() => navigate(-1)} aria-label={COPY.backToExplore}>
-          <Icon name="arrow-left" size={20} />
-        </button>
-        <button
-          type="button"
-          className={`detail-save${saveState === 'saved' ? ' is-saved' : ''}`}
-          onClick={toggleSave}
-          disabled={saveState === 'saving'}
-          aria-pressed={saveState === 'saved'}
-        >
-          <Icon name="bookmark" size={15} fill={saveState === 'saved' ? 'currentColor' : 'none'} />
-          {saveState === 'saved' ? COPY.saved : COPY.save}
-        </button>
-        {media.length > 1 ? (
-          <span className="image-count">
-            <Icon name="image" size={15} /> {activeMedia + 1}/{media.length} {COPY.photos}
-          </span>
-        ) : null}
-      </div>
-
-      {media.length > 1 ? (
-        <div style={{ display: 'flex', gap: 8, overflowX: 'auto', padding: '10px 18px 0', scrollbarWidth: 'none' }}>
-          {media.map((m, i) => (
-            <button
-              key={m.id}
-              type="button"
-              onClick={() => setActiveMediaPick({ productId: product.id, index: i })}
-              aria-label={`Photo ${i + 1}`}
-              style={{
-                flex: '0 0 64px', width: 64, height: 64, borderRadius: 12, overflow: 'hidden',
-                border: i === activeMedia ? '2px solid #a51aff' : '1px solid #2a2934',
-                padding: 0, cursor: 'pointer', background: '#24212a',
-              }}
-            >
-              <img src={m.url} alt="" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-            </button>
-          ))}
-        </div>
-      ) : null}
-
-      <div className="detail-content">
-        {product.store ? (
-          <div className="detail-store">
-            <StoreAvatar name={product.store.name} logoUrl={product.store.logo_url} big />
-            <div>
-              <strong>
-                {product.store.name}
-                {storeLocation ? <span style={{ display: 'block', color: '#8e8799', fontSize: 10, fontWeight: 500 }}>{storeLocation}</span> : null}
-              </strong>
-              <TrustBadges trust={product.store.trust} />
+          {media.length > 1 ? (
+            <div className="pd-thumbs" role="tablist" aria-label="Photos">
+              {media.map((m, i) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={i === activeMedia}
+                  className={`pd-thumb${i === activeMedia ? ' active' : ''}`}
+                  onClick={() => setActiveMediaPick({ productId: product.id, index: i })}
+                  aria-label={`Photo ${i + 1}`}
+                >
+                  <img src={m.url} alt="" loading="lazy" />
+                </button>
+              ))}
             </div>
-            <Link to={`/store/${product.store.slug}`} className="visit-store">
-              Visit store
-            </Link>
-          </div>
-        ) : null}
-
-        <h1>{product.name}</h1>
-
-        <div className="detail-pricing">
-          <strong>{formatPrice(effectivePrice)}</strong>
-          <span style={{ borderRadius: 999, padding: '5px 8px', color: '#ead8ff', background: '#351050', fontSize: 10, fontWeight: 700 }}>
-            {AVAILABILITY_LABELS[effectiveAvailability] ?? effectiveAvailability}
-          </span>
-          {categoryName ? <span style={{ color: '#8e8799', fontSize: 10 }}>{categoryName}</span> : null}
+          ) : null}
         </div>
 
-        {engagement?.rating_visible && (engagement.review_count ?? 0) > 0 ? (
-          <p className="rating-line">
-            <RatingStars value={engagement.review_average ?? 0} size={14} label={COPY.ratingLabel} />
-            <small>{`${(engagement.review_average ?? 0).toFixed(1)} · ${engagement.review_count} ${engagement.review_count === 1 ? 'review' : 'reviews'}`}</small>
-          </p>
-        ) : null}
+        <div className="pd-info">
+          {categoryName ? <p className="eyebrow">{categoryName}</p> : null}
+          <h1 className="pd-title">{product.name}</h1>
 
-        <div className="detail-accordions">
-          <Accordion title="About this product" defaultOpen>
-            <p style={{ margin: 0, color: '#b5afc4', fontSize: 11, lineHeight: 1.6, whiteSpace: 'pre-line' }}>
-              {product.description ?? product.description_excerpt ?? COPY.descriptionEmpty}
+          {engagement?.rating_visible && (engagement.review_count ?? 0) > 0 ? (
+            <p className="pd-rating">
+              <RatingStars value={engagement.review_average ?? 0} size={15} label={COPY.ratingLabel} />
+              <span className="nums">{(engagement.review_average ?? 0).toFixed(1)}</span>
+              <span className="text-muted">· {engagement.review_count} {engagement.review_count === 1 ? 'review' : 'reviews'}</span>
             </p>
-          </Accordion>
-          {product.attributes.length > 0 ? (
-            <Accordion title="Specifications">
-              <table className="attr-table">
-                <tbody>
-                  {product.attributes.map((attr) => (
-                    <tr key={attr.key}>
-                      <th scope="row">{localizedName(attr.label, attr.key)}</th>
-                      <td>{attributeDisplayValue(attr)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </Accordion>
           ) : null}
+
+          <div className="pd-price">
+            <strong className="nums">{formatPrice(effectivePrice)}</strong>
+            <span className="pcard__avail" data-state={effectiveAvailability}>{AVAILABILITY_LABELS[effectiveAvailability] ?? effectiveAvailability}</span>
+          </div>
+
           {product.variants.length > 0 ? (
-            <Accordion title={COPY.optionsTitle} hint="Tap to view">
-              <div className="row row--wrap" style={{ gap: '0.5rem' }} role="radiogroup" aria-label={COPY.optionsTitle}>
+            <div className="pd-options">
+              <span className="field__label">{COPY.optionsTitle}</span>
+              <div className="pill-row pill-row--wrap" role="radiogroup" aria-label={COPY.optionsTitle}>
                 {product.variants.map((v) => (
                   <button
                     key={v.id}
                     type="button"
                     role="radio"
                     aria-checked={selectedVariant?.id === v.id}
-                    className={`category-chip${selectedVariant?.id === v.id ? ' selected' : ''}`}
+                    aria-pressed={selectedVariant?.id === v.id}
+                    className="pill"
                     onClick={() => setVariantPick({ productId: product.id, variantId: v.id })}
-                    style={{ fontSize: 11 }}
                   >
-                    {variantLabel(v)}
-                    {v.price ? ` — ${formatPrice(v.price)}` : ''}
+                    {variantLabel(v)}{v.price ? ` · ${formatPrice(v.price)}` : ''}
                   </button>
                 ))}
               </div>
-            </Accordion>
+            </div>
           ) : null}
-          <Accordion title="Shipping & Availability">
-            <p style={{ margin: 0 }}>
-              {storeLocation ? `Available around ${storeLocation}. ` : ''}
-              Contact the vendor for delivery options and lead times.
-            </p>
-          </Accordion>
-          {product.store ? (
-            <Accordion title="Store information">
-              <p style={{ margin: 0 }}>
-                {product.store.name} is a local goods store on Simbiz Maestro.
-                {categoryName ? ` Listed under ${categoryName}.` : ''}
-              </p>
-            </Accordion>
-          ) : null}
-        </div>
 
-        <div className="detail-actions">
-          <button type="button" className="contact-button" onClick={contactVendor} disabled={contacting || !product.store?.whatsapp_e164}>
-            <Icon name="chat" size={18} />
-            {contacting ? COPY.contacting : COPY.contactVendor}
-          </button>
-          {product.store?.slug ? (
-            <>
-              <Link to={`/store/${product.store.slug}`} className="outline-action" style={{ textDecoration: 'none' }}>
-                <Icon name="store" size={17} /> Visit store
-              </Link>
-              <button type="button" className="detail-share-action" onClick={share}>
+          <div className="pd-actions">
+            <button type="button" className="btn btn--primary btn--lg pd-contact" onClick={contactVendor} disabled={contacting || !canContact}>
+              <Icon name="message" size={18} /> {contacting ? COPY.contacting : 'Contact store on WhatsApp'}
+            </button>
+            <div className="pd-actions__row">
+              <button type="button" className="btn btn--secondary btn--md" onClick={toggleSave} aria-pressed={saved} disabled={toggle.isPending}>
+                <Icon name="bookmark" size={16} fill={saved ? 'currentColor' : 'none'} /> {saved ? COPY.saved : COPY.save}
+              </button>
+              <button type="button" className="btn btn--secondary btn--md" onClick={share}>
                 <Icon name="share" size={16} /> {COPY.share}
               </button>
-            </>
-          ) : (
-            <button type="button" className="outline-action" onClick={share}>
-              <Icon name="share" size={15} /> {COPY.share}
-            </button>
-          )}
-        </div>
-        {!product.store?.whatsapp_e164 ? (
-          <p className="small muted center" style={{ marginTop: '0.5rem' }}>{COPY.contactUnavailable}</p>
-        ) : null}
-        <p className="small muted" style={{ lineHeight: 1.6, marginTop: '0.75rem' }}>{COPY.disclaimer}</p>
-
-        <div className="row row--wrap" style={{ gap: '0.5rem', marginTop: '0.75rem' }}>
-          <LikeButton productId={product.id} likeCount={engagement?.like_count ?? null} onChanged={refreshEngagement} />
-          <CommentsSection
-            productId={product.id}
-            commentCount={engagement?.comment_count ?? null}
-            initialOpen={(location.state as { openComments?: boolean } | null)?.openComments === true}
-          />
-          <ReviewsSection target="product" targetId={product.id} />
-        </div>
-
-        {related.length > 0 ? (
-          <div className="detail-related">
-            <div className="section-heading">
-              <h2>Related finds</h2>
-              <Link to="/explore" className="text-link">See all <Icon name="arrow-right" size={15} /></Link>
             </div>
-            <div className="related-list">
-              {related.map((item) => (
-                <Link key={item.id} to={item.share_url !== '' ? item.share_url : `/product/${item.slug}`} className="related-card" style={{ textDecoration: 'none' }}>
-                  {item.image_url ? <img src={item.image_url} alt={item.name} loading="lazy" /> : <span />}
-                  <strong>{item.name}</strong>
-                  <span>{formatPrice(item.price)}</span>
-                </Link>
-              ))}
-            </div>
+            {!canContact ? <p className="form-note"><Icon name="info" size={14} /> {COPY.contactUnavailable}</p> : null}
           </div>
-        ) : null}
+
+          <div className="pd-social">
+            <LikeButton productId={product.id} likeCount={engagement?.like_count ?? null} onChanged={refreshEngagement} />
+            <CommentsSection
+              productId={product.id}
+              commentCount={engagement?.comment_count ?? null}
+              initialOpen={(location.state as { openComments?: boolean } | null)?.openComments === true}
+            />
+            <ReviewsSection target="product" targetId={product.id} />
+          </div>
+
+          {product.store ? (
+            <Link to={`/store/${product.store.slug}`} className="pd-store">
+              <Avatar name={product.store.name} src={product.store.logo_url} size={48} />
+              <span className="pd-store__text">
+                <strong>{product.store.name}</strong>
+                <small>{storeLocation ?? 'Local store'}</small>
+                <TrustBadges trust={product.store.trust} />
+              </span>
+              <span className="btn btn--secondary btn--sm">Visit store</span>
+            </Link>
+          ) : null}
+
+          <div className="pd-accs">
+            <Accordion title="About this product" defaultOpen>
+              <p className="pd-text">{product.description ?? product.description_excerpt ?? COPY.descriptionEmpty}</p>
+            </Accordion>
+            {product.attributes.length > 0 ? (
+              <Accordion title="Specifications">
+                <dl className="pd-specs">
+                  {product.attributes.map((attr) => (
+                    <div key={attr.key}>
+                      <dt>{localizedName(attr.label, attr.key)}</dt>
+                      <dd>{attributeDisplayValue(attr)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </Accordion>
+            ) : null}
+            <Accordion title="Availability & pickup">
+              <p className="pd-text">
+                {AVAILABILITY_LABELS[effectiveAvailability] ?? effectiveAvailability}.
+                {storeLocation ? ` The store is based in ${storeLocation}.` : ''} Message the store to confirm stock and agree on pickup or delivery between you.
+              </p>
+            </Accordion>
+          </div>
+
+          <p className="pd-disclaimer"><Icon name="shield" size={14} /> {COPY.disclaimer}</p>
+          <div className="pd-meta">
+            {product.freshness.updated_at ? <span>{COPY.updatedAt} {new Date(product.freshness.updated_at).toLocaleDateString()}</span> : <span />}
+            <button type="button" className="text-btn" onClick={() => setReportOpen(true)}><Icon name="flag" size={13} /> {COPY.report}</button>
+          </div>
+        </div>
       </div>
 
-      <div className="detail-content" style={{ paddingTop: 0 }}>
-        {product.freshness.updated_at ? (
-          <p className="small faint">
-            {COPY.updatedAt}: {new Date(product.freshness.updated_at).toLocaleDateString()}
-          </p>
-        ) : null}
-        <button type="button" className="detail-report-link" onClick={() => setReportOpen(true)}>
-          {COPY.report}
-        </button>
-      </div>
+      {related.length > 0 ? (
+        <section className="section" aria-labelledby="related-title">
+          <div className="section-head">
+            <h2 id="related-title">More like this</h2>
+            {product.category ? <Link to={`/category/${product.category.slug}`} className="section-link">See all <Icon name="chevron-right" size={16} /></Link> : null}
+          </div>
+          <ProductGrid items={related} layout="rail" />
+        </section>
+      ) : null}
 
       <Modal
         open={reportOpen}
@@ -546,25 +507,15 @@ export function ProductPage() {
         }
       >
         <div className="stack" style={{ gap: '1rem' }}>
-          <Select
-            label={COPY.reportReasonLabel}
-            required
-            value={reportReason}
-            onChange={(e) => setReportReason(e.target.value)}
-          >
+          <Select label={COPY.reportReasonLabel} required value={reportReason} onChange={(e) => setReportReason(e.target.value)}>
             <option value="">{COPY.reportReasonPlaceholder}</option>
             {REPORT_REASONS.map((r) => (
               <option key={r} value={r}>{r}</option>
             ))}
           </Select>
-          <Textarea
-            label={COPY.reportDetailsLabel}
-            rows={3}
-            value={reportDetails}
-            onChange={(e) => setReportDetails(e.target.value)}
-          />
+          <Textarea label={COPY.reportDetailsLabel} rows={3} value={reportDetails} onChange={(e) => setReportDetails(e.target.value)} />
         </div>
       </Modal>
-    </div>
+    </article>
   )
 }
