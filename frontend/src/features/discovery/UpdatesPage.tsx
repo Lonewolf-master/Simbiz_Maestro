@@ -1,364 +1,239 @@
 /**
- * Updates page (Maestro redesign): `/updates`.
- * Mirrors the reference UpdatesView — segmented Status/Chats control, "My
- * Status" rail (stores with recent posts + create shortcut), searchable
- * store/conversation rows, follow-more CTA. Real notifications and the
- * community posts feed are kept as additional sections.
+ * Updates (`/updates`) — what the stores you follow have been up to.
+ *
+ * 1. Status rail: a "My status" / "Add status" bubble first (vendors publish
+ *    through their active store; shoppers are invited to open a store — D1),
+ *    then followed stores with a live status, unseen first.
+ * 2. Community: "New products" (grouped by day) and "Posts", each scoped to
+ *    Following or Everyone, paginated.
+ *
+ * Notifications moved to their own page (`/notifications`). There are no
+ * chats: Simbiz is business-only and contact happens through the store's own
+ * channels (BR-013, D1).
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { Icon } from '../../components/icons.tsx'
+import { Avatar, EmptyBlock, ErrorBlock, ProductGridSkeleton } from '../../components/ui.tsx'
 import { useAuth } from '../../app/auth-context.ts'
+import { useVendor } from '../../app/vendor-context.ts'
+import { qk } from '../../app/query.ts'
+import { useInfiniteFeed } from '../../app/use-infinite-feed.ts'
+import { InfiniteSentinel } from '../../app/infinite.tsx'
 import {
-  listNotifications,
+  listFollowingPosts,
+  listFollowingProducts,
+  listFollowingStatuses,
   listPosts,
-  markAllNotificationsRead,
-  markNotificationRead,
+  listProducts,
+  listStoreStatuses,
 } from '../api.ts'
-import type { AppNotification, Post } from '../types.ts'
-import { PostFeedCard, StoreAvatar } from './maestro.tsx'
+import type { Post, ProductListItem } from '../types.ts'
+import { PostFeed, PostFeedSkeleton } from '../social/PostCard.tsx'
+import { ProductGrid } from './ProductCard.tsx'
 
-const COPY = {
-  eyebrow: 'YOUR COMMUNITY',
-  title: 'Updates',
-  statusTab: 'Status',
-  chatsTab: 'Chats',
-  myStatus: 'My Status',
-  seeAll: 'See all',
-  postStatus: 'Post status',
-  storesHeading: 'Stores',
-  conversationsHeading: 'Conversations',
-  searchStores: 'Search your stores...',
-  notificationsTitle: 'Notifications',
-  notificationsEmpty: 'You’re all caught up.',
-  signInTitle: 'Sign in to see your updates',
-  signInBody: 'Follow stores and interact with posts to get personalized updates here.',
-  signInCta: 'Sign in',
-  markAllRead: 'Mark all read',
-  feedTitle: 'Community',
-  feedEmpty: 'No posts yet — vendors will share updates here.',
-  noStores: 'No store updates yet.',
-  followMoreTitle: 'Follow more stores',
-  followMoreSubtitle: 'Discover amazing products and deals',
-  followMoreCta: 'Explore',
-  loadError: 'Could not load updates.',
-} as const
+type Tab = 'products' | 'posts'
+type Scope = 'following' | 'everyone'
 
-type Tagged<T> = { key: number; data?: T; error?: unknown }
-
-function timeAgo(iso: string): string {
-  const then = new Date(iso).getTime()
-  if (Number.isNaN(then)) return ''
-  const mins = Math.floor((Date.now() - then) / 60_000)
-  if (mins < 1) return 'now'
-  if (mins < 60) return `${mins}m`
-  const hours = Math.floor(mins / 60)
-  if (hours < 24) return `${hours}h`
-  const days = Math.floor(hours / 24)
-  if (days < 7) return `${days}d`
-  return new Date(iso).toLocaleDateString()
+function dayLabel(iso: string): string {
+  const date = new Date(iso)
+  const today = new Date()
+  const startOf = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime()
+  const diff = Math.round((startOf(today) - startOf(date)) / 86_400_000)
+  if (diff === 0) return 'Today'
+  if (diff === 1) return 'Yesterday'
+  if (diff < 7) return date.toLocaleDateString(undefined, { weekday: 'long' })
+  return date.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: today.getFullYear() === date.getFullYear() ? undefined : 'numeric' })
 }
 
-function notificationText(notification: AppNotification): { title: string; body: string } {
-  const pick = (record: Record<string, string>) => record.en ?? record.fr ?? Object.values(record)[0] ?? ''
-  return { title: pick(notification.title), body: pick(notification.body) }
+function groupByDay(items: ProductListItem[]): { label: string; items: ProductListItem[] }[] {
+  const groups: { label: string; items: ProductListItem[] }[] = []
+  for (const item of items) {
+    const label = dayLabel(item.published_at ?? item.created_at ?? new Date().toISOString())
+    const last = groups[groups.length - 1]
+    if (last !== undefined && last.label === label) last.items.push(item)
+    else groups.push({ label, items: [item] })
+  }
+  return groups
 }
 
-function NotificationRow({ notification, onRead }: { notification: AppNotification; onRead: (id: string) => void }) {
+function StatusRail() {
   const navigate = useNavigate()
-  const text = notificationText(notification)
-  const unread = notification.read_at === null
+  const { status } = useAuth()
+  const vendor = useVendor()
+  const signedIn = status === 'authenticated'
+  const store = vendor.activeStore
+
+  const following = useQuery({
+    queryKey: qk.followingStatuses,
+    queryFn: listFollowingStatuses,
+    enabled: signedIn,
+    refetchInterval: 120_000,
+  })
+  const mine = useQuery({
+    queryKey: qk.storeStatuses(store?.id ?? 'none'),
+    queryFn: () => listStoreStatuses(store?.id ?? ''),
+    enabled: store !== null,
+  })
+  const myCount = mine.data?.items.length ?? 0
+  const groups = (following.data?.groups ?? []).filter((group) => group.store.id !== store?.id)
+
+  const openMine = () => {
+    if (store === null) {
+      window.dispatchEvent(new Event('simbiz:create'))
+      return
+    }
+    navigate(myCount > 0 ? `/status/${store.id}` : '/create/status')
+  }
+
   return (
-    <button
-      type="button"
-      className="update-row"
-      onClick={() => {
-        if (unread) onRead(notification.id)
-        if (notification.link) navigate(notification.link)
-      }}
-      style={{ opacity: unread ? 1 : 0.65 }}
-    >
-      <span className="update-avatar">
-        <Icon name={notification.type.includes('comment') ? 'chat' : notification.type.includes('follow') ? 'user' : 'bell'} size={18} />
-        {unread ? <i /> : null}
-      </span>
-      <span className="update-copy">
-        <strong>{text.title || notification.type}</strong>
-        {text.body !== '' ? <span>{text.body}</span> : null}
-      </span>
-      <span className="update-trailing">
-        <small>{timeAgo(notification.created_at)}</small>
-        {unread ? <b>•</b> : null}
-      </span>
-      <Icon name="chevron-right" size={19} className="update-chevron" />
-    </button>
+    <section className="section" aria-labelledby="status-title">
+      <div className="section-head">
+        <div>
+          <h2 id="status-title">Status</h2>
+          <p>Disappears after 24 hours</p>
+        </div>
+        {store !== null ? (
+          <Link to="/create/status" className="btn btn--secondary btn--sm"><Icon name="plus" size={16} /> New status</Link>
+        ) : null}
+      </div>
+      <div className="story-rail" role="list">
+        <div role="listitem">
+          <button type="button" className="story" onClick={openMine}>
+            <span style={{ position: 'relative' }}>
+              {store !== null ? (
+                <Avatar name={store.name} src={store.logo_url} size={64} ring={myCount > 0 ? 'seen' : undefined} />
+              ) : (
+                <span className="story__placeholder"><Icon name="circle-dashed" size={30} /></span>
+              )}
+              {myCount === 0 ? <span className="story__add"><Icon name="plus" size={14} /></span> : null}
+            </span>
+            <span className="story__label">{store !== null ? (myCount > 0 ? 'My status' : 'Add status') : 'Add status'}</span>
+          </button>
+        </div>
+        {following.isPending && signedIn ? (
+          Array.from({ length: 4 }, (_, index) => (
+            <div key={index} role="listitem" className="story" aria-hidden="true">
+              <span className="shimmer" style={{ width: 68, height: 68, borderRadius: '50%' }} />
+              <span className="shimmer" style={{ width: 48, height: 10 }} />
+            </div>
+          ))
+        ) : (
+          groups.map((group) => (
+            <div key={group.store.id} role="listitem">
+              <Link to={`/status/${group.store.id}?from=following`} className="story" aria-label={`${group.store.name ?? 'Store'} status${group.has_unseen ? ', new' : ''}`}>
+                <Avatar name={group.store.name} src={group.store.logo_url} size={64} ring={group.has_unseen ? 'unseen' : 'seen'} />
+                <span className="story__label">{group.store.name}</span>
+              </Link>
+            </div>
+          ))
+        )}
+      </div>
+      {!signedIn ? (
+        <p className="text-muted text-sm">
+          <Link to="/auth/sign-in" state={{ from: '/updates' }}>Sign in</Link> and follow stores to see their statuses here.
+        </p>
+      ) : following.isSuccess && groups.length === 0 ? (
+        <p className="text-muted text-sm">No new statuses from stores you follow. <Link to="/explore?tab=stores">Find stores to follow</Link></p>
+      ) : null}
+    </section>
   )
 }
 
-interface StoreUpdate {
-  id: string
-  slug: string | null
-  name: string | null
-  logo_url: string | null
-  text: string
-  time: string
+function CommunityProducts({ scope }: { scope: Scope }) {
+  const feed = useInfiniteFeed<ProductListItem>({
+    queryKey: scope === 'following' ? [...qk.followingProducts, 'updates'] : [...qk.products({ sort: 'newest' }), 'updates'],
+    fetchPage: (page) => (scope === 'following' ? listFollowingProducts(page, 12) : listProducts({ sort: 'newest', page, limit: 12 })),
+  })
+  const groups = useMemo(() => groupByDay(feed.items), [feed.items])
+
+  if (feed.isPending) return <ProductGridSkeleton count={8} />
+  if (feed.isError) return <ErrorBlock message="New products could not be loaded." onRetry={() => void feed.refetch()} />
+  if (feed.items.length === 0) {
+    return scope === 'following' ? (
+      <EmptyBlock icon="store" title="Nothing new from your stores" body="Follow more stores to see their new products here every day." action={<Link to="/explore?tab=stores" className="btn btn--secondary btn--sm">Discover stores</Link>} />
+    ) : (
+      <EmptyBlock title="No products yet" />
+    )
+  }
+  return (
+    <>
+      {groups.map((group) => (
+        <div key={group.label} className="day-group">
+          <h3 className="day-group__label">{group.label}</h3>
+          <ProductGrid items={group.items} />
+        </div>
+      ))}
+      <InfiniteSentinel hasNextPage={feed.hasNextPage} isFetchingNextPage={feed.isFetchingNextPage} fetchNextPage={feed.fetchNextPage} />
+      {!feed.hasNextPage ? <p className="end-note">You’re all caught up.</p> : null}
+    </>
+  )
+}
+
+function CommunityPosts({ scope }: { scope: Scope }) {
+  const feed = useInfiniteFeed<Post>({
+    queryKey: scope === 'following' ? [...qk.followingPosts] : [...qk.communityPosts],
+    fetchPage: (page) => (scope === 'following' ? listFollowingPosts(page, 10) : listPosts({ placement: 'community', page, limit: 10 })),
+  })
+  if (feed.isPending) return <PostFeedSkeleton />
+  if (feed.isError) return <ErrorBlock message="Posts could not be loaded." onRetry={() => void feed.refetch()} />
+  if (feed.items.length === 0) {
+    return scope === 'following' ? (
+      <EmptyBlock icon="megaphone" title="No posts from your stores yet" body="Stores you follow share photos, videos and announcements here." action={<Link to="/explore?tab=stores" className="btn btn--secondary btn--sm">Discover stores</Link>} />
+    ) : (
+      <EmptyBlock icon="megaphone" title="No posts yet" body="Store announcements, photos and videos appear here." />
+    )
+  }
+  return (
+    <>
+      <PostFeed items={feed.items} />
+      <InfiniteSentinel hasNextPage={feed.hasNextPage} isFetchingNextPage={feed.isFetchingNextPage} fetchNextPage={feed.fetchNextPage} />
+      {!feed.hasNextPage ? <p className="end-note">You’re all caught up.</p> : null}
+    </>
+  )
 }
 
 export function UpdatesPage() {
   const { status } = useAuth()
-  const authed = status === 'authenticated'
-  const [mode, setMode] = useState<'Status' | 'Chats'>('Status')
-  const [search, setSearch] = useState('')
-  const [reloadKey] = useState(0)
-  const [postsState, setPostsState] = useState<Tagged<Post[]> | null>(null)
-  const [notificationsState, setNotificationsState] = useState<Tagged<{ items: AppNotification[]; unread_count: number }> | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    listPosts({ limit: 30 })
-      .then((data) => { if (!cancelled) setPostsState({ key: reloadKey, data: data.items }) })
-      .catch((err: unknown) => { if (!cancelled) setPostsState({ key: reloadKey, error: err }) })
-    if (authed) {
-      listNotifications(1, 30)
-        .then((data) => { if (!cancelled) setNotificationsState({ key: reloadKey, data: { items: data.items, unread_count: data.unread_count } }) })
-        .catch((err: unknown) => { if (!cancelled) setNotificationsState({ key: reloadKey, error: err }) })
-    }
-    return () => { cancelled = true }
-  }, [reloadKey, authed])
-
-  const posts = useMemo(
-    () => (postsState !== null && postsState.key === reloadKey ? postsState.data ?? [] : []),
-    [postsState, reloadKey],
-  )
-  const notifications = notificationsState !== null && notificationsState.key === reloadKey
-    ? notificationsState.data ?? null
-    : null
-
-  // Latest post per store powers both the status rail and the store rows.
-  const storeUpdates = useMemo<StoreUpdate[]>(() => {
-    const seen = new Map<string, StoreUpdate>()
-    for (const post of posts) {
-      const key = post.store.id
-      if (seen.has(key)) continue
-      seen.set(key, {
-        id: key,
-        slug: post.store.slug,
-        name: post.store.name,
-        logo_url: post.store.logo_url,
-        text: post.body !== '' ? post.body : 'Shared a new post',
-        time: timeAgo(post.created_at),
-      })
-    }
-    const query = search.trim().toLowerCase()
-    return [...seen.values()]
-      .filter((item) => query === '' || (item.name ?? '').toLowerCase().includes(query))
-      .slice(0, 20)
-  }, [posts, search])
-
-  const markRead = async (id: string) => {
-    setNotificationsState((state) => {
-      if (state === null || !('data' in state) || state.data === undefined) return state
-      return {
-        ...state,
-        data: {
-          ...state.data,
-          items: state.data.items.map((item) => (item.id === id ? { ...item, read_at: new Date().toISOString() } : item)),
-          unread_count: Math.max(0, state.data.unread_count - 1),
-        },
-      }
-    })
-    try {
-      await markNotificationRead(id)
-    } catch { /* optimistic update stands */ }
-  }
-
-  const markAll = async () => {
-    setNotificationsState((state) => {
-      if (state === null || !('data' in state) || state.data === undefined) return state
-      return {
-        ...state,
-        data: {
-          ...state.data,
-          items: state.data.items.map((item) => ({ ...item, read_at: item.read_at ?? new Date().toISOString() })),
-          unread_count: 0,
-        },
-      }
-    })
-    try {
-      await markAllNotificationsRead()
-    } catch { /* optimistic update stands */ }
-  }
-
-  const openCreate = () => window.dispatchEvent(new CustomEvent('simbiz:create'))
+  const signedIn = status === 'authenticated'
+  const [tab, setTab] = useState<Tab>('products')
+  const [scopeChoice, setScope] = useState<Scope>('following')
+  const scope: Scope = signedIn ? scopeChoice : 'everyone'
 
   return (
-    <div>
-      <div className="page-heading updates-title">
+    <div className="updates">
+      <header className="page-head">
         <div>
-          <p className="eyebrow">{COPY.eyebrow}</p>
-          <h1>{COPY.title}</h1>
+          <h1>Updates</h1>
+          <p>Statuses, new products and posts from local stores.</p>
         </div>
-        <div className="segmented" role="tablist" aria-label="Updates view">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'Status'}
-            className={mode === 'Status' ? 'active' : ''}
-            onClick={() => setMode('Status')}
-          >
-            {COPY.statusTab}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === 'Chats'}
-            className={mode === 'Chats' ? 'active' : ''}
-            onClick={() => setMode('Chats')}
-          >
-            {COPY.chatsTab}
-          </button>
-        </div>
-      </div>
+      </header>
 
-      {mode === 'Status' ? (
-        <section className="status-section">
-          <div className="section-heading">
-            <h2>{COPY.myStatus}</h2>
-            <Link to="/updates" className="text-link">{COPY.seeAll} <Icon name="arrow-right" size={15} /></Link>
-          </div>
-          <div className="status-rail">
-            <button type="button" className="status-item" onClick={openCreate}>
-              <span className="status-ring status-add">
-                <Icon name="plus" size={23} />
-              </span>
-              <span>{COPY.postStatus}</span>
-            </button>
-            {storeUpdates.map((store) => (
-              <Link
-                key={store.id}
-                to={store.slug ? `/store/${store.slug}` : '/explore'}
-                className="status-item"
-                style={{ textDecoration: 'none' }}
-              >
-                <span className="status-ring">
-                  <StoreAvatar name={store.name} logoUrl={store.logo_url} />
-                </span>
-                <span>{(store.name ?? 'Store').split(/\s+/)[0]}</span>
-              </Link>
-            ))}
-          </div>
-        </section>
-      ) : null}
+      <StatusRail />
 
-      <section className="stores-section">
-        <div className="stores-heading">
-          <h2>{mode === 'Chats' ? COPY.conversationsHeading : COPY.storesHeading}</h2>
-          <div className="search-bar updates-searchbar">
-            <Icon name="search" size={18} />
-            <input
-              aria-label="Search stores"
-              placeholder={COPY.searchStores}
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
+      <section className="section" aria-labelledby="community-title">
+        <div className="section-head section-head--wrap">
+          <div>
+            <h2 id="community-title">Community</h2>
+            <p>{scope === 'following' ? 'From stores you follow' : 'From every store on Simbiz'}</p>
           </div>
+          {signedIn ? (
+            <div className="pill-row" role="group" aria-label="Show updates from">
+              <button type="button" className="pill" aria-pressed={scope === 'following'} onClick={() => setScope('following')}>Following</button>
+              <button type="button" className="pill" aria-pressed={scope === 'everyone'} onClick={() => setScope('everyone')}>Everyone</button>
+            </div>
+          ) : null}
         </div>
-        <div className="updates-list">
-          {storeUpdates.length === 0 ? (
-            <p className="muted small" style={{ padding: '8px 2px' }}>{COPY.noStores}</p>
-          ) : (
-            storeUpdates.map((store) => (
-              <Link
-                key={store.id}
-                to={store.slug ? `/store/${store.slug}` : '/explore'}
-                className="update-row"
-                style={{ textDecoration: 'none' }}
-              >
-                <span className="update-avatar">
-                  <StoreAvatar name={store.name} logoUrl={store.logo_url} />
-                  <i />
-                </span>
-                <span className="update-copy">
-                  <strong>{store.name ?? 'Store'}</strong>
-                  <span>{store.text}</span>
-                </span>
-                <span className="update-trailing">
-                  <small>{store.time}</small>
-                </span>
-                <Icon name="chevron-right" size={19} className="update-chevron" />
-              </Link>
-            ))
-          )}
+        <div className="segmented segmented--full" role="tablist" aria-label="Community">
+          <button type="button" role="tab" aria-selected={tab === 'products'} onClick={() => setTab('products')}>New products</button>
+          <button type="button" role="tab" aria-selected={tab === 'posts'} onClick={() => setTab('posts')}>Posts</button>
+        </div>
+        <div className="community-body" role="tabpanel">
+          {tab === 'products' ? <CommunityProducts key={scope} scope={scope} /> : <CommunityPosts key={scope} scope={scope} />}
         </div>
       </section>
-
-      {mode === 'Status' ? (
-        <>
-          {/* Notifications (real backend data) */}
-          <section className="stores-section" style={{ marginTop: 22 }}>
-            <div className="stores-heading">
-              <h2>{COPY.notificationsTitle}</h2>
-              {authed && (notifications?.unread_count ?? 0) > 0 ? (
-                <button type="button" className="text-link" onClick={() => void markAll()}>{COPY.markAllRead}</button>
-              ) : null}
-            </div>
-            {!authed ? (
-              <div className="follow-more" style={{ cursor: 'default' }}>
-                <span className="follow-icon"><Icon name="bell" size={19} /></span>
-                <span>
-                  <strong>{COPY.signInTitle}</strong>
-                  <small>{COPY.signInBody}</small>
-                </span>
-                <Link to="/auth/sign-in" className="follow-link">{COPY.signInCta}</Link>
-              </div>
-            ) : notifications === null ? (
-              <p className="muted small">Loading…</p>
-            ) : notifications.items.length === 0 ? (
-              <p className="muted small">{COPY.notificationsEmpty}</p>
-            ) : (
-              <div className="updates-list">
-                {notifications.items.map((notification) => (
-                  <NotificationRow key={notification.id} notification={notification} onRead={(id) => void markRead(id)} />
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* Community posts feed */}
-          <section style={{ marginTop: 22 }}>
-            <div className="section-heading" style={{ marginBottom: 12 }}>
-              <h2 style={{ fontSize: 17 }}>{COPY.feedTitle}</h2>
-            </div>
-            {posts.length === 0 ? (
-              <div className="empty-state">
-                <Icon name="chat" size={26} />
-                <p>{COPY.feedEmpty}</p>
-                <Link to="/explore" className="text-link">{COPY.feedTitle}</Link>
-              </div>
-            ) : (
-              <div className="updates-list">
-                {posts.map((post) => (
-                  <PostFeedCard key={post.id} post={post} />
-                ))}
-              </div>
-            )}
-          </section>
-        </>
-      ) : null}
-
-      {postsState !== null && 'error' in postsState ? (
-        <p className="muted small" style={{ marginTop: 8 }}>{COPY.loadError}</p>
-      ) : null}
-
-      <Link to="/explore" className="follow-more" style={{ textDecoration: 'none' }}>
-        <span className="follow-icon"><Icon name="grid" size={22} /></span>
-        <span>
-          <strong>{COPY.followMoreTitle}</strong>
-          <small>{COPY.followMoreSubtitle}</small>
-        </span>
-        <span className="follow-link">{COPY.followMoreCta} <Icon name="arrow-right" size={15} /></span>
-      </Link>
     </div>
   )
 }

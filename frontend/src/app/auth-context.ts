@@ -24,6 +24,8 @@ export interface UserView {
 }
 
 export interface Me extends UserView {
+  /** Approved avatar image URL, or null. */
+  avatar_url?: string | null
   is_vendor: boolean
   vendor_status: string | null
   permissions: string[]
@@ -42,6 +44,8 @@ export interface AuthContextValue {
   logout: () => Promise<void>
   refreshUser: () => Promise<void>
   updateMe: (patch: UpdateMeInput) => Promise<Me>
+  /** Stores a rotated token pair (e.g. after a password change) and reloads /me. */
+  adoptTokens: (tokens: import('./api.ts').TokenPair) => Promise<void>
   deactivate: () => Promise<void>
   deleteAccount: () => Promise<void>
 }
@@ -59,6 +63,7 @@ export interface UpdateMeInput {
   locale?: 'en' | 'fr'
   preferred_currency?: string
   privacy?: Record<string, unknown>
+  avatar_media_id?: string | null
 }
 
 export const AuthContext = createContext<AuthContextValue | null>(null)

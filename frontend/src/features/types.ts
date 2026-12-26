@@ -149,6 +149,8 @@ export interface ProductListItem {
   category: ProductCategoryRef | null
   store: ProductStoreRef | null
   rating: ProductRating
+  /** Public counters (likes, visible comments); absent on older payloads. */
+  engagement?: { like_count: number; comment_count: number }
   sponsored: boolean
   share_url: string
   published_at: string | null
@@ -414,10 +416,16 @@ export interface VendorStore {
   logo_media_id: string | null
   banner_media_id: string | null
   opening_hours: string | null
+  logo_url?: string | null
+  banner_url?: string | null
   created_at: string
   updated_at: string
   published_product_count?: number
   child_store_count?: number
+  follower_count?: number
+  total_product_count?: number
+  draft_product_count?: number
+  pending_product_count?: number
 }
 
 export interface VendorDashboard {
@@ -428,6 +436,10 @@ export interface VendorDashboard {
     main_stores: number
     sub_stores: number
     published_products: number
+    products?: number
+    draft_products?: number
+    pending_products?: number
+    followers?: number
   }
 }
 
@@ -447,6 +459,9 @@ export interface VendorProduct {
   created_at: string
   updated_at: string
   deleted_at: string | null
+  /** Studio list only: primary image and its moderation state. */
+  image_url?: string | null
+  image_status?: string | null
 }
 
 export interface VendorVariant {
@@ -571,11 +586,29 @@ export interface PostEngagement {
   comment_count: number
 }
 
+export type PostPlacement = 'community' | 'reels' | 'status'
+
+export const PLACEMENT_LABELS: Record<PostPlacement, string> = {
+  community: 'Community feed',
+  reels: 'Reels',
+  status: 'Status (24 h)',
+}
+
+export const STATUS_BACKGROUNDS = ['violet', 'midnight', 'ocean', 'forest', 'sunset', 'rose', 'graphite'] as const
+export type StatusBackground = (typeof STATUS_BACKGROUNDS)[number]
+
 export interface Post {
   id: string
   store: PostStoreRef
   body: string
   status: 'published' | 'hidden' | 'removed'
+  placements?: PostPlacement[]
+  status_expires_at?: string | null
+  background?: string | null
+  /** Aggregate status views (vendor-scoped reads only). */
+  view_count?: number
+  /** Whether the viewer has seen this status (rail reads only). */
+  seen?: boolean
   media: PostMedia[]
   engagement: PostEngagement
   created_at: string
@@ -615,4 +648,35 @@ export interface NotificationsPage {
   items: AppNotification[]
   unread_count: number
   pagination: SimplePage
+}
+
+/* ---------- Statuses, feeds, directory ---------- */
+
+export interface StatusGroup {
+  store: PostStoreRef
+  has_unseen: boolean
+  latest_at: string
+  items: Post[]
+}
+
+export interface StoreListItem extends StoreSearchItem {
+  follower_count: number
+  city: string | null
+  area: string | null
+}
+
+export interface EngagementState {
+  liked_products: string[]
+  liked_posts: string[]
+  saved_products: string[]
+  saved_posts: string[]
+  following_stores: string[]
+}
+
+export interface DeviceSession {
+  id: string
+  user_agent: string | null
+  created_at: string
+  expires_at: string
+  current: boolean
 }

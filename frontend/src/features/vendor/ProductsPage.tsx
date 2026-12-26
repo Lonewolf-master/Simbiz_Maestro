@@ -1,205 +1,148 @@
 /**
- * Vendor product list for one store (TP-0503/0504 frontend): paginated,
- * status-filtered listing of the vendor's own products with links into the
- * product editor. Data: GET /vendor/stores/:storeId/products.
+ * Studio products (`/vendor/products`, `/vendor/stores/:storeId/products`).
+ *
+ * Lists the active store's products (or the store in the URL, which then
+ * becomes the active store), filtered by status, paginated. Rows show the
+ * primary photo and its moderation state so vendors can see what shoppers
+ * will see.
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { Badge, Card } from '../../components/Cards.tsx'
-import { Button } from '../../components/Button.tsx'
-import { Select } from '../../components/FormControls.tsx'
-import { EmptyState, ProductGridSkeleton } from '../../components/Feedback.tsx'
-import { Pagination, SectionHeader } from '../../components/Navigation.tsx'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Icon } from '../../components/icons.tsx'
-import { ApiError } from '../../app/api.ts'
-import { getVendorStore, listCategories, listVendorProducts } from '../api.ts'
-import {
-  AVAILABILITY_LABELS,
-  formatPrice,
-  localizedName,
-  PRODUCT_STATUS_LABELS,
-  type CategoryNode,
-  type ProductStatus,
-  type VendorProduct,
-  type VendorStore,
-} from '../types.ts'
+import { EmptyBlock, ErrorBlock } from '../../components/ui.tsx'
+import { timeAgo } from '../../components/format.ts'
+import { useVendor } from '../../app/vendor-context.ts'
+import { qk } from '../../app/query.ts'
+import { listVendorProducts } from '../api.ts'
+import { AVAILABILITY_LABELS, formatPrice, PRODUCT_STATUS_LABELS, type ProductStatus } from '../types.ts'
 
-const COPY = {
-  title: 'Products',
-  back: 'Back to store',
-  add: 'Add product',
-  emptyTitle: 'No products yet',
-  emptyBody: 'Create your first product listing for this store.',
-  loadError: 'Could not load products.',
-  retry: 'Retry',
-  statusFilter: 'Filter by status',
-  allStatuses: 'All statuses',
-  colProduct: 'Product',
-  colPrice: 'Price',
-  colAvailability: 'Availability',
-  colStatus: 'Status',
-  colUpdated: 'Updated',
-  edit: 'Edit',
-  draftHint: 'Drafts are not visible to shoppers until published.',
-} as const
-
-const STATUS_FILTERS: (ProductStatus | '')[] = [
-  '',
-  'draft',
-  'pending_review',
-  'published',
-  'rejected',
-  'archived',
+const FILTERS: { value: ProductStatus | ''; label: string }[] = [
+  { value: '', label: 'All' },
+  { value: 'published', label: 'Published' },
+  { value: 'draft', label: 'Drafts' },
+  { value: 'pending_review', label: 'In review' },
+  { value: 'rejected', label: 'Rejected' },
+  { value: 'archived', label: 'Archived' },
 ]
 
 const PAGE_SIZE = 20
 
-function statusBadgeVariant(status: ProductStatus): 'primary' | 'accent' | 'neutral' | 'danger' {
-  if (status === 'published') return 'primary'
-  if (status === 'pending_review') return 'accent'
-  if (status === 'rejected' || status === 'suspended' || status === 'removed') return 'danger'
-  return 'neutral'
-}
-
 export function ProductsPage() {
-  const { storeId = '' } = useParams()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const { storeId: routeStoreId } = useParams()
+  const vendor = useVendor()
+  const [params, setParams] = useSearchParams()
+  const status = (FILTERS.find((filter) => filter.value === params.get('status'))?.value ?? '') as ProductStatus | ''
+  const page = Math.max(1, Number(params.get('page') ?? '1') || 1)
 
-  const statusParam = searchParams.get('status') ?? ''
-  const pageParam = Math.max(1, Number(searchParams.get('page') ?? '1') || 1)
-
-  const [store, setStore] = useState<VendorStore | null>(null)
-  const [categories, setCategories] = useState<Map<string, string>>(new Map())
-  const [items, setItems] = useState<VendorProduct[]>([])
-  const [total, setTotal] = useState(0)
-  const [totalPages, setTotalPages] = useState(1)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-
-  // Category id → display name map for the category column.
+  // A store in the URL becomes the active store (deep links, switcher).
+  const { ownedStore, setActiveStoreId, activeStore } = vendor
   useEffect(() => {
-    let cancelled = false
-    listCategories()
-      .then((res) => {
-        if (cancelled) return
-        const map = new Map<string, string>()
-        const walk = (nodes: CategoryNode[]) => {
-          for (const node of nodes) {
-            map.set(node.id, localizedName(node.names, node.slug))
-            walk(node.children ?? [])
-          }
-        }
-        walk(res.items)
-        setCategories(map)
-      })
-      .catch(() => { /* category names are decorative; slugs still render */ })
-    return () => { cancelled = true }
-  }, [])
+    if (routeStoreId && ownedStore(routeStoreId) && activeStore?.id !== routeStoreId) setActiveStoreId(routeStoreId)
+  }, [routeStoreId, ownedStore, setActiveStoreId, activeStore])
 
-  // Store header loads once; product list reloads on filter/page changes.
-  useEffect(() => {
-    let cancelled = false
-    getVendorStore(storeId)
-      .then((s) => { if (!cancelled) setStore(s) })
-      .catch(() => { /* header is decorative; the list still renders */ })
-    return () => { cancelled = true }
-  }, [storeId])
+  const store = (routeStoreId ? ownedStore(routeStoreId) : null) ?? activeStore
+  const storeId = store?.id ?? ''
 
-  const load = useCallback(() => {
-    const status = (STATUS_FILTERS as string[]).includes(statusParam) ? (statusParam as ProductStatus) : undefined
-    listVendorProducts(storeId, { ...(status ? { status } : {}), page: pageParam, limit: PAGE_SIZE })
-      .then((page) => {
-        setItems(page.items)
-        setTotal(page.total)
-        setTotalPages(page.total_pages)
-      })
-      .catch((err) => setError(err instanceof ApiError ? err.message : COPY.loadError))
-      .finally(() => setLoading(false))
-  }, [storeId, statusParam, pageParam])
+  const products = useQuery({
+    queryKey: [...qk.vendorProducts(storeId, status || undefined), page],
+    queryFn: () => listVendorProducts(storeId, { ...(status ? { status } : {}), page, limit: PAGE_SIZE }),
+    enabled: storeId !== '',
+    placeholderData: keepPreviousData,
+  })
 
-  useEffect(() => { load() }, [load])
-
-  const retry = () => {
-    setLoading(true)
-    setError(null)
-    load()
+  const setFilter = (value: string) => {
+    const next = new URLSearchParams(params)
+    if (value) next.set('status', value)
+    else next.delete('status')
+    next.delete('page')
+    setParams(next)
   }
 
-  const setParam = (key: string, value: string) => {
-    const next = new URLSearchParams(searchParams)
-    if (value === '') next.delete(key)
-    else next.set(key, value)
-    setSearchParams(next)
+  const setPage = (value: number) => {
+    const next = new URLSearchParams(params)
+    next.set('page', String(value))
+    setParams(next)
+    window.scrollTo({ top: 0 })
   }
+
+  const data = products.data
 
   return (
-    <div className="page stack" style={{ gap: '1.5rem' }}>
-      <header className="row row--between row--wrap" style={{ gap: '0.75rem' }}>
+    <div className="studio-page">
+      <header className="studio-head">
         <div>
-          <h1>{COPY.title}{store ? ` — ${store.name}` : ''}</h1>
-          <p className="muted small" style={{ marginTop: '0.25rem' }}>{COPY.draftHint}</p>
+          <p className="eyebrow">Catalogue</p>
+          <h1>Products</h1>
+          <p>{store ? `Everything listed in ${store.name}.` : 'Your listings.'} Only published products are visible to shoppers.</p>
         </div>
-        <div className="row" style={{ gap: '0.5rem' }}>
-          <Link to={`/vendor/stores/${storeId}`} className="btn btn--ghost btn--sm">{COPY.back}</Link>
-          <Link to={`/vendor/products/new?store=${storeId}`} className="btn btn--primary btn--sm">
-            <Icon name="plus" size={16} /> {COPY.add}
-          </Link>
+        <div className="studio-head__actions">
+          <Link to="/vendor/products/new" className="btn btn--primary btn--md"><Icon name="plus" size={16} /> Add product</Link>
         </div>
       </header>
 
-      <div style={{ maxWidth: '16rem' }}>
-        <Select
-          label={COPY.statusFilter}
-          value={statusParam}
-          onChange={(e) => { setParam('status', e.target.value); setParam('page', '') }}
-        >
-          {STATUS_FILTERS.map((s) => (
-            <option key={s} value={s}>{s === '' ? COPY.allStatuses : PRODUCT_STATUS_LABELS[s]}</option>
-          ))}
-        </Select>
+      <div className="pill-row studio-filters" role="tablist" aria-label="Filter by status">
+        {FILTERS.map((filter) => (
+          <button key={filter.value || 'all'} type="button" role="tab" className="pill" aria-selected={status === filter.value} onClick={() => setFilter(filter.value)}>
+            {filter.label}
+          </button>
+        ))}
       </div>
 
-      {loading ? (
-        <ProductGridSkeleton count={6} />
-      ) : error !== null ? (
-        <Card>
-          <div className="card__body stack" style={{ gap: '1rem', alignItems: 'center', textAlign: 'center' }}>
-            <p role="alert" className="field__error">{error}</p>
-            <Button variant="secondary" onClick={retry}>{COPY.retry}</Button>
-          </div>
-        </Card>
-      ) : items.length === 0 ? (
-        <EmptyState icon="package" title={COPY.emptyTitle} description={COPY.emptyBody} />
-      ) : (
-        <>
-          <SectionHeader title={`${total} product${total === 1 ? '' : 's'}`} />
-          <div className="stack" style={{ gap: '0.75rem' }}>
-            {items.map((product) => (
-              <Card key={product.id} interactive>
-                <Link to={`/vendor/products/${product.id}`} className="card__body row row--between" style={{ gap: '1rem', textDecoration: 'none', color: 'inherit' }}>
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <div className="row" style={{ gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
+      <section className="studio-card studio-card--flush" aria-live="polite">
+        {products.isPending ? (
+          <div className="studio-list">{Array.from({ length: 5 }, (_, index) => <div key={index} className="studio-row shimmer" style={{ height: 72 }} />)}</div>
+        ) : products.isError ? (
+          <ErrorBlock message="Products could not be loaded." onRetry={() => void products.refetch()} />
+        ) : (data?.items.length ?? 0) === 0 ? (
+          <EmptyBlock
+            icon="package"
+            title={status ? `No ${FILTERS.find((filter) => filter.value === status)?.label.toLowerCase()} products` : 'No products yet'}
+            body={status ? 'Try another filter.' : 'Create your first listing with photos, price and availability.'}
+            action={!status ? <Link to="/vendor/products/new" className="btn btn--primary btn--sm">Add product</Link> : undefined}
+          />
+        ) : (
+          <>
+            <div className="studio-table" role="table" aria-label="Products">
+              <div className="studio-table__head" role="row">
+                <span role="columnheader">Product</span>
+                <span role="columnheader">Price</span>
+                <span role="columnheader">Availability</span>
+                <span role="columnheader">Status</span>
+                <span role="columnheader">Updated</span>
+              </div>
+              {data?.items.map((product) => (
+                <Link key={product.id} to={`/vendor/products/${product.id}`} className="studio-table__row" role="row">
+                  <span role="cell" className="studio-table__product">
+                    <span className="studio-thumb">
+                      {product.image_url ? <img src={product.image_url} alt="" loading="lazy" /> : <Icon name="image" size={18} />}
+                      {product.image_status === 'pending' ? <span className="studio-thumb__badge" title="Photo awaiting review"><Icon name="clock" size={11} /></span> : null}
+                    </span>
+                    <span className="studio-row__main">
                       <strong>{product.name}</strong>
-                      <Badge variant={statusBadgeVariant(product.status)}>{PRODUCT_STATUS_LABELS[product.status]}</Badge>
-                    </div>
-                    <p className="muted small" style={{ marginTop: '0.25rem' }}>
-                      {formatPrice({ amount_minor: product.price_minor_units, currency: product.currency })}
-                      {' · '}{AVAILABILITY_LABELS[product.availability]}
-                      {product.category_id !== null ? ` · ${categories.get(product.category_id) ?? product.category_id.slice(0, 8)}` : ''}
-                      {' · /'}{product.slug}
-                    </p>
-                  </div>
-                  <span className="muted small" style={{ whiteSpace: 'nowrap' }}>
-                    {product.updated_at ? new Date(product.updated_at).toLocaleDateString() : ''}
+                      <small className="studio-table__mobile-meta">
+                        {formatPrice({ amount_minor: product.price_minor_units, currency: product.currency })} · {AVAILABILITY_LABELS[product.availability]}
+                      </small>
+                    </span>
                   </span>
+                  <span role="cell" className="nums studio-table__desk">{formatPrice({ amount_minor: product.price_minor_units, currency: product.currency })}</span>
+                  <span role="cell" className="studio-table__desk">{AVAILABILITY_LABELS[product.availability]}</span>
+                  <span role="cell"><span className={`chip chip--${product.status}`}>{PRODUCT_STATUS_LABELS[product.status] ?? product.status}</span></span>
+                  <span role="cell" className="text-faint text-sm studio-table__desk">{timeAgo(product.updated_at)}</span>
                 </Link>
-              </Card>
-            ))}
-          </div>
-          <Pagination page={pageParam} totalPages={totalPages} onChange={(p) => setParam('page', String(p))} />
-        </>
-      )}
+              ))}
+            </div>
+            {data && data.total_pages > 1 ? (
+              <nav className="pager" aria-label="Pagination">
+                <button type="button" className="btn btn--secondary btn--sm" disabled={page <= 1} onClick={() => setPage(page - 1)}><Icon name="chevron-left" size={16} /> Previous</button>
+                <span className="text-muted text-sm nums">Page {page} of {data.total_pages} · {data.total} products</span>
+                <button type="button" className="btn btn--secondary btn--sm" disabled={!data.has_next} onClick={() => setPage(page + 1)}>Next <Icon name="chevron-right" size={16} /></button>
+              </nav>
+            ) : null}
+          </>
+        )}
+      </section>
     </div>
   )
 }

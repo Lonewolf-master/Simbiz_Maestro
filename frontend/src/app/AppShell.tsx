@@ -1,227 +1,195 @@
-import { useEffect, useState } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { Icon } from '../components/icons.tsx'
-import { OfflineBanner } from '../components/Feedback.tsx'
-import { Drawer } from '../components/Modal.tsx'
-import { useAuth } from './auth-context.ts'
-import { listVendorStores } from '../features/api.ts'
-import type { VendorStore } from '../features/types.ts'
-import { PostComposer } from '../features/discovery/maestro.tsx'
-
 /**
- * Simbiz Maestro app shell — mobile-app frame with status bar, brand top bar,
- * bottom nav (Home / Explore / Create / Updates / Profile), matching the
- * approved simbiz-maestro-mobile-ui design. Vendor/admin tooling routes get
- * a wider frame; consumer routes keep the 620px app column.
+ * Application shell — one layout that repositions itself per form factor:
+ * - mobile (< 768px): sticky top bar + bottom bar with the Create button;
+ * - tablet (768–1199px): icon rail on the left, search in the top bar;
+ * - desktop (≥ 1200px): labelled sidebar, wide content column.
+ * Immersive viewers (reels, statuses, composers) render without chrome; the
+ * vendor studio renders its own workspace layout (see features/vendor/studio).
  */
 
-const WIDE_PREFIXES = ['/vendor', '/admin']
-/* Routes rendered full-bleed with their own chrome (mockup hides nav/status there) */
-const CHROMELESS_PREFIXES = ['/reels']
-const NAV_HIDDEN_PREFIXES = ['/product', '/reels']
-const TOPBAR_HIDDEN_PREFIXES = ['/product', '/reels']
+import { useEffect, useState, type FormEvent } from 'react'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { Icon, type IconName } from '../components/icons.tsx'
+import { OfflineBanner } from '../components/Feedback.tsx'
+import { Drawer } from '../components/Modal.tsx'
+import { Avatar } from '../components/ui.tsx'
+import { useAuth } from './auth-context.ts'
+import { useVendor } from './vendor-context.ts'
+import { qk } from './query.ts'
+import { listNotifications, listStoreStatuses } from '../features/api.ts'
 
-function BrandMark() {
+const IMMERSIVE_PREFIXES = ['/reels', '/status/', '/create/']
+const STUDIO_PREFIX = '/vendor'
+
+interface NavItem {
+  to: string
+  label: string
+  icon: IconName
+  end?: boolean
+  badge?: number
+}
+
+function useUnreadCount(): number {
+  const { status } = useAuth()
+  const query = useQuery({
+    queryKey: [...qk.notifications, 'unread'],
+    queryFn: () => listNotifications(1, 1),
+    enabled: status === 'authenticated',
+    refetchInterval: 60_000,
+    staleTime: 30_000,
+  })
+  return status === 'authenticated' ? query.data?.unread_count ?? 0 : 0
+}
+
+function Brand() {
   return (
-    <span className="brand-mark" aria-hidden="true">
-      <span>S</span>
-    </span>
+    <NavLink to="/" className="brand" aria-label="Simbiz home">
+      <span className="brand__mark" aria-hidden="true">S</span>
+      <span className="brand__name">Simbiz</span>
+    </NavLink>
   )
 }
 
-function StatusBar() {
-  const [time, setTime] = useState(() =>
-    new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M/i, ''),
-  )
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      setTime(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).replace(/\s?[AP]M/i, ''))
-    }, 30_000)
-    return () => window.clearInterval(timer)
-  }, [])
-  return (
-    <div className="status-bar" aria-hidden="true">
-      <span>{time}</span>
-      <span className="status-indicators">
-        <i />
-        <i />
-        <b>24</b>
-      </span>
-    </div>
-  )
-}
-
-function TopBar() {
+function TopSearch() {
   const navigate = useNavigate()
-  const { status, user } = useAuth()
-  const initials = (user?.display_name ?? 'G')
-    .split(/\s+/)
-    .map((part) => part[0])
-    .filter(Boolean)
-    .slice(0, 2)
-    .join('')
-    .toUpperCase()
-
+  const location = useLocation()
+  const initial = location.pathname === '/search' ? new URLSearchParams(location.search).get('q') ?? '' : ''
+  const [value, setValue] = useState(initial)
+  const [syncedFor, setSyncedFor] = useState(initial)
+  if (syncedFor !== initial) {
+    setSyncedFor(initial)
+    setValue(initial)
+  }
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    const q = value.trim()
+    navigate(q === '' ? '/search' : `/search?q=${encodeURIComponent(q)}`)
+  }
   return (
-    <header className="topbar-maestro">
-      <NavLink to="/" className="brand-lockup" aria-label="Simbiz home">
-        <BrandMark />
-        <div>
-          <strong>Simbiz</strong>
-          <span>maestro</span>
-        </div>
-      </NavLink>
-      <div className="top-actions">
-        <button
-          type="button"
-          className="icon-button"
-          aria-label="Search"
-          onClick={() => navigate('/search')}
-        >
-          <Icon name="search" size={21} />
-        </button>
-        <NavLink to="/updates" className="icon-button notification-button" aria-label="Updates">
-          <Icon name="bell" size={21} />
-          <i />
-        </NavLink>
-        <NavLink to="/account" className="profile-avatar" aria-label="Open profile">
-          {status === 'authenticated' ? initials : 'AM'}
-        </NavLink>
-      </div>
-    </header>
+    <form role="search" className="search-field" onSubmit={submit}>
+      <Icon name="search" size={18} />
+      <input
+        type="search"
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        placeholder="Search products and stores"
+        aria-label="Search products and stores"
+      />
+    </form>
   )
 }
 
-function BottomNav({ onCreate }: { onCreate: () => void }) {
-  const items = [
-    { to: '/', label: 'Home', icon: 'home' as const, end: true },
-    { to: '/explore', label: 'Explore', icon: 'compass' as const },
-    { to: '/updates', label: 'Updates', icon: 'chat' as const },
-    { to: '/account', label: 'Profile', icon: 'user' as const },
-  ]
-  return (
-    <nav className="bottom-nav" aria-label="Main navigation">
-      {items.slice(0, 2).map(({ to, label, icon, end }) => (
-        <NavLink
-          key={to}
-          to={to}
-          end={end}
-          className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
-        >
-          <Icon name={icon} size={21} />
-          <span>{label}</span>
-        </NavLink>
-      ))}
-      <button type="button" className="create-button" aria-label="Create" onClick={onCreate}>
-        <Icon name="plus" size={28} />
-      </button>
-      {items.slice(2).map(({ to, label, icon }) => (
-        <NavLink
-          key={to}
-          to={to}
-          className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}
-        >
-          <span className="nav-dot" />
-          <Icon name={icon} size={21} />
-          <span>{label}</span>
-        </NavLink>
-      ))}
-    </nav>
-  )
-}
-
-function CreateSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** Avatar menu: exactly two choices — view profile or view status. */
+function AccountMenu({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate()
-  const { status, isVendor } = useAuth()
-  const [composerOpen, setComposerOpen] = useState(false)
-  const [stores, setStores] = useState<VendorStore[]>([])
+  const { user } = useAuth()
+  const vendor = useVendor()
+  const store = vendor.activeStore
+  const statuses = useQuery({
+    queryKey: qk.storeStatuses(store?.id ?? 'none'),
+    queryFn: () => listStoreStatuses(store?.id ?? ''),
+    enabled: open && store !== null && store.status === 'active',
+  })
+  const hasStatus = (statuses.data?.items.length ?? 0) > 0
 
-  // Load vendor stores lazily when the composer is requested.
-  useEffect(() => {
-    if (!composerOpen || !isVendor) return
-    let cancelled = false
-    listVendorStores()
-      .then((data) => { if (!cancelled) setStores(data.items) })
-      .catch(() => { if (!cancelled) setStores([]) })
-    return () => { cancelled = true }
-  }, [composerOpen, isVendor])
-
-  if (!open && !composerOpen) return null
-
-  const goTo = (path: string) => {
+  const go = (path: string) => {
     onClose()
-    if (status === 'anonymous') {
-      navigate(`/auth/sign-in?from=${encodeURIComponent(path)}`)
+    navigate(path)
+  }
+
+  const viewStatus = () => {
+    if (vendor.isVendor && store !== null) {
+      go(hasStatus ? `/status/${store.id}` : '/create/status')
       return
     }
-    if (!isVendor) {
-      navigate('/vendor/onboarding')
+    go('/updates')
+  }
+
+  return (
+    <Drawer open={open} onClose={onClose} title={user?.display_name ?? 'Your account'} className="sheet">
+      <div className="menu-list">
+        <button type="button" className="menu-item" onClick={() => go('/account')}>
+          <span className="menu-item__icon"><Icon name="user" size={20} /></span>
+          <span className="menu-item__text">
+            <strong>View profile</strong>
+            <small>Your account, preferences and security</small>
+          </span>
+          <Icon name="chevron-right" size={18} />
+        </button>
+        <button type="button" className="menu-item" onClick={viewStatus}>
+          <span className="menu-item__icon"><Icon name="circle-dashed" size={20} /></span>
+          <span className="menu-item__text">
+            <strong>View status</strong>
+            <small>
+              {vendor.isVendor && store !== null
+                ? hasStatus ? `${store.name}'s status from the last 24 hours` : 'No active status — post one for your store'
+                : 'Statuses from stores you follow'}
+            </small>
+          </span>
+          <Icon name="chevron-right" size={18} />
+        </button>
+      </div>
+    </Drawer>
+  )
+}
+
+/** Create menu. Posting is vendor-only and always as a store (D1). */
+function CreateSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const navigate = useNavigate()
+  const { status } = useAuth()
+  const vendor = useVendor()
+
+  const go = (path: string) => {
+    onClose()
+    if (status !== 'authenticated') {
+      navigate('/auth/sign-in', { state: { from: path } })
       return
     }
     navigate(path)
   }
 
-  const openComposer = () => {
-    onClose()
-    if (status === 'anonymous') {
-      navigate(`/auth/sign-in?from=${encodeURIComponent('/updates')}`)
-      return
-    }
-    if (!isVendor) {
-      navigate('/vendor/onboarding')
-      return
-    }
-    setComposerOpen(true)
-  }
-
-  const options = [
-    {
-      icon: 'play' as const,
-      title: 'Post a status',
-      subtitle: 'Share what’s happening today',
-      run: openComposer,
-    },
-    {
-      icon: 'shopping-bag' as const,
-      title: 'Add a product',
-      subtitle: 'Showcase a new local find',
-      run: () => goTo('/vendor/products/new'),
-    },
-    {
-      icon: 'image' as const,
-      title: 'Share a photo',
-      subtitle: 'Capture a moment worth sharing',
-      run: openComposer,
-    },
+  const options: { icon: IconName; title: string; body: string; path: string }[] = [
+    { icon: 'shopping-bag', title: 'Add a product', body: 'List a new item in your store', path: '/vendor/products/new' },
+    { icon: 'image', title: 'Share a photo or video', body: 'Post to the community feed and reels', path: '/create/post' },
+    { icon: 'circle-dashed', title: 'Post a status', body: 'A 24-hour update for your followers', path: '/create/status' },
   ]
 
+  const needsStore = status === 'authenticated' && !vendor.isVendor
+
   return (
-    <>
-      {open ? (
-        <Drawer open={open} onClose={onClose} title="Create something" className="create-drawer">
-          <div className="create-sheet-content">
-            <p className="sheet-intro">Share a moment or add a product to the community.</p>
-            <div className="create-options">
-              {options.map((option) => (
-                <button key={option.title} type="button" onClick={option.run}>
-                  <span>
-                    <Icon name={option.icon} size={20} />
-                  </span>
-                  <strong>{option.title}</strong>
-                  <small>{option.subtitle}</small>
-                  <Icon name="chevron-right" size={18} />
-                </button>
-              ))}
-            </div>
+    <Drawer open={open} onClose={onClose} title="Create" className="sheet">
+      {needsStore ? (
+        <div className="sheet-callout">
+          <span className="menu-item__icon"><Icon name="store-front" size={20} /></span>
+          <div>
+            <strong>Creating is for stores</strong>
+            <p>Products, posts and statuses are published by stores. Open your store to start sharing.</p>
           </div>
-        </Drawer>
-      ) : null}
-      <PostComposer
-        open={composerOpen}
-        onClose={() => { setComposerOpen(false); onClose() }}
-        stores={stores}
-      />
-    </>
+          <button type="button" className="btn btn--primary btn--sm" onClick={() => { onClose(); navigate('/vendor/onboarding') }}>
+            Open a store
+          </button>
+        </div>
+      ) : (
+        <div className="menu-list">
+          {vendor.activeStore ? (
+            <p className="sheet-context">
+              Publishing as <strong>{vendor.activeStore.name}</strong>
+            </p>
+          ) : null}
+          {options.map((option) => (
+            <button key={option.path} type="button" className="menu-item" onClick={() => go(option.path)}>
+              <span className="menu-item__icon"><Icon name={option.icon} size={20} /></span>
+              <span className="menu-item__text">
+                <strong>{option.title}</strong>
+                <small>{option.body}</small>
+              </span>
+              <Icon name="chevron-right" size={18} />
+            </button>
+          ))}
+        </div>
+      )}
+    </Drawer>
   )
 }
 
@@ -243,13 +211,18 @@ function useOnlineStatus(): boolean {
 export function AppShell() {
   const online = useOnlineStatus()
   const location = useLocation()
+  const { status, user } = useAuth()
+  const vendor = useVendor()
+  const unread = useUnreadCount()
   const [createOpen, setCreateOpen] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const navigate = useNavigate()
 
   useEffect(() => {
     window.scrollTo({ top: 0 })
   }, [location.pathname])
 
-  // Pages (e.g. the home stories rail) can request the create sheet.
+  // Pages (e.g. the "add status" bubble) can request the create sheet.
   useEffect(() => {
     const open = () => setCreateOpen(true)
     window.addEventListener('simbiz:create', open)
@@ -257,26 +230,126 @@ export function AppShell() {
   }, [])
 
   const path = location.pathname
-  const wide = WIDE_PREFIXES.some((prefix) => path.startsWith(prefix))
-  const chromeless = CHROMELESS_PREFIXES.some((prefix) => path.startsWith(prefix))
-  const navHidden = NAV_HIDDEN_PREFIXES.some((prefix) => path.startsWith(prefix))
-  const topbarHidden = TOPBAR_HIDDEN_PREFIXES.some((prefix) => path.startsWith(prefix))
+  const immersive = IMMERSIVE_PREFIXES.some((prefix) => path.startsWith(prefix))
+  const studio = path.startsWith(STUDIO_PREFIX) && path !== '/vendor/onboarding'
+
+  const primary: NavItem[] = [
+    { to: '/', label: 'Home', icon: 'home', end: true },
+    { to: '/explore', label: 'Explore', icon: 'compass' },
+    { to: '/reels', label: 'Reels', icon: 'play' },
+    { to: '/updates', label: 'Updates', icon: 'circle-dashed' },
+    { to: '/notifications', label: 'Notifications', icon: 'bell', badge: unread },
+  ]
+  const secondary: NavItem[] = [
+    { to: '/saved', label: 'Saved', icon: 'bookmark' },
+    { to: '/account', label: 'Profile', icon: 'user' },
+  ]
+
+  const openAvatar = () => {
+    if (status !== 'authenticated') {
+      navigate('/auth/sign-in', { state: { from: path } })
+      return
+    }
+    setMenuOpen(true)
+  }
+
+  const avatar = (
+    <button type="button" className="avatar-btn" aria-label="Account menu" aria-haspopup="dialog" onClick={openAvatar}>
+      <Avatar name={status === 'authenticated' ? user?.display_name : null} src={user?.avatar_url ?? null} size={34} />
+    </button>
+  )
+
+  if (studio) {
+    // The studio owns its own workspace chrome.
+    return (
+      <div className="shell shell--bare">
+        {!online ? <OfflineBanner /> : null}
+        <Outlet />
+        <CreateSheet open={createOpen} onClose={() => setCreateOpen(false)} />
+      </div>
+    )
+  }
 
   return (
-    <div className="app-frame-wrap">
-      <div className={`app-frame${wide ? ' app-frame--wide' : ''}`}>
+    <div className={`shell${immersive ? ' shell--immersive' : ''}`}>
+      <a className="skip-link" href="#main">Skip to content</a>
+      <aside className="shell-nav" aria-label="Main navigation">
+        <Brand />
+        <nav className="side-nav__group">
+          {primary.map((item) => (
+            <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `side-nav__item${isActive ? ' active' : ''}`} title={item.label}>
+              <Icon name={item.icon} size={22} />
+              <span className="side-nav__label">{item.label}</span>
+              {item.badge ? <span className="count-badge" aria-label={`${item.badge} unread`}>{item.badge > 99 ? '99+' : item.badge}</span> : null}
+            </NavLink>
+          ))}
+        </nav>
+        <button type="button" className="side-nav__create" onClick={() => setCreateOpen(true)} aria-label="Create">
+          <Icon name="plus" size={22} />
+          <span>Create</span>
+        </button>
+        <div className="side-nav__divider" />
+        <nav className="side-nav__group" aria-label="Your space">
+          <span className="side-nav__caption">You</span>
+          {secondary.map((item) => (
+            <NavLink key={item.to} to={item.to} className={({ isActive }) => `side-nav__item${isActive ? ' active' : ''}`} title={item.label}>
+              <Icon name={item.icon} size={22} />
+              <span className="side-nav__label">{item.label}</span>
+            </NavLink>
+          ))}
+          {vendor.isVendor ? (
+            <NavLink to="/vendor" className="side-nav__item" title="Vendor studio">
+              <Icon name="layout" size={22} />
+              <span className="side-nav__label">Vendor studio</span>
+            </NavLink>
+          ) : null}
+        </nav>
+      </aside>
+
+      <div className="shell-body">
         {!online ? <OfflineBanner /> : null}
-        {!chromeless ? <StatusBar /> : null}
-        {!chromeless && !topbarHidden ? <TopBar /> : null}
-        <main className="page-content" style={{ paddingTop: 0 }}>
-          <div className="screen-content" key={path}>
+        <header className="shell-top">
+          <span className="shell-top__brand"><Brand /></span>
+          <div className="shell-top__search"><TopSearch /></div>
+          <span className="shell-top__spacer" />
+          <div className="shell-top__actions">
+            <NavLink to="/search" className="top-icon top-icon--mobile" aria-label="Search">
+              <Icon name="search" size={21} />
+            </NavLink>
+            <NavLink to="/notifications" className={({ isActive }) => `top-icon${isActive ? ' active' : ''}`} aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}>
+              <Icon name="bell" size={21} />
+              {unread > 0 ? <span className="count-badge" aria-hidden="true">{unread > 99 ? '99+' : unread}</span> : null}
+            </NavLink>
+            {avatar}
+          </div>
+        </header>
+        <main id="main" className="shell-main" tabIndex={-1}>
+          <div className="screen-enter" key={path}>
             <Outlet />
           </div>
         </main>
-        {!navHidden ? <BottomNav onCreate={() => setCreateOpen(true)} /> : null}
-        <div className="home-indicator" />
-        <CreateSheet open={createOpen} onClose={() => setCreateOpen(false)} />
       </div>
+
+      <nav className="bottom-bar" aria-label="Main navigation">
+        <NavLink to="/" end className={({ isActive }) => `bottom-bar__item${isActive ? ' active' : ''}`}>
+          <Icon name="home" size={22} /><span>Home</span>
+        </NavLink>
+        <NavLink to="/explore" className={({ isActive }) => `bottom-bar__item${isActive ? ' active' : ''}`}>
+          <Icon name="compass" size={22} /><span>Explore</span>
+        </NavLink>
+        <button type="button" className="bottom-bar__create" aria-label="Create" onClick={() => setCreateOpen(true)}>
+          <Icon name="plus" size={26} />
+        </button>
+        <NavLink to="/updates" className={({ isActive }) => `bottom-bar__item${isActive ? ' active' : ''}`}>
+          <Icon name="circle-dashed" size={22} /><span>Updates</span>
+        </NavLink>
+        <NavLink to="/account" className={({ isActive }) => `bottom-bar__item${isActive ? ' active' : ''}`}>
+          <Icon name="user" size={22} /><span>Profile</span>
+        </NavLink>
+      </nav>
+
+      <CreateSheet open={createOpen} onClose={() => setCreateOpen(false)} />
+      <AccountMenu open={menuOpen} onClose={() => setMenuOpen(false)} />
     </div>
   )
 }

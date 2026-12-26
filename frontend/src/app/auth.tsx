@@ -12,6 +12,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { apiGet, apiPatch, apiPost, clearTokens, getStoredRefreshToken, onSessionExpired, refreshSession, storeTokens } from './api.ts'
 import type { TokenPair } from './api.ts'
 import { LoadingBlock } from '../components/Feedback.tsx'
@@ -105,6 +106,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('authenticated')
   }, [])
 
+  const queryClient = useQueryClient()
+
   const logout = useCallback(async () => {
     const refreshToken = getStoredRefreshToken()
     try {
@@ -114,14 +117,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       /* network failure must not trap the user in a session */
     }
     clearTokens()
+    queryClient.clear()
     setUser(null)
     setStatus('anonymous')
-  }, [])
+  }, [queryClient])
 
   const updateMe = useCallback(async (patch: UpdateMeInput): Promise<Me> => {
     const me = await apiPatch<Me>('/users/me', patch)
     setUser(me)
     return me
+  }, [])
+
+  const adoptTokens = useCallback(async (tokens: TokenPair) => {
+    storeTokens(tokens)
+    const me = await fetchMe()
+    setUser(me)
+    setStatus('authenticated')
   }, [])
 
   const endSession = useCallback(async (path: '/users/me/deactivate' | '/users/me/delete-request') => {
@@ -142,9 +153,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     logout,
     refreshUser,
     updateMe,
+    adoptTokens,
     deactivate: () => endSession('/users/me/deactivate'),
     deleteAccount: () => endSession('/users/me/delete-request'),
-  }), [status, user, login, register, logout, refreshUser, updateMe, endSession])
+  }), [status, user, login, register, logout, refreshUser, updateMe, adoptTokens, endSession])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

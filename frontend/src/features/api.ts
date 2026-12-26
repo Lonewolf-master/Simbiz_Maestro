@@ -5,7 +5,7 @@
  * and `docs/03-interfaces/api.md` implementation sections.
  */
 
-import { apiDelete, apiFetch, apiGet, apiPatch, apiPost, apiPut, qs } from '../app/api.ts'
+import { apiDelete, apiFetch, apiGet, apiPatch, apiPost, apiPut, qs, type TokenPair } from '../app/api.ts'
 import type {
   AdminCategory,
   AdminCategoryDetail,
@@ -14,6 +14,8 @@ import type {
   CategoryDetail,
   CategoryNode,
   Collection,
+  DeviceSession,
+  EngagementState,
   EngagementSummary,
   FollowingPage,
   MediaAsset,
@@ -22,6 +24,7 @@ import type {
   Page,
   Post,
   PostCommentsPage,
+  PostPlacement,
   PostsPage,
   ProductAuditEntry,
   ProductDetail,
@@ -34,6 +37,8 @@ import type {
   SocialCommentsPage,
   SocialReview,
   SocialReviewsPage,
+  StatusGroup,
+  StoreListItem,
   StoreSearchItem,
   StoreStatus,
   VendorDashboard,
@@ -75,7 +80,7 @@ export function getCategoryAttributes(slug: string): Promise<{ items: AttributeD
 
 /* ---------- Discovery: products ---------- */
 
-export type ProductSort = 'newest' | 'price_asc' | 'price_desc' | 'popular_placeholder'
+export type ProductSort = 'newest' | 'price_asc' | 'price_desc' | 'popular'
 
 export interface ProductQuery {
   category?: string
@@ -366,6 +371,8 @@ export interface VendorStorePatch {
   city?: string | null
   area?: string | null
   opening_hours?: string | null
+  logo_media_id?: string | null
+  banner_media_id?: string | null
 }
 
 export function updateVendorStore(storeId: string, patch: VendorStorePatch): Promise<VendorStore> {
@@ -599,6 +606,7 @@ export function adminDeleteAttribute(categoryId: string, attributeId: string): P
 export interface PostQuery {
   store_id?: string
   media?: 'image' | 'video'
+  placement?: PostPlacement
   page?: number
   limit?: number
 }
@@ -647,21 +655,34 @@ export function unsavePost(postId: string): Promise<{ saved: boolean }> {
 
 /* ---------- Vendor posts ---------- */
 
-export function listVendorPosts(storeId: string, page = 1, limit = 20): Promise<PostsPage> {
-  return apiGet(`/vendor/stores/${encodeURIComponent(storeId)}/posts${qs({ page, limit })}`)
+export function listVendorPosts(
+  storeId: string,
+  page = 1,
+  limit = 20,
+  filter: { placement?: PostPlacement; active?: boolean } = {},
+): Promise<PostsPage> {
+  return apiGet(`/vendor/stores/${encodeURIComponent(storeId)}/posts${qs({ page, limit, placement: filter.placement, active: filter.active ? 'true' : undefined })}`)
 }
 
-export function createVendorPost(
-  storeId: string,
-  input: { body: string; media_ids?: string[] },
-): Promise<{ post: Post }> {
+export interface VendorPostInput {
+  body?: string
+  media_ids?: string[]
+  placements?: PostPlacement[]
+  background?: string | null
+}
+
+export function createVendorPost(storeId: string, input: VendorPostInput): Promise<{ post: Post }> {
   return apiPost(`/vendor/stores/${encodeURIComponent(storeId)}/posts`, input)
+}
+
+export function setVendorPostStatus(storeId: string, postId: string, status: 'published' | 'hidden'): Promise<{ post_id: string; status: string }> {
+  return apiPost(`/vendor/stores/${encodeURIComponent(storeId)}/posts/${encodeURIComponent(postId)}/status`, { status })
 }
 
 export function updateVendorPost(
   storeId: string,
   postId: string,
-  input: { body?: string; media_ids?: string[]; status?: 'published' | 'hidden' },
+  input: VendorPostInput,
 ): Promise<{ post: Post }> {
   return apiPatch(`/vendor/stores/${encodeURIComponent(storeId)}/posts/${encodeURIComponent(postId)}`, input)
 }
@@ -682,4 +703,64 @@ export function markNotificationRead(id: string): Promise<{ id: string; read: bo
 
 export function markAllNotificationsRead(): Promise<{ read_all: boolean }> {
   return apiPost('/notifications/read-all', {})
+}
+
+/* ---------- Statuses & following feeds ---------- */
+
+export function listFollowingStatuses(): Promise<{ groups: StatusGroup[] }> {
+  return apiGet('/users/me/statuses')
+}
+
+export function listStoreStatuses(storeId: string): Promise<{ items: Post[] }> {
+  return apiGet(`/statuses${qs({ store_id: storeId })}`)
+}
+
+export function markStatusViewed(postId: string): Promise<{ post_id: string; seen: boolean }> {
+  return apiPost(`/statuses/${encodeURIComponent(postId)}/view`, {})
+}
+
+export function listFollowingPosts(page = 1, limit = 10): Promise<PostsPage> {
+  return apiGet(`/users/me/feed/posts${qs({ page, limit })}`)
+}
+
+export function listFollowingProducts(page = 1, limit = 12): Promise<Page<ProductListItem>> {
+  return apiGet(`/users/me/feed/products${qs({ page, limit })}`)
+}
+
+/* ---------- Store directory ---------- */
+
+export function listStores(sort: 'popular' | 'new' = 'popular', page = 1, limit = 12): Promise<Page<StoreListItem>> {
+  return apiGet(`/stores${qs({ sort, page, limit })}`)
+}
+
+/* ---------- Viewer engagement state (batch) ---------- */
+
+export function getEngagementState(ids: { products?: string[]; posts?: string[]; stores?: string[] }): Promise<EngagementState> {
+  return apiGet(`/users/me/engagement-state${qs({
+    products: ids.products?.join(',') || undefined,
+    posts: ids.posts?.join(',') || undefined,
+    stores: ids.stores?.join(',') || undefined,
+  })}`)
+}
+
+/* ---------- Account security ---------- */
+
+export function changePassword(currentPassword: string, newPassword: string): Promise<{ tokens: TokenPair }> {
+  return apiPost('/users/me/password', { current_password: currentPassword, new_password: newPassword })
+}
+
+export function listSessions(currentRefreshToken: string | null): Promise<{ items: DeviceSession[] }> {
+  return apiGet('/users/me/sessions', currentRefreshToken ? { headers: { 'x-session-token': currentRefreshToken } } : {})
+}
+
+export function revokeOtherSessions(refreshToken: string): Promise<{ revoked: number }> {
+  return apiPost('/users/me/sessions/revoke-others', { refresh_token: refreshToken })
+}
+
+export function revokeSession(sessionId: string): Promise<{ revoked: boolean }> {
+  return apiDelete(`/users/me/sessions/${encodeURIComponent(sessionId)}`)
+}
+
+export function setAvatar(mediaId: string | null): Promise<unknown> {
+  return apiPatch('/users/me', { avatar_media_id: mediaId })
 }

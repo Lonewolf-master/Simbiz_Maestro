@@ -8,12 +8,12 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
-        name: 'Simbingiz — Local Goods, Cameroon',
-        short_name: 'Simbingiz',
+        name: 'Simbiz — Local stores, one place',
+        short_name: 'Simbiz',
         description:
-          'Discover goods from local vendors across Cameroon. Browse products, chat with vendors on WhatsApp, and support local trade.',
-        theme_color: '#08090d',
-        background_color: '#08090d',
+          'Discover products from local stores. Browse, follow your favourite stores and contact vendors directly.',
+        theme_color: '#07070a',
+        background_color: '#07070a',
         display: 'standalone',
         start_url: '/',
         scope: '/',

@@ -3,28 +3,30 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#08090d" />
+    <meta name="theme-color" content="#07070a" />
     <meta
       name="description"
-      content="Simbingiz — discover goods from local vendors across Cameroon. Browse products, chat with vendors on WhatsApp, and support local trade."
+      content="Simbiz — discover products from local stores. Browse, follow your favourite stores and contact vendors directly."
     />
     <link rel="icon" type="image/svg+xml" href="/app-icon.svg" />
-    <title>Simbingiz — Local Goods, Cameroon</title>
+    <title>Simbiz — Local stores, one place</title>
     <script>
-      // Apply saved/system theme before first paint to avoid a flash.
+      // Apply saved display preferences before first paint to avoid a flash.
       (function () {
+        var root = document.documentElement;
+        var themes = ['midnight', 'light', 'graphite', 'ocean', 'rose'];
+        var colors = { midnight: '#07070a', light: '#f6f6f8', graphite: '#111113', ocean: '#060b14', rose: '#0d080a' };
+        var prefs = {};
         try {
-          var saved = localStorage.getItem('lgp-theme');
-          var theme =
-            saved === 'light' || saved === 'dark'
-              ? saved
-              : window.matchMedia('(prefers-color-scheme: dark)').matches
-                ? 'dark'
-                : 'light';
-          document.documentElement.dataset.theme = theme;
-        } catch (e) {
-          document.documentElement.dataset.theme = 'light';
-        }
+          prefs = JSON.parse(localStorage.getItem('simbiz-prefs') || '{}') || {};
+          if (!prefs.theme && localStorage.getItem('lgp-theme') === 'light') prefs.theme = 'light';
+        } catch (e) { prefs = {}; }
+        var theme = themes.indexOf(prefs.theme) >= 0 ? prefs.theme : 'midnight';
+        root.dataset.theme = theme;
+        root.dataset.textScale = prefs.textScale === 'large' || prefs.textScale === 'larger' ? prefs.textScale : 'default';
+        root.dataset.reduceMotion = prefs.reduceMotion === true ? 'true' : 'false';
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', colors[theme]);
       })();
     </script>
   </head>

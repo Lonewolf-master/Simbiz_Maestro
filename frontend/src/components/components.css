@@ -12,8 +12,9 @@
   justify-content: center;
   gap: 0.5rem;
   border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  font-weight: 600;
+  border-radius: var(--radius-full);
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.005em;
   line-height: 1.2;
   cursor: pointer;
   white-space: nowrap;
@@ -24,15 +25,18 @@
   user-select: none;
 }
 
+.btn:hover { text-decoration: none; }
+
 .btn:active:not(:disabled) {
   transform: translateY(1px);
 }
 
 .btn:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
+/* Primary (purple) — reserved for the one main action of a view (D2). */
 .btn--primary {
   background: var(--color-primary);
   color: var(--color-primary-ink);
@@ -43,37 +47,51 @@
   background: var(--color-primary-strong);
 }
 
+/* Secondary — the default button: canvas background, high-contrast text,
+   grey pill border (black + white in the dark themes). */
 .btn--secondary {
-  background: var(--color-surface);
+  background: var(--color-bg);
   color: var(--color-text);
   border-color: var(--color-border-strong);
 }
 
 .btn--secondary:hover:not(:disabled) {
-  background: var(--color-bg-subtle);
+  background: var(--color-surface-hover);
   border-color: var(--color-text-faint);
+}
+
+/* Solid — inverted neutral for strong non-brand actions. */
+.btn--solid {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+.btn--solid:hover:not(:disabled) {
+  filter: brightness(0.9);
 }
 
 .btn--ghost {
   background: transparent;
-  color: var(--color-primary);
+  color: var(--color-text-secondary);
 }
 
 .btn--ghost:hover:not(:disabled) {
-  background: var(--color-primary-soft);
+  background: var(--color-surface-hover);
+  color: var(--color-text);
 }
 
 .btn--danger {
-  background: var(--color-danger);
-  color: #fff;
+  background: transparent;
+  color: var(--color-danger);
+  border-color: color-mix(in srgb, var(--color-danger) 55%, transparent);
 }
 
 .btn--danger:hover:not(:disabled) {
-  filter: brightness(0.92);
+  background: var(--color-danger-soft);
 }
 
-.btn--sm { height: 2rem; padding: 0 0.75rem; font-size: var(--text-sm); }
-.btn--md { height: 2.5rem; padding: 0 1rem; font-size: var(--text-sm); }
+.btn--sm { height: 2.125rem; padding: 0 0.875rem; font-size: var(--text-sm); }
+.btn--md { height: 2.625rem; padding: 0 1.125rem; font-size: var(--text-md); }
 .btn--lg { height: 3rem; padding: 0 1.5rem; font-size: var(--text-base); }
 .btn--block { width: 100%; }
 
@@ -99,7 +117,7 @@
   width: 2.5rem;
   height: 2.5rem;
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--color-text-muted);
   cursor: pointer;
@@ -107,7 +125,7 @@
 }
 
 .icon-btn:hover:not(:disabled) {
-  background: var(--color-bg-subtle);
+  background: var(--color-surface-hover);
   color: var(--color-text);
 }
 
@@ -305,7 +323,7 @@ textarea.field__control {
 }
 
 .badge--primary { background: var(--color-primary); color: var(--color-primary-ink); }
-.badge--accent { background: var(--color-accent); color: #fff; }
+.badge--accent { background: var(--color-accent-soft); color: var(--color-primary-text); }
 .badge--neutral { background: var(--color-bg-subtle); color: var(--color-text-muted); border: 1px solid var(--color-border); }
 .badge--outline { background: transparent; color: var(--color-text); border: 1px solid var(--color-border-strong); }
 .badge--danger { background: var(--color-danger-soft); color: var(--color-danger); }
@@ -373,7 +391,7 @@ textarea.field__control {
 }
 
 .rating__star--empty {
-  color: #5d5867;
+  color: var(--color-border-strong);
 }
 
 .rating__count {
@@ -541,10 +559,10 @@ textarea.field__control {
   gap: 0.5rem;
   padding: 0.625rem 0.875rem;
   border-radius: 999px;
-  background: #1a1821;
-  color: #f7f5fb;
-  border: 1px solid #34303e;
-  box-shadow: 0 10px 30px #0009;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  border: 1px solid var(--color-border-strong);
+  box-shadow: var(--shadow-lg);
   font-size: 11px;
   font-weight: 650;
   letter-spacing: 0.01em;
@@ -552,19 +570,19 @@ textarea.field__control {
   animation: toast-in var(--transition-base);
 }
 
-.toast--success { border-color: #2f7d4f; }
-.toast--error { border-color: #8a2b3c; }
-.toast--info { border-color: #34303e; }
+.toast--success { border-color: var(--color-success); }
+.toast--error { border-color: var(--color-danger); }
+.toast--info { border-color: var(--color-border-strong); }
 
 .toast__icon {
   display: flex;
   flex-shrink: 0;
-  color: #c79bff;
+  color: var(--color-primary-text);
 }
 
-.toast--success .toast__icon { color: #5fd39a; }
-.toast--error .toast__icon { color: #ff8fa3; }
-.toast--info .toast__icon { color: #c79bff; }
+.toast--success .toast__icon { color: var(--color-success); }
+.toast--error .toast__icon { color: var(--color-danger); }
+.toast--info .toast__icon { color: var(--color-primary-text); }
 
 .toast__close {
   margin-left: auto;

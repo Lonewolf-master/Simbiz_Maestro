@@ -20,16 +20,20 @@
 
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
-import { Badge, Card } from '../../components/Cards.tsx'
 import { Button } from '../../components/Button.tsx'
 import { Input, Select, Textarea } from '../../components/FormControls.tsx'
 import { Modal } from '../../components/Modal.tsx'
 import { LoadingBlock } from '../../components/Feedback.tsx'
-import { SectionHeader } from '../../components/Navigation.tsx'
+import { Icon } from '../../components/icons.tsx'
 import { useToast } from '../../components/toast-context.ts'
 import { ApiError } from '../../app/api.ts'
+import { useVendor } from '../../app/vendor-context.ts'
+import { queryClient } from '../../app/query.ts'
+import { DropZone, UploadTile } from '../social/MediaPickers.tsx'
+import { IMAGE_TYPES, useMediaUploads } from '../social/use-media-uploads.ts'
 import {
   createVendorProduct,
+  replaceVendorProductMedia,
   deleteVendorProduct,
   getVendorProduct,
   publishVendorProduct,
@@ -110,6 +114,12 @@ const COPY = {
 
 const AVAILABILITIES = Object.keys(AVAILABILITY_LABELS) as Availability[]
 
+function invalidateStudio() {
+  void queryClient.invalidateQueries({ queryKey: ['vendor'] })
+  void queryClient.invalidateQueries({ queryKey: ['products'] })
+  void queryClient.invalidateQueries({ queryKey: ['collection'] })
+}
+
 function statusNote(status: ProductStatus): string | null {
   switch (status) {
     case 'published': return COPY.publishedEditNote
@@ -129,7 +139,11 @@ export function ProductFormPage() {
   const navigate = useNavigate()
   const { toast } = useToast()
   const isCreate = productId === undefined
-  const createStoreId = searchParams.get('store') ?? ''
+  const vendor = useVendor()
+  // `?store=` wins when the vendor owns it; otherwise the studio's active store.
+  const createStore = vendor.ownedStore(searchParams.get('store')) ?? vendor.activeStore
+  const createStoreId = createStore?.id ?? ''
+  const uploads = useMediaUploads(isCreate && createStoreId !== '' ? createStoreId : null, { allowVideo: false })
 
   const [tree, setTree] = useState<CategoryNode[] | null>(null)
   const [flatCategories, setFlatCategories] = useState<FlatCategory[]>([])
@@ -249,7 +263,19 @@ export function ProductFormPage() {
           attributes,
           availability,
         })
-        toast(COPY.created, 'success')
+        // Link the photos picked during creation (approved ones; pending
+        // photos stay in the vendor's library until moderation approves them).
+        if (uploads.approvedIds.length > 0) {
+          try {
+            await replaceVendorProductMedia(created.id, uploads.approvedIds.map((mediaId, index) => ({ media_id: mediaId, sort_order: index, is_primary: index === 0 })))
+          } catch {
+            toast('Product saved, but its photos could not be attached. Add them from the editor.', 'error')
+          }
+        }
+        invalidateStudio()
+        toast(uploads.pending.length > 0
+          ? `${COPY.created} ${uploads.pending.length} photo(s) are awaiting review — link them from Photos once approved.`
+          : COPY.created, 'success')
         navigate(`/vendor/products/${created.id}`, { replace: true })
         return
       }
@@ -270,6 +296,7 @@ export function ProductFormPage() {
       const refreshed = await getVendorProduct(product.id)
       setProduct(refreshed)
       setAttrInputs(attributesToInputs(refreshed.attributes))
+      invalidateStudio()
       toast(COPY.saved, 'success')
     } catch (err) {
       const message =
@@ -293,6 +320,7 @@ export function ProductFormPage() {
         ? await publishVendorProduct(product.id)
         : await unpublishVendorProduct(product.id)
       setProduct({ ...product, ...updated })
+      invalidateStudio()
       toast(action === 'publish' ? 'Status updated.' : 'Product unpublished.', 'success')
     } catch (err) {
       toast(err instanceof ApiError ? err.message : COPY.genericError, 'error')
@@ -307,7 +335,8 @@ export function ProductFormPage() {
     try {
       await deleteVendorProduct(product.id)
       toast('Product deleted.', 'success')
-      navigate(`/vendor/stores/${product.store_id}/products`, { replace: true })
+      invalidateStudio()
+      navigate('/vendor/products', { replace: true })
     } catch (err) {
       toast(err instanceof ApiError ? err.message : COPY.genericError, 'error')
       setActionBusy(null)
@@ -324,187 +353,210 @@ export function ProductFormPage() {
 
   if (isCreate && createStoreId === '') {
     return (
-      <div className="page">
-        <Card>
-          <div className="card__body stack" style={{ gap: '1rem', alignItems: 'center', textAlign: 'center' }}>
-            <p className="muted">{COPY.missingStore}</p>
-            <Link to="/vendor" className="btn btn--primary">{COPY.goDashboard}</Link>
-          </div>
-        </Card>
+      <div className="studio-page">
+        <div className="empty">
+          <span className="empty__icon"><Icon name="store-front" size={24} /></span>
+          <h3>{vendor.status === 'loading' ? 'Loading your store…' : 'No store selected'}</h3>
+          {vendor.status !== 'loading' ? <Link to="/vendor/stores" className="btn btn--primary btn--sm">{COPY.goDashboard}</Link> : null}
+        </div>
       </div>
     )
   }
 
   const productLoading = !isCreate && product === null && loadError === null
   if (tree === null || productLoading) {
-    return <div className="page"><LoadingBlock label="Loading…" /></div>
+    return <div className="studio-page"><LoadingBlock label="Loading…" /></div>
   }
 
   if (loadError !== null && (isCreate || product === null)) {
     return (
-      <div className="page">
-        <Card>
-          <div className="card__body stack" style={{ gap: '1rem', alignItems: 'center', textAlign: 'center' }}>
-            <p role="alert" className="field__error">{loadError}</p>
-            <Link to="/vendor" className="btn btn--secondary">{COPY.retry}</Link>
-          </div>
-        </Card>
+      <div className="studio-page">
+        <div className="empty" role="alert">
+          <span className="empty__icon"><Icon name="circle-alert" size={24} /></span>
+          <h3>{loadError}</h3>
+          <Link to="/vendor/products" className="btn btn--secondary btn--sm">Back to products</Link>
+        </div>
       </div>
     )
   }
 
   const canDelete = product !== null && ['draft', 'rejected', 'archived'].includes(product.status)
   const showPublish = product !== null && ['draft', 'rejected', 'archived', 'pending_review'].includes(product.status)
+  const storeName = product !== null ? vendor.ownedStore(product.store_id)?.name : createStore?.name
+  const saveDisabled = name.trim() === '' || description.trim() === '' || attributesPending || uploads.uploading
 
   return (
-    <div className="page stack" style={{ gap: '1.5rem' }}>
-      <header className="row row--between row--wrap" style={{ gap: '0.75rem' }}>
+    <div className="studio-page">
+      <header className="studio-head">
         <div>
-          <h1>{isCreate ? COPY.createTitle : `${COPY.editTitle} — ${product?.name ?? ''}`}</h1>
-          {product !== null ? (
-            <p className="muted small" style={{ marginTop: '0.25rem' }}>
-              <Badge variant={product.status === 'published' ? 'primary' : product.status === 'pending_review' ? 'accent' : 'neutral'}>
-                {PRODUCT_STATUS_LABELS[product.status]}
-              </Badge>{' '}
-              /{product.slug}
-            </p>
-          ) : null}
+          <Link to="/vendor/products" className="studio-back"><Icon name="arrow-left" size={16} /> Products</Link>
+          <h1>{isCreate ? COPY.createTitle : product?.name ?? COPY.editTitle}</h1>
+          <p>
+            {product !== null ? (
+              <><span className={`chip chip--${product.status}`}>{PRODUCT_STATUS_LABELS[product.status]}</span> <span className="text-faint">/{product.slug}</span></>
+            ) : (
+              <>New listing in <strong>{storeName}</strong>. It is saved as a draft until you submit it.</>
+            )}
+          </p>
         </div>
-        <div className="row" style={{ gap: '0.5rem' }}>
-          {product !== null ? (
-            <Link to={`/vendor/stores/${product.store_id}/products`} className="btn btn--ghost btn--sm">{COPY.back}</Link>
-          ) : (
-            <Link to="/vendor" className="btn btn--ghost btn--sm">{COPY.back}</Link>
-          )}
+        <div className="studio-head__actions">
+          {product !== null && product.status === 'published' ? (
+            <Link to={`/product/${product.slug}`} className="btn btn--secondary btn--md"><Icon name="external" size={16} /> View live</Link>
+          ) : null}
+          {editable ? (
+            <Button type="submit" form="product-form" loading={saving} disabled={saveDisabled}>
+              {saving ? COPY.saving : isCreate ? 'Create product' : COPY.save}
+            </Button>
+          ) : null}
         </div>
       </header>
 
-      {note !== null ? <p className="muted small" role="status">{note}</p> : null}
+      {note !== null ? <div className="studio-banner" role="status"><Icon name="info" size={18} /><div><p>{note}</p></div></div> : null}
 
-      <form onSubmit={submit} className="stack" style={{ gap: '1.5rem' }}>
-        <section aria-label={COPY.basicsSection}>
-          <SectionHeader title={COPY.basicsSection} />
-          <Card>
-            <div className="card__body stack" style={{ gap: '1rem' }}>
-              <Input label={COPY.name} required maxLength={500} value={name} onChange={(e) => setName(e.target.value)} disabled={!editable} />
-              <Textarea label={COPY.description} required maxLength={10000} rows={4} value={description} onChange={(e) => setDescription(e.target.value)} disabled={!editable} />
-              <div className="row row--wrap" style={{ gap: '1rem' }}>
-                <div style={{ flex: '1 1 10rem' }}>
-                  <Input label={COPY.price} required inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} disabled={!editable} />
-                </div>
-                <div style={{ flex: '0 1 8rem' }}>
-                  <Input label={COPY.currency} required maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} disabled={!editable} hint={COPY.currencyHint} />
-                </div>
-                <div style={{ flex: '1 1 12rem' }}>
-                  <Select label={COPY.category} required value={categoryId} onChange={(e) => setCategoryId(e.target.value)} disabled={!editable} hint={COPY.categoryPolicy}>
-                    <option value="">{COPY.categoryNone}</option>
-                    {flatCategories.map((c) => (
-                      <option key={c.id} value={c.id}>{'— '.repeat(c.depth)}{c.label}</option>
-                    ))}
-                  </Select>
-                </div>
-                <div style={{ flex: '1 1 10rem' }}>
-                  <Select label={COPY.availability} value={availability} onChange={(e) => setAvailability(e.target.value as Availability)} disabled={!editable}>
-                    {AVAILABILITIES.map((a) => <option key={a} value={a}>{AVAILABILITY_LABELS[a]}</option>)}
-                  </Select>
+      <div className="studio-form">
+        <form id="product-form" onSubmit={submit} className="studio-form__main">
+          {isCreate ? (
+            <section className="studio-card" aria-labelledby="photos-title">
+              <div className="studio-card__head">
+                <div>
+                  <h2 id="photos-title">Photos</h2>
+                  <p className="text-muted text-sm">The first photo is the cover. At least one approved photo is needed to publish.</p>
                 </div>
               </div>
-              {isCreate ? (
-                <Input label={COPY.slug} optional value={slug} onChange={(e) => setSlug(e.target.value)} hint={COPY.slugHint} placeholder="auto-generated" />
+              {uploads.items.length === 0 ? (
+                <DropZone onFiles={uploads.add} accept={IMAGE_TYPES.join(',')}>
+                  <span className="dropzone__text">
+                    <strong>Add product photos</strong>
+                    <small>Drag and drop or browse · JPG, PNG, WebP, GIF up to 10 MB · up to 10 photos</small>
+                  </span>
+                </DropZone>
               ) : (
-                <Input label={COPY.slug} optional value={slug} onChange={(e) => setSlug(e.target.value)} hint={COPY.slugHint} />
+                <div className="upload-grid upload-grid--product">
+                  {uploads.items.map((item, index) => (
+                    <div key={item.key} className="upload-cell">
+                      <UploadTile item={item} onRemove={() => uploads.remove(item.key)} onRetry={() => uploads.retry(item.key)} />
+                      {index === 0 ? <span className="upload-cell__cover">Cover</span> : null}
+                    </div>
+                  ))}
+                  {uploads.items.length < 10 ? <DropZone compact onFiles={uploads.add} accept={IMAGE_TYPES.join(',')} /> : null}
+                </div>
               )}
+              {uploads.rejection ? <p className="form-note form-note--error" role="alert">{uploads.rejection}</p> : null}
+              {uploads.pending.length > 0 ? (
+                <p className="form-note"><Icon name="clock" size={14} /> Photos awaiting moderation are kept in your library and can be linked from the editor once approved.</p>
+              ) : null}
+            </section>
+          ) : null}
+
+          <section className="studio-card" aria-labelledby="basics-title">
+            <div className="studio-card__head"><h2 id="basics-title">{COPY.basicsSection}</h2></div>
+            <div className="studio-fields">
+              <Input label={COPY.name} required maxLength={500} value={name} onChange={(e) => setName(e.target.value)} disabled={!editable} placeholder="e.g. Handwoven raffia basket" />
+              <Textarea label={COPY.description} required maxLength={10000} rows={5} value={description} onChange={(e) => setDescription(e.target.value)} disabled={!editable} placeholder="Materials, size, condition, what is included…" />
+              <div className="studio-fields__row">
+                <Input label={COPY.price} required inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value)} disabled={!editable} placeholder="0" />
+                <Input label={COPY.currency} required maxLength={3} value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} disabled={!editable} hint={COPY.currencyHint} />
+              </div>
+              <Select label={COPY.category} required value={categoryId} onChange={(e) => setCategoryId(e.target.value)} disabled={!editable} hint={COPY.categoryPolicy}>
+                <option value="">{COPY.categoryNone}</option>
+                {flatCategories.map((c) => (
+                  <option key={c.id} value={c.id}>{'— '.repeat(c.depth)}{c.label}</option>
+                ))}
+              </Select>
+              <Input label={COPY.slug} optional value={slug} onChange={(e) => setSlug(e.target.value)} hint={COPY.slugHint} placeholder={isCreate ? 'auto-generated' : undefined} disabled={!editable} />
             </div>
-          </Card>
-        </section>
+          </section>
 
-        <section aria-label={COPY.attributesSection}>
-          <SectionHeader title={COPY.attributesSection} />
-          <Card>
-            <div className="card__body">
-              {categoryId === '' ? (
-                <p className="muted small">{COPY.categoryRequired}</p>
-              ) : attributesPending ? (
-                <LoadingBlock label={COPY.attributesLoading} />
-              ) : effectiveDefs.length === 0 ? (
-                <p className="muted small">This category has no additional attributes.</p>
-              ) : (
-                <AttributeFields
-                  definitions={effectiveDefs}
-                  values={attrInputs}
-                  onChange={(key, value) => setAttrInputs((prev) => ({ ...prev, [key]: value }))}
-                  disabled={!editable}
-                />
-              )}
+          <section className="studio-card" aria-labelledby="attributes-title">
+            <div className="studio-card__head"><h2 id="attributes-title">{COPY.attributesSection}</h2></div>
+            {categoryId === '' ? (
+              <p className="text-muted text-sm">{COPY.categoryRequired}</p>
+            ) : attributesPending ? (
+              <LoadingBlock label={COPY.attributesLoading} />
+            ) : effectiveDefs.length === 0 ? (
+              <p className="text-muted text-sm">This category has no additional attributes.</p>
+            ) : (
+              <AttributeFields
+                definitions={effectiveDefs}
+                values={attrInputs}
+                onChange={(key, value) => setAttrInputs((prev) => ({ ...prev, [key]: value }))}
+                disabled={!editable}
+              />
+            )}
+          </section>
+
+          {product !== null ? (
+            <>
+              <section className="studio-card">
+                <ProductMediaSection productId={product.id} storeId={product.store_id} media={product.media} onChanged={reload} />
+              </section>
+              <section className="studio-card">
+                <ProductVariantsSection product={product} variants={product.variants} onChanged={reload} />
+              </section>
+              <section className="studio-card">
+                <ProductHistorySection productId={product.id} />
+              </section>
+            </>
+          ) : null}
+
+          {formError !== null ? <p className="field__error" role="alert">{formError}</p> : null}
+
+          {editable ? (
+            <div className="studio-form__submit">
+              <Button type="submit" loading={saving} disabled={saveDisabled} className="btn--block">
+                {saving ? COPY.saving : isCreate ? 'Create product' : COPY.save}
+              </Button>
             </div>
-          </Card>
-        </section>
+          ) : null}
+        </form>
 
-        {formError !== null ? <p className="field__error" role="alert">{formError}</p> : null}
+        <aside className="studio-form__side">
+          <section className="studio-card" aria-labelledby="availability-title">
+            <div className="studio-card__head"><h2 id="availability-title">{COPY.availability}</h2></div>
+            <Select label="Shown to shoppers as" value={availability} onChange={(e) => setAvailability(e.target.value as Availability)} disabled={!editable}>
+              {AVAILABILITIES.map((a) => <option key={a} value={a}>{AVAILABILITY_LABELS[a]}</option>)}
+            </Select>
+            {!isCreate ? <p className="form-note">Availability changes apply when you save.</p> : null}
+          </section>
 
-        {editable ? (
-          <div className="row row--wrap" style={{ gap: '0.75rem' }}>
-            <Button type="submit" loading={saving} disabled={name.trim() === '' || description.trim() === '' || attributesPending}>
-              {saving ? COPY.saving : COPY.save}
-            </Button>
-          </div>
-        ) : null}
-      </form>
-
-      {product !== null ? (
-        <>
-          <Card>
-            <div className="card__body stack" style={{ gap: '1rem' }}>
-              <h2 style={{ fontSize: 'var(--text-lg)' }}>Publishing</h2>
-              <div className="row row--wrap" style={{ gap: '0.75rem' }}>
+          {product !== null ? (
+            <section className="studio-card" aria-labelledby="publishing-title">
+              <div className="studio-card__head"><h2 id="publishing-title">Publishing</h2></div>
+              <ol className="publish-steps">
+                <li className={product.status !== 'draft' ? 'done' : 'current'}>Draft</li>
+                <li className={product.status === 'pending_review' ? 'current' : product.status === 'published' ? 'done' : ''}>In review</li>
+                <li className={product.status === 'published' ? 'current done' : ''}>Published</li>
+              </ol>
+              <div className="studio-stack-sm">
                 {showPublish ? (
-                  <Button
-                    variant="primary"
-                    loading={actionBusy === 'publish'}
-                    disabled={actionBusy !== null}
-                    onClick={() => void lifecycle('publish')}
-                  >
+                  <Button variant="primary" className="btn--block" loading={actionBusy === 'publish'} disabled={actionBusy !== null} onClick={() => void lifecycle('publish')}>
                     {actionBusy === 'publish' ? COPY.working : product.status === 'pending_review' ? COPY.approve : COPY.publish}
                   </Button>
                 ) : null}
                 {product.status === 'published' ? (
-                  <Button
-                    variant="secondary"
-                    loading={actionBusy === 'unpublish'}
-                    disabled={actionBusy !== null}
-                    onClick={() => void lifecycle('unpublish')}
-                  >
+                  <Button variant="secondary" className="btn--block" loading={actionBusy === 'unpublish'} disabled={actionBusy !== null} onClick={() => void lifecycle('unpublish')}>
                     {COPY.unpublish}
                   </Button>
                 ) : null}
                 {canDelete ? (
-                  <Button variant="danger" onClick={() => setDeleteOpen(true)} disabled={actionBusy !== null}>
-                    {COPY.delete}
+                  <Button variant="danger" className="btn--block" onClick={() => setDeleteOpen(true)} disabled={actionBusy !== null}>
+                    <Icon name="trash" size={14} /> {COPY.delete}
                   </Button>
                 ) : null}
               </div>
-            </div>
-          </Card>
-
-          <Card>
-            <div className="card__body">
-              <ProductMediaSection productId={product.id} storeId={product.store_id} media={product.media} onChanged={reload} />
-            </div>
-          </Card>
-
-          <Card>
-            <div className="card__body">
-              <ProductVariantsSection product={product} variants={product.variants} onChanged={reload} />
-            </div>
-          </Card>
-
-          <Card>
-            <div className="card__body">
-              <ProductHistorySection productId={product.id} />
-            </div>
-          </Card>
-        </>
-      ) : null}
+            </section>
+          ) : (
+            <section className="studio-card">
+              <div className="studio-card__head"><h2>What happens next</h2></div>
+              <ol className="next-steps">
+                <li>Your product is saved as a <strong>draft</strong>.</li>
+                <li>Add variants if it comes in sizes or colours.</li>
+                <li><strong>Submit for review</strong> — once approved it goes live and followers are notified.</li>
+              </ol>
+            </section>
+          )}
+        </aside>
+      </div>
 
       <Modal
         open={deleteOpen}
@@ -517,7 +569,7 @@ export function ProductFormPage() {
           </>
         }
       >
-        <p className="muted">{COPY.deleteBody}</p>
+        <p className="text-muted">{COPY.deleteBody}</p>
       </Modal>
     </div>
   )
