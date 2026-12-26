@@ -299,6 +299,43 @@ This matrix maps every distinct requirement, business rule, constraint, workflow
 | MP | §6 NFR quality | — | Address performance, scalability, availability, security, privacy, accessibility, responsive, browser compat, PWA, offline, media, DB performance, backup/recovery, maintainability, testability, monitoring, auditability, deployment reliability, data retention | 01-product/non-functional-requirements.md | In progress |
 | MP | §7 Dynamic maintenance | — | Re-scan, discover, detect changes, re-read, identify new/changed reqs, compare IDs, update cross-refs, identify contradictions, update inventory, update traceability, update index, verify consistency | This process | In progress |
 
+
+### UI enhancement brief (2026-12-26)
+
+Source: `UI_ENHANCEMENT.md`, the product-owner UI brief kept at the repository root. It is not committed, so the section references below point to its numbered items. The product owner's answers D1–D5 (2026-12-26) are recorded as DEC-0024, DEC-0026, DEC-0027 and DEC-0030; D5 is a configuration fact.
+
+| Source Document | Source Section / Reference | Requirement ID | Requirement Summary | Destination Document | Status |
+|-----------------|---------------------------|----------------|---------------------|---------------------|--------|
+| UI brief | §1 Vendor studio | FR-0164 | Store ownership is known app-wide: a shared vendor context (vendor, stores, active store, totals) drives the shell, Create menu, composers and Studio; onboarding and store edits refresh it | frontend/src/app/VendorProvider.tsx, vendor-context.ts | Confirmed |
+| UI brief | §1 Vendor studio | FR-0163 | Professional Vendor Studio: sidebar workspace with overview KPIs, launch checklist, products table, posts manager, stores, store branding (logo/cover) and product editor | frontend/src/features/vendor/* (StudioLayout, StudioOverviewPage, ProductsPage, ProductFormPage, StudioPostsPage, StudioStoresPage, StoreManagePage) | Confirmed |
+| UI brief | §1 Vendor studio | DEC-0028 | Studio always renders in the deep-black palette regardless of the app theme | 00-governance/decision-log.md#DEC-0028 | Proposed |
+| UI brief | §1 Vendor studio | FR-0162 | Product image upload in Add product (signed upload; approved photos are linked on create; pending ones are explained) | frontend/src/features/vendor/ProductFormPage.tsx, social/use-media-uploads.ts | Confirmed |
+| UI brief | §1 Vendor studio; D2 | NFR-0061 | Visual system: deep black, grey and white text, black pill buttons with grey borders; purple only for the primary action; Geist type scale | 00-governance/decision-log.md#DEC-0026; frontend/src/styles/app.css | Confirmed |
+| UI brief | §1 Vendor studio; overall; D3 | NFR-0062 | Responsive mobile, tablet and desktop layouts with element repositioning; no overlapping or squeezed elements | 00-governance/decision-log.md#DEC-0027; frontend/src/app/AppShell.tsx; styles/app.css | Confirmed |
+| UI brief | §2 Create button; D1 | FR-0150 | Create menu actions (Add product, Share a photo, Post a status) open dedicated full-screen screens; vendor-only, with non-vendors routed to onboarding | frontend/src/app/AppShell.tsx; features/social/ComposerPages.tsx; DEC-0024 | Confirmed |
+| UI brief | §2 Create button; D4 | FR-0151 | Share a photo: photo/video + caption published as a store post to vendor-selected placements (reels by default, community, status) | features/social/ComposerPages.tsx (PostComposerPage); DEC-0030 | Confirmed |
+| UI brief | §2 Create button | FR-0152 | Post a status: WhatsApp-like composer (text on colour, or media) and full-screen viewer with progress, pause, next store, owner view counts and delete; statuses expire | features/social/ComposerPages.tsx (StatusComposerPage), StatusViewerPage.tsx | Confirmed |
+| UI brief | §2 Create button | FR-0153 | Profile icon menu offers View profile and View status | frontend/src/app/AppShell.tsx | Confirmed |
+| UI brief | §3 Notifications | FR-0156 | Separate Notifications page (bell): store posts and products, likes, comments, reviews, follows, vendor/store approval; filters, day groups, mark read | features/discovery/NotificationsPage.tsx; backend notifications (platform/notifications.ts) | Confirmed |
+| UI brief | §3 Notifications | FR-0169 | "Related products" notifications | — | Deferred (needs the discovery engine) |
+| UI brief | §3 Updates | FR-0154 | Updates shows statuses of followed stores with an add-status placeholder, and a Community section with daily new products (grouped by day) and posts from followed stores | features/discovery/UpdatesPage.tsx | Confirmed |
+| UI brief | §3 Updates; D1 | — | Chats tab on Updates | — | Rejected (DEC-0024: business-only, no chat) |
+| UI brief | §3 Pagination | FR-0157 | Paginated lists everywhere: infinite scroll with an accessible Load more fallback (feeds, grids, notifications, comments, followed stores, saved) | frontend/src/app/use-infinite-feed.ts, app/infinite.tsx | Confirmed |
+| UI brief | §4 Profile | FR-0155 | People follow and like stores, never people; totals roll up to the owning vendor | 00-governance/decision-log.md#DEC-0029; features/social/SocialSections.tsx | Confirmed |
+| UI brief | §4 Profile | FR-0165 | WhatsApp-style profile with profile-photo upload | features/auth/AccountPage.tsx | Confirmed |
+| UI brief | §4 Profile | FR-0166 | Theme selection: midnight (current), light, graphite, ocean and rose | features/auth/AccountPage.tsx; app/theme.ts; index.css [data-theme] | Confirmed |
+| UI brief | §4 Profile | FR-0167 | Security (change password, active sessions, revoke), notification preferences, accessibility (text size, reduced motion, video autoplay), privacy, help, sign out, deactivate or delete account | features/auth/AccountPage.tsx | Confirmed |
+| UI brief | §4 Profile | NFR-0063 | WCAG-oriented UI: visible focus, labelled controls, ARIA tabs and live regions, 44 px targets, reduced-motion support, text scaling | frontend/src/styles/app.css; components | Confirmed (no formal WCAG audit performed) |
+| UI brief | §5 Home | FR-0158 | Home sections within scope: spotlight, trending, from stores you follow, reels, popular stores, recently viewed, categories, new arrivals, seller invite; no references to Cameroon | features/discovery/HomePage.tsx; DEC-0025 (ranking) | Confirmed (ranking weights Proposed) |
+| UI brief | §5 Home | FR-0159 | Reels: full-screen TikTok/YouTube-style vertical feed without a reel counter bar; autoplay respects preferences | features/discovery/ReelsPage.tsx | Confirmed |
+| UI brief | §5 Home | — | Reels ordered by user personality (discovery engine) | — | Deferred (brief: "yet to build") |
+| UI brief | §5 Home | FR-0160 | Google-Shopping-style product cards: square image, two-line title, bold price, store line, availability, compact like/comment actions | features/discovery/ProductCard.tsx | Confirmed |
+| UI brief | §6 Explore | FR-0161 | Explore: Products/Stores tabs, search, sort (newest, popular, price), filter sidebar or sheet, active-filter chips, URL-synced state, trending rail | features/discovery/ExplorePage.tsx | Confirmed |
+| UI brief | Other screens | FR-0168 | Underlying screens refreshed on the shared design: product detail, storefront (Products/Posts/Reviews tabs), category, search, saved (product cards), auth, vendor onboarding, not found | features/catalogue/*, features/discovery/SearchPage.tsx, SavedPage.tsx, features/auth/AuthPages.tsx, features/vendor/VendorPages.tsx | Confirmed |
+| UI brief | Other screens | CON-0059 | No delivery or fulfilment wording: product detail shows "Availability & pickup"; buyers contact the store on WhatsApp | features/catalogue/ProductPage.tsx; DEC-0002 | Confirmed |
+| UI brief | Auth screens | — | "Continue with Google" sign-in (non-functional placeholder removed) | 07-decisions/open-decisions.md#ODP-0011 | Open |
+| UI brief | D5 | — | Cloudinary credentials configured for real uploads in development; uploads stay pending until moderated | 06-operations/configuration.md; 07-decisions/open-decisions.md#ODP-0012 | Confirmed (moderation mode Open) |
+
 ---
 
 ## Coverage Summary

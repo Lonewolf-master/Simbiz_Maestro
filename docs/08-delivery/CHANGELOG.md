@@ -2,6 +2,42 @@
 
 This is an append-only work log for implementation and delivery-document changes. It helps a later agent resume without assuming that uncommitted work was merged. The canonical task list is [`implementation-todo.md`](implementation-todo.md); current setup instructions and required reading order are in [`README.md`](README.md).
 
+## 2026-12-26 — UI enhancement: studio, create flows, notifications, profile, home/explore, storefront
+
+Implements the product-owner UI brief (`UI_ENHANCEMENT.md`) and answers D1–D5. Decisions are recorded as
+DEC-0024–DEC-0030; DEC-0025 (ranking weights) and DEC-0028 (studio always deep black) are still **Proposed**.
+New open items: ODP-0011 (Google sign-in) and ODP-0012 (media moderation mode). The traceability rows are under
+"UI enhancement brief" in `docs/00-governance/traceability.md`.
+
+- **App-wide state:** TanStack Query with a shared key registry; a vendor context (vendor, stores, active store,
+  totals) so every screen knows who owns a store; batched like/save/follow state with optimistic updates;
+  persisted preferences (theme, text size, reduced motion, video autoplay).
+- **Shell:** mobile bottom navigation with a centred Create button, a tablet icon rail and a desktop sidebar. The
+  profile menu has View profile and View status.
+- **Create flows (vendor-only, DEC-0024):** full-screen Add product, Share a photo (media + caption +
+  placements, DEC-0030) and a WhatsApp-style Post a status composer, plus a status viewer.
+- **Notifications:** a separate page with filters, day groups and mark read. The backend sends vendor-application,
+  vendor-approved and store-live notifications.
+- **Updates:** a followed-stores status rail with an add-status tile, and Community (daily new products from
+  followed stores, and posts). The Chats tab was removed (business-only).
+- **Home / Explore / Reels:** e-commerce sections, Google-Shopping-style product cards, a `popular` sort and
+  trending rail, and full-screen Reels without a counter bar. References to Cameroon were removed from the
+  copy.
+- **Vendor Studio:** a new workspace (overview KPIs, launch checklist, products table with thumbnails, product
+  editor with photo upload, posts manager, stores, logo/cover branding).
+- **Profile / settings:** profile photo, themes, security (password, sessions), notification preferences,
+  accessibility, privacy, help and account deletion. Follows and likes target stores only (DEC-0029).
+- **Other screens:** product detail, storefront (Products/Posts/Reviews tabs), category, search, saved (product
+  cards; the API now returns price, image and availability), auth (Google placeholder removed; `?from=` honoured),
+  vendor onboarding, not found.
+- **Clean-up:** the legacy maestro components, mock reels and `maestro.css` were removed. Heavy routes are
+  code-split, bringing the main bundle from 583 kB to 465 kB.
+- **Verification:** backend `npm test` 91/91, lint and boundary check pass; frontend type-check, lint and build
+  pass. Pages were checked visually in a production build at 390 px, 1000 px and 1440 px. The authenticated Studio,
+  Account and composer screens were not captured in this pass.
+- **Known limits:** uploads stay `pending` until moderated (no admin queue screen yet; ODP-0012).
+  Related-product notifications and personalised reels are deferred.
+
 ## 2026-12-19 — Maestro UI parity pass: responsiveness + reference alignment
 
 - **Icons:** `components/icons.tsx` rewritten to the exact Lucide path data

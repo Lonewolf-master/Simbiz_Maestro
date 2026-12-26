@@ -1,11 +1,12 @@
 # Local Goods Platform — Engineering Workspace
 
-This repository contains the initial engineering scaffold for the Local Goods Discovery & Vendor Commerce Platform.
-It is **not** a running pilot product. The SRS v0.1 is still a working baseline pending formal approval; the
-implementation here is limited to a development shell, API health endpoints, and local PostgreSQL infrastructure.
+This repository contains the engineering workspace for **Simbiz**, the Local Goods Discovery & Vendor Commerce
+Platform: an Express + PostgreSQL API and a React/Vite PWA. It is **not** an accepted pilot product. The SRS v0.1 is
+still a working baseline pending formal approval, and implemented features have not passed tester acceptance.
 
 The approved workspace direction is recorded in
-[`docs/00-governance/decision-log.md`](./docs/00-governance/decision-log.md) as DEC-0021–DEC-0023.
+[`docs/00-governance/decision-log.md`](./docs/00-governance/decision-log.md) as DEC-0021–DEC-0023; the UI
+enhancement decisions are DEC-0024–DEC-0030 (DEC-0025 and DEC-0028 are still proposed).
 Product requirements and scope remain governed by the SRS, approved decision log, and
 [`AGENTS.md`](./AGENTS.md), not by this scaffold or UI mockups.
 
@@ -16,8 +17,7 @@ Product requirements and scope remain governed by the SRS, approved decision log
 - **Repository:** npm workspaces (`backend/` and `frontend/`).
 - **Database:** PostgreSQL for local development through Docker Compose only. Production hosting and deployment
   topology are not selected.
-- **First business domain:** Catalogue. Its boundaries are documented, but no catalogue behavior or schema has been
-  implemented yet. Other domains remain documented plans, not empty code modules.
+- **Architecture:** modular monolith. Backend modules may not import each other (`npm run check:boundaries`).
 
 These are workspace decisions, not approval of a pilot feature set. Buyer checkout, product payments, orders,
 delivery, and fulfillment remain outside the approved product scope.
@@ -49,6 +49,7 @@ Copy-Item .env.example .env
 Copy-Item backend/.env.example backend/.env
 npm ci
 npm run db:up
+npm run db:migrate --workspace @simbiz/backend
 npm run dev
 ```
 
@@ -69,27 +70,34 @@ named data volume.
 | `npm run dev` | Run the API and frontend development servers |
 | `npm run dev:api` / `npm run dev:web` | Run one development server |
 | `npm run build` | Compile the backend and build the frontend |
-| `npm test` | Run backend health/API tests |
+| `npm test` | Run the backend API test suite (needs local PostgreSQL) |
 | `npm run lint` | Lint both workspaces |
 | `npm run typecheck` | Type-check both workspaces |
 | `npm run check:boundaries` | Check relative imports across backend module folders |
 | `npm run db:up` / `npm run db:down` | Start/stop local PostgreSQL |
 
-`npm run db:down` does not delete database data. No production deployment, production secrets, database migrations,
-sample records, or business endpoints are included in this scaffold.
+`npm run db:down` does not delete database data. No production deployment or production secrets are included.
 
 ## Scope and implementation status
 
-- The frontend is a neutral developer shell, not an approved product design. Its PWA setup caches static application
-  assets only; it does not cache API responses or provide offline catalogue browsing.
-- The backend currently exposes only liveness and PostgreSQL-readiness endpoints. Readiness is not a catalogue
-  capability.
-- The Catalogue module is planned first; see its
-  [backend boundary note](./backend/src/modules/catalogue/README.md) and
-  [frontend boundary note](./frontend/src/features/catalogue/README.md).
-- No identity, vendor onboarding, catalogue CRUD, moderation, analytics, media upload, or payment flows are
-  implemented.
-- No production hosting, external provider, pilot acceptance, or full-SRS traceability is implied.
+Implemented, but not yet accepted by testers:
+
+- **Identity:** registration, sign-in, password reset, sessions, profile photo, notification preferences.
+- **Vendors and stores:** onboarding, a main store plus sub-stores, branding, and Vendor Studio (overview,
+  products, posts and status, stores).
+- **Catalogue and discovery:** categories with dynamic attributes, products with variants and media, storefronts,
+  search, Home and Explore collections, and a `popular` / trending ranking (DEC-0025, proposed).
+- **Social:** follows, likes, saves, comments and reviews, all targeting stores and their products and posts
+  (DEC-0029). Store posts carry vendor-selected placements (community, reels, status; DEC-0030). Also included:
+  statuses, notifications and WhatsApp contact.
+- **Media:** Cloudinary signed uploads (mock provider when credentials are absent). Uploads stay `pending` until
+  moderated; see ODP-0012.
+
+Not implemented, or out of scope: buyer checkout, carts, payments, orders, delivery and fulfilment (out of scope,
+DEC-0002); in-app chat (DEC-0024); social sign-in (ODP-0011); the media moderation screen (ODP-0012); personalised
+discovery; production hosting.
+
+The PWA caches static application assets only; it does not cache API responses for offline browsing.
 
 ## Repository map
 
@@ -97,15 +105,16 @@ sample records, or business endpoints are included in this scaffold.
 backend/
   src/
     api/v1/                 API composition
-    modules/
-      catalogue/            Planned business module (documentation only)
-      health/               Liveness and readiness MVC
-    platform/database/      PostgreSQL pool
-  test/                     API health tests
+    modules/                analytics, catalogue, contact, discovery, health, identity,
+                            media, posts, social, vendor (MVC per module)
+    platform/               config, database (+ migrations), http, authz, jobs, notifications
+  test/                     node --test API suites
 frontend/
-  public/                   PWA icon and static assets
-  src/app/                  Neutral development shell
-  src/features/catalogue/   Planned frontend feature boundary
+  public/                   PWA icons and static assets
+  src/app/                  Shell, routing, providers (query, auth, vendor, preferences)
+  src/components/           Shared UI primitives and icons
+  src/features/             admin, auth, catalogue, discovery, social, vendor
+  src/styles/app.css        Application styles (tokens and themes: src/index.css)
 scripts/
   check-module-boundaries.mjs
 docs/                       Product, domain, delivery, and governance documents
