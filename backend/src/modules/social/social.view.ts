@@ -36,6 +36,11 @@ export function savedItemView(row: SavedItemRow) {
       name: row.product_name,
       store_slug: row.store_slug,
       store_name: row.store_name,
+      price_minor_units: row.price_minor_units,
+      currency: row.currency,
+      availability: row.availability,
+      image_url: row.image_url,
+      listed: row.product_listed,
     },
   }
 }

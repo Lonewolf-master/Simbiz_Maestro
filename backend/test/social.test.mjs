@@ -273,6 +273,12 @@ dbTest('like/save toggle + uniqueness + auth; saved list private', async () => {
   assert.equal(saved.body.items.length, 1)
   assert.equal(saved.body.items[0].product.slug, seed.productSlug)
   assert.equal(saved.body.items[0].folder, 'favorites')
+  // Card fields for the Saved screen (price, availability, primary image).
+  assert.equal(typeof saved.body.items[0].product.price_minor_units, 'number')
+  assert.equal(typeof saved.body.items[0].product.currency, 'string')
+  assert.equal(typeof saved.body.items[0].product.availability, 'string')
+  assert.ok('image_url' in saved.body.items[0].product)
+  assert.equal(typeof saved.body.items[0].product.listed, 'boolean')
 
   // Private: user B sees an empty list.
   const savedB = await api('GET', '/api/v1/users/me/saved', { token: tokenB.access_token })

@@ -71,6 +71,13 @@ export interface SavedItemRow {
   product_name: string | null
   store_slug: string | null
   store_name: string | null
+  /** Card fields so the Saved screen can render product cards. */
+  price_minor_units: number | null
+  currency: string | null
+  availability: string | null
+  image_url: string | null
+  /** True while the product is published and visible to buyers. */
+  product_listed: boolean
 }
 
 export interface CommentRow {
@@ -502,11 +509,25 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
       const itemsResult = await pool.query<Record<string, unknown>>(
         `SELECT s.id, s.target_type, s.target_id, s.folder, s.created_at,
                 p.slug AS product_slug, p.name AS product_name,
-                st.slug AS store_slug, st.name AS store_name
+                p.price_minor_units, p.currency, p.availability,
+                (p.status = 'published') AS product_listed,
+                st.slug AS store_slug, st.name AS store_name,
+                img.image_url
          FROM saves s
          LEFT JOIN products p
            ON s.target_type = 'product' AND p.id = s.target_id AND p.deleted_at IS NULL
          LEFT JOIN stores st ON st.id = p.store_id AND st.deleted_at IS NULL
+         LEFT JOIN LATERAL (
+           SELECT ma.secure_url AS image_url
+           FROM product_media pm
+           JOIN media_assets ma ON ma.id = pm.media_id
+           WHERE pm.product_id = p.id
+             AND ma.status = 'approved'
+             AND ma.deleted_at IS NULL
+             AND ma.kind = 'image'
+           ORDER BY pm.is_primary DESC, pm.sort_order ASC, pm.created_at ASC
+           LIMIT 1
+         ) img ON p.id IS NOT NULL
          ${where}
          ORDER BY s.created_at DESC, s.id DESC
          LIMIT $2 OFFSET $3`,
@@ -524,6 +545,11 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
           product_name: (row.product_name as string | null) ?? null,
           store_slug: (row.store_slug as string | null) ?? null,
           store_name: (row.store_name as string | null) ?? null,
+          price_minor_units: row.price_minor_units === null || row.price_minor_units === undefined ? null : Number(row.price_minor_units),
+          currency: (row.currency as string | null) ?? null,
+          availability: (row.availability as string | null) ?? null,
+          image_url: (row.image_url as string | null) ?? null,
+          product_listed: row.product_listed === true,
         })),
       }
     },
