@@ -1,6 +1,7 @@
 /**
- * Studio overview (`/vendor`) — KPIs for the vendor, a launch checklist for
- * the active store, quick actions, recent products and live statuses.
+ * Studio overview (`/vendor`) — KPIs for the vendor, performance insights
+ * (charts, funnel, followers, ratings, catalogue health), a launch checklist
+ * for the active store, quick actions, recent products and live statuses.
  */
 
 import { Link } from 'react-router-dom'
@@ -13,6 +14,7 @@ import { useAuth } from '../../app/auth-context.ts'
 import { qk } from '../../app/query.ts'
 import { listVendorPosts, listVendorProducts } from '../api.ts'
 import { formatPrice, PRODUCT_STATUS_LABELS } from '../types.ts'
+import { InsightsSection } from './insights/InsightsSection.tsx'
 
 function Kpi({ label, value, icon, to, hint }: { label: string; value: number; icon: IconName; to?: string; hint?: string }) {
   const body = (
@@ -68,7 +70,7 @@ export function StudioOverviewPage() {
     { done: store.logo_url != null, label: 'Add a store logo', to: `/vendor/stores/${store.id}` },
     { done: Boolean(store.description && store.city), label: 'Describe your store and location', to: `/vendor/stores/${store.id}` },
     { done: (store.total_product_count ?? 0) > 0, label: 'Create your first product', to: '/vendor/products/new' },
-    { done: store.status === 'active', label: 'Publish your store', to: `/vendor/stores/${store.id}` },
+    { done: store.is_public, label: store.status === 'pending' ? 'Wait for store approval' : 'Publish your store', to: `/vendor/stores/${store.id}` },
     { done: (posts.data?.items.length ?? 0) > 0, label: 'Share a post or status', to: '/create/post' },
   ]
   const remaining = checklist.filter((item) => !item.done).length
@@ -95,6 +97,30 @@ export function StudioOverviewPage() {
         </div>
       </header>
 
+      {store.status === 'pending' ? (
+        <div className="studio-banner" role="status">
+          <Icon name="clock" size={18} />
+          <div>
+            <strong>{store.name} is waiting for approval.</strong>
+            <p>A SiMBBiZ administrator reviews every new store. Set up your profile and draft products meanwhile; publishing products and sharing posts opens once it is approved.</p>
+          </div>
+          <Link to={`/vendor/stores/${store.id}`} className="btn btn--secondary btn--sm">Store settings</Link>
+        </div>
+      ) : store.status === 'suspended' || store.status === 'closed' ? (
+        <div className="studio-banner studio-banner--danger" role="status">
+          <Icon name="alert" size={18} />
+          <div>
+            <strong>{store.name} is {store.status === 'suspended' ? 'suspended' : 'closed'} by an administrator.</strong>
+            <p>
+              It is hidden from the public
+              {store.status === 'suspended' && store.suspended_until !== null ? ` until ${new Date(store.suspended_until).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}` : ''}.
+              {store.status_reason !== null ? ` Reason: ${store.status_reason}` : ''}
+            </p>
+          </div>
+          <Link to={`/vendor/stores/${store.id}`} className="btn btn--secondary btn--sm">Details</Link>
+        </div>
+      ) : null}
+
       {vendor.vendor !== null && vendor.vendor.status !== 'active' ? (
         <div className="studio-banner" role="status">
           <Icon name="clock" size={18} />
@@ -112,6 +138,8 @@ export function StudioOverviewPage() {
         <Kpi label="In review" value={totals?.pending_products ?? 0} icon="clock" to="/vendor/products?status=pending_review" />
         <Kpi label="Followers" value={totals?.followers ?? store.follower_count ?? 0} icon="users" hint="Across all your stores" />
       </section>
+
+      <InsightsSection />
 
       <div className="studio-columns">
         <section className="studio-card" aria-labelledby="recent-products">

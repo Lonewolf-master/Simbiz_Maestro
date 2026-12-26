@@ -1,29 +1,13 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import test, { after, before } from 'node:test'
+import { resolveTestDatabaseUrl as resolveDatabaseUrl } from './support/database.mjs'
 import { createApp } from '../dist/app.js'
 import { loadConfig } from '../dist/platform/config/config.js'
 import { createDatabasePool } from '../dist/platform/database/pool.js'
 import { validateAttributes } from '../dist/modules/catalogue/attributes.js'
 
-const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const FALLBACK_DATABASE_URL = 'postgresql://simbiz_dev:local-development-only@127.0.0.1:5433/simbiz_maestro_dev'
 const TEST_JWT_SECRET = 'catalogue-test-jwt-secret'
-
-function resolveDatabaseUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL
-  try {
-    const content = readFileSync(path.join(backendRoot, '.env'), 'utf8')
-    const match = /^DATABASE_URL=(.+)$/m.exec(content)
-    if (match?.[1] !== undefined) return match[1].trim()
-  } catch {
-    // fall through
-  }
-  return FALLBACK_DATABASE_URL
-}
 
 let pool
 let server
@@ -79,6 +63,11 @@ async function onboardVendor(token, overrides = {}) {
   })
   assert.equal(created.status, 201, JSON.stringify(created.body))
   return created.body
+}
+
+/** Approves a store directly, as a platform administrator would (DEC-0034). */
+async function approveStore(storeId) {
+  await pool.query(`UPDATE stores SET status = 'active' WHERE id = $1`, [storeId])
 }
 
 async function makeAdmin(userId) {
@@ -412,7 +401,7 @@ dbTest('product create/list/get/patch with validation and ownership', async () =
   const storeA = vendorA.main_store
 
   const { tokens: tokenB } = await registerAndLogin()
-  await onboardVendor(tokenB.access_token)
+  const vendorB = await onboardVendor(tokenB.access_token)
 
   // Happy path: currency defaults to platform config (XAF), status draft.
   const created = await createProduct(tokenA.access_token, storeA.id, { name: `T6 Phone ${seq}` })
@@ -484,6 +473,45 @@ dbTest('product create/list/get/patch with validation and ownership', async () =
   })
   assert.equal(plainOk.status, 201, JSON.stringify(plainOk.body))
 
+  // Product names are unique per store (DEC-0033), ignoring case and
+  // surrounding spaces, on create and on rename.
+  const phoneName = created.body.name
+  const duplicate = await createProduct(tokenA.access_token, storeA.id, { name: `  ${phoneName.toUpperCase()} ` })
+  assert.equal(duplicate.status, 409, JSON.stringify(duplicate.body))
+  assert.equal(duplicate.body.error.code, 'DUPLICATE_PRODUCT')
+  const renameClash = await api('PATCH', `/api/v1/vendor/products/${plainOk.body.id}`, {
+    token: tokenA.access_token,
+    body: { name: phoneName.toLowerCase() },
+  })
+  assert.equal(renameClash.status, 409, JSON.stringify(renameClash.body))
+  assert.equal(renameClash.body.error.code, 'DUPLICATE_PRODUCT')
+  // Keeping its own name is not a clash, and another store may use the name.
+  const sameName = await api('PATCH', `/api/v1/vendor/products/${productId}`, {
+    token: tokenA.access_token,
+    body: { name: phoneName, price_minor_units: 12000 },
+  })
+  assert.equal(sameName.status, 200, JSON.stringify(sameName.body))
+  const otherStore = await createProduct(tokenB.access_token, vendorB.main_store.id, { name: phoneName })
+  assert.equal(otherStore.status, 201, JSON.stringify(otherStore.body))
+
+  // A busy slug never exhausts: with root and root-2 … root-50 taken, the
+  // next product gets a random suffix instead of SLUG_EXHAUSTED.
+  const slugRoot = `t6-busy-slug-${Date.now()}`
+  await pool.query(
+    `INSERT INTO products (store_id, category_id, name, slug, description, price_minor_units, currency, status, availability, attributes)
+     SELECT $1, $2, 'Busy slug filler ' || n, CASE WHEN n = 1 THEN $3 ELSE $3 || '-' || n END,
+            'filler', 100, 'XAF', 'draft', 'available', '{}'::jsonb
+     FROM generate_series(1, 50) AS n`,
+    [vendorB.main_store.id, plainCategoryId, slugRoot],
+  )
+  const busy = await createProduct(tokenA.access_token, storeA.id, {
+    name: slugRoot.replaceAll('-', ' '),
+    category_id: plainCategoryId,
+    attributes: {},
+  })
+  assert.equal(busy.status, 201, JSON.stringify(busy.body))
+  assert.match(busy.body.slug, new RegExp(`^${slugRoot}-[0-9a-f]{8}$`))
+
   // Patch happy path + audit.
   const patched = await api('PATCH', `/api/v1/vendor/products/${productId}`, {
     token: tokenA.access_token,
@@ -525,6 +553,12 @@ dbTest('publication state machine, completeness guard, audit, and history', asyn
   const productId = created.body.id
 
   const mediaId = await insertMediaAsset({ ownerUserId: user.id })
+
+  // Products of a store awaiting approval cannot be published (DEC-0034).
+  const tooEarly = await api('POST', `/api/v1/vendor/products/${productId}/publish`, { token: tokens.access_token })
+  assert.equal(tooEarly.status, 409)
+  assert.equal(tooEarly.body.error.code, 'STORE_NOT_ACTIVE')
+  await approveStore(storeId)
 
   // draft -> pending_review -> published.
   const submit = await api('POST', `/api/v1/vendor/products/${productId}/publish`, { token: tokens.access_token })
@@ -589,6 +623,7 @@ dbTest('delete rules, availability, and variants', async () => {
   const { tokens } = await registerAndLogin()
   const vendor = await onboardVendor(tokens.access_token)
   const storeId = vendor.main_store.id
+  await approveStore(storeId)
 
   const created = await createProduct(tokens.access_token, storeId, { name: `T6 Var ${seq}` })
   const productId = created.body.id

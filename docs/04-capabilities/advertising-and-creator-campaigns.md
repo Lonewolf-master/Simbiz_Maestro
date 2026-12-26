@@ -202,7 +202,7 @@ flowchart TD
 |--------------|------------|-----------|
 | **Featured Product** | "Sponsored" badge | Product card, feed, search |
 | **Creator Post** | "#PartnerContent" or "#Ad" | Caption + video overlay |
-| **Platform Campaign** | "Simbiz Campaign" badge | Campaign section header |
+| **Platform Campaign** | "SiMBBiZ Campaign" badge | Campaign section header |
 | **Storefront Spotlight** | "Featured Store" badge | Storefront banner |
 
 ### 6.2 Compliance Rules

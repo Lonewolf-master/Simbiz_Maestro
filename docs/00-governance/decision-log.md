@@ -536,6 +536,77 @@ This log records all approved product and architectural decisions for the Local 
 - **Affected Code**: `frontend/src/index.css` (display scale), viewport-unit sizes in `index.css`, `components/components.css`, `styles/app.css`
 - **Traceability**: NFR-0062; NFR-0063; NFR-0064; NFR-0069
 
+### DEC-0033: Unique Products, Isolated Test Data and a Demo Catalogue
+- **Date**: 2026-12-26
+- **Title**: Product names are unique per store; tests no longer write to the development database; development data uses a 100-product demo catalogue with images
+- **Status**: Confirmed (removing duplicates and enforcing uniqueness). **Proposed**: uniqueness scoped per store, the separate test database, and DummyJSON as the image source
+- **Context**: The backend tests ran against the development database. Each run added products with the same names (for example 50 "T7 Bamboo Cutting Board" rows), so the app showed the same products over and over, and six discovery tests failed with `SLUG_EXHAUSTED` once a name's 50 numbered slugs were used up. The product owner asked to remove the duplicated products, "enforce unique products completely", and load 100 mock products with images taken from large e-commerce stores, before the Cloudinary pipeline.
+- **Decision**:
+  1. A store cannot have two non-deleted products with the same name, compared case-insensitively with surrounding spaces ignored. The API returns `409 DUPLICATE_PRODUCT`; migration 0019 soft-deletes existing in-store duplicates (keeping the earliest) and adds the `products_store_name_unique` index. Different stores may use the same name, as different sellers of the same item (**Proposed** scope).
+  2. Generated slugs fall back to a random suffix after `-2` … `-50`, so they never run out.
+  3. `npm test` recreates and migrates its own `<name>_test` database each run (`TEST_DATABASE_URL` overrides). Test fixtures never reach the data the app shows (**Proposed**).
+  4. `npm run db:seed-demo` loads 100 published products with 1–3 images each into six invented demo stores. Products and images come from DummyJSON, a free mock e-commerce API whose CDN images are meant for demo apps. Images are linked as `media_assets` with provider `mock`, not copied. Images were not taken from Amazon, Jumia or similar stores: their photos are copyrighted, their terms forbid scraping, and they block hotlinking (**Proposed** substitute for the requested source).
+- **Not included**: demo stores have no WhatsApp number or phone, so no real person's number is published; demo accounts have no password and cannot sign in. Cloudinary uploads replace the linked images later.
+- **Authority**: Product Owner (request, 2026-12-26); scope and source choices by the implementing agent, pending approval
+- **Affected Code**: `backend/db/migrations/0019_unique_product_names.*.sql`; `backend/src/modules/catalogue/catalogue.controller.ts`, `catalogue.repository.ts`; `backend/test/support/`; `backend/package.json`; `backend/src/platform/database/seeds/seed-demo-catalogue.ts`
+- **Traceability**: FR-0174; NFR-0070; NFR-0071; DEC-0013; DEC-0014; DEC-0016; DEC-0017
+
+---
+
+### DEC-0034: Store Approval by Super Admin, Vendor Draft/Publish Only, Owner Deletion
+- **Date**: 2026-12-26
+- **Title**: Store status belongs to the super admin; vendors only hide or show an approved store, and can delete their own store after typing its name
+- **Status**: Confirmed (items 1–6 and 8). **Proposed**: the defaults and limits marked below. **Open**: two-factor confirmation for deletion
+- **Context**: Vendors could move their own store between draft, active, suspended and closed. A vendor closed "UI/UX combi" by mistake. The product owner asked that vendors no longer suspend, close or activate a store, that the vendor account be active immediately while each store waits for super-admin approval, that vendors only draft (hide) or publish (show) an approved store, that super admins get a list of all stores and a PATCH to activate, suspend for a given time or close down (not delete) a store, that owners can delete their store after a warning dialog and typing the store name, that the closed store be reopened, and that the status and reels screens follow the selected theme.
+- **Decision**:
+  1. **Vendor active on onboarding.** The vendor account is `active` at once; `VENDOR_AUTO_ACTIVATE` is removed. This replaces the T5 rule that kept new vendors `pending` (vendor module README). Vendor application review (ODP-0005, Wave K) is unchanged but no longer blocks selling; whether verification should later gate store approval is **Open**.
+  2. **Store `status` is admin-only**: `pending → active → suspended | closed`, with `closed → active` and `suspended → active` to reopen. New stores start `pending`. Vendors sending `status` get `403 STORE_STATUS_ADMIN_ONLY`. Migration 0020 maps the old `draft` to `pending` and old vendor-set `suspended` to `active` + `draft` visibility.
+  3. **Store `visibility` is the vendor's switch**: `published` (shown) or `draft` (hidden), changeable only while the store is `active`. A store is public only when `active` and `published`; every public read applies both. Publishing products or posts needs an `active` store; a pending store can be prepared with draft products.
+  4. **Super admin store API**: `GET /admin/stores`, `GET /admin/stores/{id}`, `PATCH /admin/stores/{id}` under the new permission `admin.stores_manage`, granted to `super_admin` only. Suspension needs a duration (`duration_days`) or an end time (`suspended_until`); closing never deletes. Changes are audited and the owner is notified. All of it is documented in Swagger.
+  5. **Owner deletion**: `DELETE /vendor/stores/{id}` needs `confirm_name` equal to the store name. The web app shows the consequences and a copyable store name to paste. Stores with live sub-stores cannot be deleted.
+  6. **Data fix**: "UI/UX combi" was reopened (`active`, `published`) with an audit record.
+  7. **Proposed defaults**: visibility defaults to `published`, so an approved store goes live at once; deleting a store soft-deletes its products (replacing the old `409 STORE_HAS_PRODUCTS` block); suspensions are capped at 365 days; expired suspensions are lifted by a 60-second background job and on vendor/admin reads; reason text up to 500 characters.
+  8. **Theme**: the status viewer and the Reels screen use theme colours (NFR-0072, NFR-0073); text and icons laid over photos and videos stay white on a dark shade.
+- **Not included**: an admin web screen for store review (super admins use Swagger at `/api-docs` for now); two-factor confirmation for deletion (**Open**, announced by the product owner as coming soon).
+- **Alternatives Considered**: one combined status field with vendor-reachable values (rejected: it let vendors suspend or close); hard delete (rejected: soft delete keeps audit history and the shared retention rules).
+- **Authority**: Product Owner (request, 2026-12-26); items under 7 by the implementing agent, pending approval
+- **Affected Code**: `backend/db/migrations/0020_store_approval_visibility.*.sql`; `backend/src/modules/vendor/` (controller, repository, routes, validators, view, `vendor.jobs.ts`); public reads in `contact`, `discovery`, `posts`, `social`; `catalogue.controller.ts` and `posts.controller.ts` publish checks; `platform/authz/permissions.ts`; `platform/config/config.ts`; `platform/http/openapi.ts`; `server.ts`; `frontend/src/features/vendor/` (StoreStateSection, StoreManagePage, Studio pages); `frontend/src/styles/app.css`
+- **Supersedes**: the T5 vendor-initiated store state machine and `VENDOR_AUTO_ACTIVATE` (vendor module README, `06-operations/configuration.md`)
+- **Traceability**: FR-0175; FR-0176; FR-0177; FR-0178; NFR-0072; NFR-0073; DEC-0001; DEC-0015; ODP-0005
+
+---
+
+### DEC-0035: Fox Bright Theme, Owner-Only Controls Removed, Studio Insights Dashboard
+- **Date**: 2026-12-26
+- **Title**: Add a bright cream-and-orange theme; remove controls an owner can never use on their own store; give the Studio overview a full analytics dashboard
+- **Status**: Confirmed (items 1–6 as requested). **Proposed**: the choices marked below. **Deferred**: real follower-source tracking
+- **Context**: The product owner asked for (a) a theme based on the GrantFox bright-mode palette, (b) controls that an owner would never use on their own store, such as following it or reviewing it, to be removed completely, (c) the Live state in Store settings to show only a green dot instead of an all-green panel, (d) the delete-store dialog to lose its scroll border, (e) professional analytics on the Studio overview (charts, statistics, SRS as reference), and (f) a followers section showing people who followed through a social link such as WhatsApp, mocked for now.
+- **Decision**:
+  1. **Theme "Fox Bright"** (`data-theme="fox"`): cream `#f2f0e4` background, near-black text, orange accents. Values were taken from GrantFox's published stylesheet (cream `#f2f0e4`, black, orange `#f24403`, `#f35a04`, `#f28705`). The button orange is deepened to `#d83a00` so white labels reach 4.6:1 (WCAG AA); `#f24403` is kept for the theme swatch. **Proposed**: the label "Fox Bright" instead of the third-party brand name, and the deepened button orange.
+  2. **Owner controls removed** on the owner's own store, products and reels: Follow, Chat on WhatsApp, Save, Report, and the Write a review composer (the reviews themselves stay readable). The store page shows Manage store and Insights instead; the product page shows Edit product. The API refuses a self-follow (`403 FOLLOW_NOT_ALLOWED`); self-reviews were already refused (BR-0017). Following and reviewing are the requested examples (Confirmed); hiding contact, save and report on one's own items applies the same rule (**Proposed**).
+  3. **Store state banner** is neutral in every state; only the dot carries the colour (green = live).
+  4. **Dialogs**: only the dialog body scrolls, inside the rounded panel, with a transparent track and a thin thumb (all dialogs).
+  5. **Studio insights** on the overview: one filter row (store, 7/30/90 days) scoping stat tiles with deltas and sparklines (views, WhatsApp chats, engagement, followers), reach over time, the views → chats → inquiries → confirmed sales funnel, engagement mix, follower growth, ratings distribution, catalogue health meters against the Vendor Performance Dashboard targets (`04-capabilities/analytics-intelligence.md` §3.3: photos 80%, descriptions 90%, variants 60%), and top products. Every chart has a table view. New endpoint `GET /vendor/analytics/insights`. **Proposed**: UTC days, the 180-day cap, the 90% target for "published and available", and the chart palette (validated categorical slots per theme).
+  6. **Followers section**: real follower totals, new and lost followers and growth over time; a "How people found you" card (WhatsApp link, browsing SiMBBiZ, shared store link, other) shows **sample data**, labelled as such on the card, with shares only and no counts. **Proposed**: the sample shares (46 / 31 / 15 / 8%). **Deferred**: tracking real follow sources (`GET /vendor/analytics/traffic`, planned).
+- **Not included**: no change to who may like or comment on their own posts; no admin analytics screen.
+- **Authority**: Product Owner (request, 2026-12-26); Proposed items by the implementing agent, pending approval
+- **Affected Code**: `frontend/src/index.css`, `frontend/src/app/theme.ts`, `frontend/index.html`; `frontend/src/app/ownership.ts`; `frontend/src/features/catalogue/StorePage.tsx`, `ProductPage.tsx`; `frontend/src/features/discovery/ReelsPage.tsx`, `ProductCard.tsx`; `frontend/src/features/social/SocialSections.tsx`; `frontend/src/components/components.css`; `frontend/src/features/vendor/insights/`; `frontend/src/features/vendor/StudioOverviewPage.tsx`; `frontend/src/styles/app.css`; `backend/src/modules/analytics/`; `backend/src/modules/social/social.controller.ts`; `backend/src/platform/http/openapi.ts`
+- **Traceability**: FR-0179; FR-0180; FR-0181; NFR-0074; NFR-0075; BR-0017; DEC-0005; DEC-0034
+
+### DEC-0036: Brand Spelling "SiMBBiZ" and a Wordmark-Only Logo
+- **Date**: 2026-12-26
+- **Title**: Spell the brand "SiMBBiZ" everywhere; the logo is the wordmark alone, set in a typeface matched to the GrantFox logotype
+- **Status**: Confirmed (spelling, S badge removed, typeface direction). **Proposed**: the typeface and weight chosen, and the identifiers left unchanged (below)
+- **Context**: The product owner said the brand had been misspelled as "Simbiz" across the platform and that the correct spelling is "SiMBBiZ". They asked for the "S" badge before the name to be removed so that the logo is the word "SiMBBiZ" alone, and for the logo to use the font style of the GrantFox logo (image supplied). The SRS (`Local_Goods_Platform_SRS_v0.1.md`) does not name the brand, so there was no conflict with it.
+- **Decision**:
+  1. **Spelling.** Every place a person reads the brand says "SiMBBiZ": app text, page titles, the web app manifest (`name`, `short_name`), the HTML title and description, the API title in Swagger, the WhatsApp prefill messages ("SiMBBiZ" instead of "Simbiz Maestro") and the project docs. Historical changelog entries are left as written.
+  2. **Logo.** The "S" badge is removed. The logo is the word "SiMBBiZ" in the shell sidebar, the phone top bar, the sign-in and sign-up pages, and Vendor Studio, where a small "Studio" tag follows it. The collapsed tablet rail shows the word at a smaller size instead of hiding it. The app icon (storefront shape) had no "S" and is unchanged.
+  3. **Design.** The wordmark takes the design of the GrantFox logotype: heavy geometric letters, a perfectly round "o", angled stroke ends and small stencil-like notches where curves meet stems. The GrantFox logotype is an image, not a published font; **Righteous** (SIL Open Font License 1.1) is the open typeface with the same construction. "SiMBBiZ" is set in Righteous and converted to vector outlines (`frontend/src/components/Wordmark.tsx`, standalone asset `frontend/public/brand/simbbiz-wordmark.svg`), so no web font loads, it stays sharp at every size and it takes the theme text colour. The OFL permits logos made from outlined glyphs. Sizes: 21px high in the sidebar, phone top bar, auth pages and Studio; 10px in the collapsed tablet rail. A first attempt with Poppins SemiBold text was rejected by the product owner on review the same day because it did not match the GrantFox design. **Proposed**: Righteous as the match.
+  4. **Not renamed (Proposed).** Machine identifiers keep their lowercase spelling because changing them would break stored data, sessions or integrations: localStorage keys (`simbiz-prefs`, `simbiz-active-store`, `simbiz-recent`), the `simbiz:create` event, `@simbiz/*` package names, database names, the JWT issuer `simbiz-api`, the media folder `simbiz/`, the HTTP headers `X-Simbiz-Signature` and `X-Simbiz-Event-ID`, the domain `simbiz-vitrigo.com`, the social handle `@SimbizVitrigo`, and repository names and paths.
+- **Authority**: Product Owner (request, 2026-12-26); Proposed items by the implementing agent, pending approval
+- **Affected Code**: `frontend/src/components/Wordmark.tsx`, `frontend/public/brand/simbbiz-wordmark.svg`, `frontend/src/styles/app.css`; `frontend/src/app/AppShell.tsx`; `frontend/src/features/auth/AuthPages.tsx`; `frontend/src/features/vendor/StudioLayout.tsx`; `frontend/src/components/Navigation.tsx`; `frontend/index.html`; `frontend/vite.config.ts`; user-facing text across `frontend/src/features/`; `backend/src/modules/contact/contact.controller.ts`; `backend/src/app.ts`; `backend/src/platform/http/openapi.ts`; project docs
+- **Traceability**: NFR-0076; NFR-0077; DEC-0026; DEC-0035
+
 ---
 
 ## Decision Index
@@ -574,6 +645,10 @@ This log records all approved product and architectural decisions for the Local 
 | DEC-0030 | Vendor-Selected Post Placements | Confirmed | 2026-12-26 |
 | DEC-0031 | Vendor Studio Follows the User's Theme | Confirmed | 2026-12-26 |
 | DEC-0032 | 90% Display Scale on Tablet and Desktop | Confirmed (phone exclusion Proposed) | 2026-12-26 |
+| DEC-0033 | Unique Products, Isolated Test Data and a Demo Catalogue | Confirmed (per-store scope, test database, DummyJSON source Proposed) | 2026-12-26 |
+| DEC-0034 | Store Approval by Super Admin, Vendor Draft/Publish Only, Owner Deletion | Confirmed (defaults Proposed, deletion 2FA Open) | 2026-12-26 |
+| DEC-0035 | Fox Bright Theme, Owner-Only Controls Removed, Studio Insights Dashboard | Confirmed (naming, defaults and sample shares Proposed; source tracking Deferred) | 2026-12-26 |
+| DEC-0036 | Brand Spelling "SiMBBiZ" and a Wordmark-Only Logo | Confirmed (Righteous as the match and unchanged identifiers Proposed) | 2026-12-26 |
 
 ---
 

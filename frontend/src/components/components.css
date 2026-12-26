@@ -424,9 +424,11 @@ textarea.field__control {
 }
 
 .modal {
+  display: flex;
+  flex-direction: column;
   width: min(100%, 30rem);
   max-height: min(calc(85vh / var(--ui-zoom)), 42rem);
-  overflow: auto;
+  overflow: hidden;
   background: var(--color-surface);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-lg);
@@ -446,9 +448,26 @@ textarea.field__control {
   font-size: var(--text-lg);
 }
 
+.modal__header,
+.modal__footer { flex-shrink: 0; }
+
+/*
+ * Only the body scrolls, inside the rounded panel: header and footer stay put
+ * and the scrollbar has a transparent track (no bar or border cutting the
+ * panel's edge), just a thin thumb while there is more to read.
+ */
 .modal__body {
+  flex: 1 1 auto;
+  min-height: 0;
   padding: 1.25rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--color-text) 22%, transparent) transparent;
 }
+.modal__body::-webkit-scrollbar { width: 8px; background: transparent; }
+.modal__body::-webkit-scrollbar-track { background: transparent; border: 0; }
+.modal__body::-webkit-scrollbar-thumb { border: 2px solid transparent; border-radius: 999px; background: color-mix(in srgb, var(--color-text) 22%, transparent) padding-box; }
 
 .modal__footer {
   display: flex;

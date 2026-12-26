@@ -10,8 +10,6 @@ export interface AppConfig {
   cloudinaryCloudName?: string
   cloudinaryApiKey?: string
   cloudinaryApiSecret?: string
-  /** Dev-only escape hatch: auto-activate vendor applications on onboarding. */
-  vendorAutoActivate?: boolean
   /**
    * Media module (T10, DEC-0016). `mediaProvider` selects the storage adapter:
    * 'auto' (default) uses Cloudinary when all CLOUDINARY_* credentials are set
@@ -222,13 +220,6 @@ export function loadConfig(environment: Environment = process.env): AppConfig {
   // too, so the module factory also refuses to build it there.
   if (config.nodeEnv === 'production' && config.mediaProvider === 'mock') {
     throw new Error('Invalid configuration: MEDIA_PROVIDER=mock is not allowed when NODE_ENV=production.')
-  }
-
-  // Local-development convenience only: when true, vendor onboarding creates an
-  // 'active' vendor instead of 'pending' so the full store flow is testable
-  // without the admin review task. Defaults to false (pending).
-  if (environment.VENDOR_AUTO_ACTIVATE?.trim().toLowerCase() === 'true') {
-    config.vendorAutoActivate = true
   }
 
   return config

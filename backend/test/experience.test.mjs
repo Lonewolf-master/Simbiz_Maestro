@@ -1,28 +1,12 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import test, { after, before } from 'node:test'
+import { resolveTestDatabaseUrl as resolveDatabaseUrl } from './support/database.mjs'
 import { createApp } from '../dist/app.js'
 import { loadConfig } from '../dist/platform/config/config.js'
 import { createDatabasePool } from '../dist/platform/database/pool.js'
 
-const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const FALLBACK_DATABASE_URL = 'postgresql://simbiz_dev:local-development-only@127.0.0.1:5433/simbiz_maestro_dev'
 const TEST_JWT_SECRET = 'experience-test-jwt-secret'
-
-function resolveDatabaseUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL
-  try {
-    const content = readFileSync(path.join(backendRoot, '.env'), 'utf8')
-    const match = /^DATABASE_URL=(.+)$/m.exec(content)
-    if (match?.[1] !== undefined) return match[1].trim()
-  } catch {
-    // fall through
-  }
-  return FALLBACK_DATABASE_URL
-}
 
 let pool
 let server
@@ -158,11 +142,13 @@ function dbTest(name, fn) {
 }
 
 async function seedProduct(storeId) {
+  // Names are unique per store (DEC-0033), so each seeded product gets its own.
+  const suffix = `${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 6)}`
   const product = await pool.query(
     `INSERT INTO products (store_id, category_id, name, slug, price_minor_units, currency, status, published_at)
      VALUES ($1, $2, $3, $4, 5000, 'XAF', 'published', now())
      RETURNING id, slug`,
-    [storeId, categoryId, `T17 Product ${seq}`, `t17-product-${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 6)}`],
+    [storeId, categoryId, `T17 Product ${suffix}`, `t17-product-${suffix}`],
   )
   return product.rows[0]
 }
@@ -482,14 +468,14 @@ dbTest('vendor onboarding and store go-live notify the owner', async () => {
   const inbox = await api('GET', '/api/v1/notifications', { token: tokens.access_token })
   assert.equal(inbox.status, 200)
   assert.ok(
-    inbox.body.items.some((n) => n.type === 'vendor.application_received' || n.type === 'vendor.approved'),
-    'owner hears about their application',
+    inbox.body.items.some((n) => n.type === 'store.pending_approval'),
+    'owner hears that the store awaits approval',
   )
 
-  await setVendorStatus(created.body.vendor.id, 'active')
+  // An approved, hidden store going public notifies the owner (DEC-0034).
   const storeId = created.body.main_store.id
-  await pool.query(`UPDATE stores SET status = 'draft' WHERE id = $1`, [storeId])
-  const live = await api('PATCH', `/api/v1/vendor/stores/${storeId}`, { token: tokens.access_token, body: { status: 'active' } })
+  await pool.query(`UPDATE stores SET status = 'active', visibility = 'draft' WHERE id = $1`, [storeId])
+  const live = await api('PATCH', `/api/v1/vendor/stores/${storeId}`, { token: tokens.access_token, body: { visibility: 'published' } })
   assert.equal(live.status, 200, JSON.stringify(live.body))
   const after = await api('GET', '/api/v1/notifications', { token: tokens.access_token })
   const liveNotice = after.body.items.find((n) => n.type === 'store.live')

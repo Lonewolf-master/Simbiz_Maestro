@@ -328,7 +328,7 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
          JOIN stores s
            ON s.id = p.store_id
           AND s.deleted_at IS NULL
-          AND s.status = 'active'
+          AND s.status = 'active' AND s.visibility = 'published'
          JOIN vendors v
            ON v.id = s.vendor_id
           AND v.deleted_at IS NULL
@@ -358,7 +358,7 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
       const result = await pool.query<{ id: string; store_id: string }>(
         `SELECT p.id, p.store_id
          FROM posts p
-         JOIN stores s ON s.id = p.store_id AND s.deleted_at IS NULL AND s.status = 'active'
+         JOIN stores s ON s.id = p.store_id AND s.deleted_at IS NULL AND s.status = 'active' AND s.visibility = 'published'
          JOIN vendors v ON v.id = s.vendor_id AND v.deleted_at IS NULL AND v.status = 'active'
          WHERE p.id = $1 AND p.status = 'published' AND p.deleted_at IS NULL
            AND (p.placements && ARRAY['community', 'reels']::text[]
@@ -376,7 +376,7 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
                 s.vendor_id, v.user_id AS vendor_user_id
          FROM stores s
          JOIN vendors v ON v.id = s.vendor_id AND v.deleted_at IS NULL AND v.status = 'active'
-         WHERE s.id = $1 AND s.deleted_at IS NULL AND s.status = 'active'
+         WHERE s.id = $1 AND s.deleted_at IS NULL AND s.status = 'active' AND s.visibility = 'published'
          LIMIT 1`,
         [id],
       )

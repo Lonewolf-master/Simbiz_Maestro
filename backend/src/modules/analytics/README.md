@@ -12,6 +12,7 @@ DEC-0018.
 | `GET /api/v1/vendor/analytics/overview?days=N` | `analytics.own_view` | Tenant-scoped headline metrics |
 | `GET /api/v1/vendor/analytics/products?days=N` | `analytics.own_view` | Per-product breakdown |
 | `GET /api/v1/vendor/analytics/stores?days=N` | `analytics.own_view` | Per-store breakdown |
+| `GET /api/v1/vendor/analytics/insights?days=N&store_id=` | `analytics.own_view` | Studio dashboard: zero-filled daily series, this vs previous window, funnel, ratings distribution, catalogue health (`days` ≤ 180; `store_id` must be owned, else 404) |
 | `GET /api/v1/admin/analytics/platform?days=N` | `admin.analytics_view` | Aggregate-only platform reporting |
 | `GET /api/v1/notifications` | auth | Own notifications, paginated + `unread_count` |
 | `POST /api/v1/notifications/:id/read` | auth | Mark one read (own only) |
@@ -75,6 +76,25 @@ Registered but not yet emitted (forward-compatible): `VENDOR_COMPLETED_TRAINING`
 | `confirmed_sales` | Inquiries with `status = 'confirmed_sale'` — vendor-attested label, not platform-verified | `inquiries` |
 | `followers` | Active `follows` rows on owned stores | `follows` |
 | `reviews.count` / `average` | Visible, non-deleted `product_reviews` + `store_reviews` on owned stores; raw average (the public min-reviews threshold does not apply to a vendor's own data) | review tables |
+
+### Insights metrics (`/vendor/analytics/insights`)
+
+| Metric | Definition | Source |
+|--------|-----------|--------|
+| `series[].day` | UTC calendar day; the window is the last `days` days including today, zero-filled | — |
+| `store_views` / `product_views` | `USER_VIEWED_STORE` / `USER_VIEWED_PRODUCT` events per day | `events` |
+| `likes` / `saves` / `comments` | `USER_LIKED_*`, `USER_SAVED_*`, `USER_COMMENTED` events per day (products and posts) | `events` |
+| `contact_clicks` | `contact_clicks` rows per day — WhatsApp taps, not inquiries | `contact_clicks` |
+| `reviews` | Visible product + store reviews created that day | review tables |
+| `inquiries` | Inquiries created that day | `inquiries` |
+| `new_followers` / `lost_followers` | Follow rows created / soft-deleted that day (a re-follow counts as new) | `follows` |
+| `followers` | Active followers at the end of the day: followers at window start + new − lost | `follows` |
+| `previous` | The same totals for the equal-length window just before | — |
+| `funnel` | Views (store + product) → WhatsApp chats → inquiries created in the window → those marked `confirmed_sale` (vendor-attested) | as above |
+| `catalogue` | Non-deleted products: status counts, published + available, ≥ 3 media, description ≥ 100 characters, ≥ 1 live variant | `products`, `product_media`, `product_variants` |
+
+Follower *sources* (for example a WhatsApp store link) are not tracked yet; the
+Studio card for them shows labelled sample data (FR-0181).
 
 ## Admin platform endpoint (aggregates only)
 

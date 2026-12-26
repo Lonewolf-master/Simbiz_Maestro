@@ -21,9 +21,9 @@ import { getOnboardingStatus, submitVendorOnboarding } from '../api.ts'
 import type { OnboardingStatus } from '../api.ts'
 
 const COPY = {
-  landingTitle: 'Sell on Simbiz',
+  landingTitle: 'Sell on SiMBBiZ',
   landingBody:
-    'List your products, get discovered by nearby shoppers and receive enquiries on WhatsApp. Simbiz does not handle payments or delivery — you arrange everything directly with the buyer.',
+    'List your products, get discovered by nearby shoppers and receive enquiries on WhatsApp. SiMBBiZ does not handle payments or delivery — you arrange everything directly with the buyer.',
   ctaSignIn: 'Sign in to apply',
   ctaSignUp: 'Create a vendor account',
   applyTitle: 'Vendor application',

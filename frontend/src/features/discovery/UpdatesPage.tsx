@@ -8,7 +8,7 @@
  *    Following or Everyone, paginated.
  *
  * Notifications moved to their own page (`/notifications`). There are no
- * chats: Simbiz is business-only and contact happens through the store's own
+ * chats: SiMBBiZ is business-only and contact happens through the store's own
  * channels (BR-013, D1).
  */
 
@@ -217,7 +217,7 @@ export function UpdatesPage() {
         <div className="section-head section-head--wrap">
           <div>
             <h2 id="community-title">Community</h2>
-            <p>{scope === 'following' ? 'From stores you follow' : 'From every store on Simbiz'}</p>
+            <p>{scope === 'following' ? 'From stores you follow' : 'From every store on SiMBBiZ'}</p>
           </div>
           {signedIn ? (
             <div className="pill-row" role="group" aria-label="Show updates from">

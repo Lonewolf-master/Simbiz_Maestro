@@ -382,6 +382,8 @@ export interface CatalogueRepository {
   createProduct(input: CreateProductInput): Promise<string>
   findProductById(id: string): Promise<ProductRecord | null>
   productSlugExists(slug: string, excludeId?: string): Promise<boolean>
+  /** True when the store already has a live product with this name (case/space-insensitive). */
+  productNameExistsInStore(storeId: string, name: string, excludeId?: string): Promise<boolean>
   listProductsByStore(storeId: string, options: { status?: ProductStatus | undefined; page: number; limit: number }): Promise<{ items: ProductRecord[]; total: number }>
   /** Primary (else first) image per product for studio thumbnails, any moderation state. */
   productThumbnails(productIds: string[]): Promise<Map<string, { url: string | null; status: string }>>
@@ -795,6 +797,20 @@ export function createCatalogueRepository(pool: Pick<Pool, 'query' | 'connect'>)
              AND ($2::uuid IS NULL OR id <> $2::uuid)
          ) AS exists`,
         [slug, excludeId ?? null],
+      )
+      return result.rows[0]?.exists === true
+    },
+
+    async productNameExistsInStore(storeId, name, excludeId) {
+      // Mirrors the products_store_name_unique index (migration 0019).
+      const result = await pool.query<{ exists: boolean }>(
+        `SELECT EXISTS (
+           SELECT 1 FROM products
+           WHERE store_id = $1 AND lower(btrim(name)) = lower(btrim($2))
+             AND deleted_at IS NULL
+             AND ($3::uuid IS NULL OR id <> $3::uuid)
+         ) AS exists`,
+        [storeId, name, excludeId ?? null],
       )
       return result.rows[0]?.exists === true
     },

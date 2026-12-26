@@ -313,17 +313,17 @@ accounts.
 
 
 
-> **Implementation note (task T5):** The vendor onboarding, vendor profile, store management, dashboard, and public storefront endpoints below are implemented in `backend/src/modules/vendor/`. The earlier draft shapes (e.g. `business_type`, `registration_number`, address block, `verification.required_documents`, `stores/{id}/analytics`, and vendor-side `stores/{id}/products`) are superseded by the implemented contract; admin review endpoints and product writes remain planned for later tasks. See `backend/src/modules/vendor/README.md` for state rules and the `feature.substores` flag.
+> **Implementation note (task T5):** The vendor onboarding, vendor profile, store management, dashboard, and public storefront endpoints below are implemented in `backend/src/modules/vendor/`. The earlier draft shapes (e.g. `business_type`, `registration_number`, address block, `verification.required_documents`, `stores/{id}/analytics`, and vendor-side `stores/{id}/products`) are superseded by the implemented contract; vendor application review endpoints remain planned (Wave K); store approval, suspension and closure are implemented under `/admin/stores` (DEC-0034). See `backend/src/modules/vendor/README.md` for state rules and the `feature.substores` flag.
 
 
 
-All `/vendor/*` routes require a Bearer access token. Store management requires the `store.manage` permission (granted via the `vendor` role); publishing a store to `active` additionally requires `store.publish`. Onboarding requires `vendor.onboard`; profile read/update requires `vendor.manage`; the dashboard requires `analytics.own_view`.
+All `/vendor/*` routes require a Bearer access token. Store management requires the `store.manage` permission (granted via the `vendor` role); setting a store's `visibility` to `published` additionally requires `store.publish`. Store approval, suspension and closure are super-admin actions under `/admin/stores` (`admin.stores_manage`). Onboarding requires `vendor.onboard`; profile read/update requires `vendor.manage`; the dashboard requires `analytics.own_view`.
 
 
 
 #### POST `/api/v1/vendor/onboarding`
 
-Submit a vendor onboarding application for the current user (one per account; `409 VENDOR_ALREADY_EXISTS` on repeat). Creates the vendor row and the main-store `draft` in one transaction and grants the `vendor` role. Status is `pending` unless `VENDOR_AUTO_ACTIVATE=true` (development only).
+Submit a vendor onboarding application for the current user (one per account; `409 VENDOR_ALREADY_EXISTS` on repeat). Creates the vendor row and the main store in one transaction and grants the `vendor` role. The vendor account is `active` at once; the main store starts `pending` and needs super-admin approval (`PATCH /admin/stores/{id}`) before it can go public (DEC-0034). The owner receives a `store.pending_approval` notification and every super admin an `admin.store_pending` notification. (`VENDOR_AUTO_ACTIVATE` was removed and is ignored.)
 
 
 
@@ -515,19 +515,40 @@ Returns one owned store. Foreign or missing stores return `404` (existence is no
 
 #### PATCH `/api/v1/vendor/stores/{store_id}`
 
-Updates profile fields (`name`, `description`, `category_id`, `slug`, contact fields, location, `logo_media_id`, `banner_media_id`, `opening_hours`); `null` clears nullable fields. `status` transitions follow the vendor-initiated state machine: `draft→{active,closed}`, `active→{suspended,closed}`, `suspended→{active,closed}`, `closed` is terminal (`409 INVALID_STATUS_TRANSITION` otherwise). Transitioning to `active` requires vendor status `active` (`403 VENDOR_NOT_ACTIVE`) and the `store.publish` permission. Store create/update/delete additionally requires the vendor to be `pending` or `active` (`403 VENDOR_NOT_ELIGIBLE` for `rejected`/`suspended`).
+Updates profile fields (`name`, `description`, `category_id`, `slug`, contact fields, location, `logo_media_id`, `banner_media_id`, `opening_hours`) and `visibility`; `null` clears nullable fields. Store create/update/delete additionally requires the vendor to be `pending` or `active` (`403 VENDOR_NOT_ELIGIBLE` for `rejected`/`suspended`).
+
+**Store state (DEC-0034).** A store has two separate fields:
+
+- `status` — set only by a super admin: `pending` (awaiting approval) → `active` (approved) → `suspended` (until a set time) or `closed`. Sending `status` here returns `403 STORE_STATUS_ADMIN_ONLY`.
+- `visibility` — set by the vendor: `published` (shown to the public) or `draft` (hidden). It can change only while `status` is `active` (`409 STORE_NOT_ACTIVE`); publishing also needs the `store.publish` permission. Changes are audited (`store.visibility_changed`); publishing sends a `store.live` notification.
+
+A store is public (`is_public: true`) only when `status='active'` **and** `visibility='published'`. Store responses include `status`, `visibility`, `is_public`, `suspended_at`, `suspended_until`, `closed_at` and `status_reason`. Publishing products or posts needs an `active` store (`409 STORE_NOT_ACTIVE`); a pending store can still be edited and stocked with draft products.
 
 
 
 #### DELETE `/api/v1/vendor/stores/{store_id}`
 
-Soft-deletes a store (sets `deleted_at`, `status='closed'`). Blocked with `409 STORE_HAS_CHILDREN` while live sub-stores exist and `409 STORE_HAS_PRODUCTS` while published products exist — the safe rule chosen for T5 (no silent reparenting). The main store follows the same rules; the one-main-per-vendor constraint frees on soft-delete.
+Permanently removes a store for its owner. Body: `{ "confirm_name": "<exact store name>" }` — missing returns `400 CONFIRMATION_REQUIRED`, a different value `400 CONFIRMATION_MISMATCH` (surrounding spaces ignored, case-sensitive). Blocked with `409 STORE_HAS_CHILDREN` while live sub-stores exist (no silent reparenting). In one transaction the store's products are soft-deleted and the store gets `deleted_at` and `visibility='draft'`; its slug and name are freed, and the one-main-per-vendor constraint frees too. Response: `{ "id", "deleted": true, "products_removed" }`. The web app shows a dialog listing the consequences and asks the owner to type the store name. Two-factor confirmation is planned (Open, DEC-0034).
+
+
+
+#### GET `/api/v1/admin/stores` (super admin)
+
+Requires `admin.stores_manage` (granted to `super_admin` only, migration 0020). Lists every non-deleted store with its vendor and owner, pending stores first. Query: `status` (`pending|active|suspended|closed`), `visibility` (`draft|published`), `q` (name, slug, business name or owner email), `page` (default 1), `limit` (1–100, default 20). Response: `{ "items": [...], "total", "page", "limit", "total_pages", "has_next" }`; each item is the store projection plus `vendor { id, status, business_name }`, `owner { id, display_name, email }`, `published_product_count` and `child_store_count`.
+
+#### GET `/api/v1/admin/stores/{store_id}` (super admin)
+
+One store in the same shape; `404` when missing or deleted.
+
+#### PATCH `/api/v1/admin/stores/{store_id}` (super admin)
+
+Changes a store's `status`. Body: `{ "status": "active|suspended|closed", "reason"?: string (≤ 500), "duration_days"?: 1–365, "suspended_until"?: ISO time }`. Allowed moves: `pending→{active,closed}`, `active→{suspended,closed}`, `suspended→{active,suspended (new end time),closed}`, `closed→active` (`409 INVALID_STATUS_TRANSITION` otherwise, including setting the current status again). Suspending needs exactly one of `duration_days` or a future `suspended_until` within 365 days (`400 VALIDATION_ERROR`); other statuses refuse both. Closing never deletes the store. Each change is audited (`store.status_changed`, `by: 'admin'`) and the owner is notified (`store.approved`, `store.suspended`, `store.closed`). Expired suspensions return to `active` within a minute (background job, also checked on vendor and admin reads), audited as `store.suspension_lifted` with a `store.reactivated` notification.
 
 
 
 #### GET `/api/v1/stores/{slug}` (public, anonymous)
 
-Public storefront projection, visible only when `store.status='active'` **and** the owning vendor is `active`; otherwise `404`. Sub-stores additionally require `feature.substores` enabled. Returns name, slug, description, `is_main`, category (`id`, `slug`, `names`), location, branding URLs, WhatsApp contact, vendor business name, and `published_product_count`.
+Public storefront projection, visible only when `store.status='active'`, `store.visibility='published'` **and** the owning vendor is `active`; otherwise `404`. Sub-stores additionally require `feature.substores` enabled. Returns name, slug, description, `is_main`, category (`id`, `slug`, `names`), location, branding URLs, WhatsApp contact, vendor business name, and `published_product_count`.
 
 
 
@@ -550,6 +571,8 @@ Superseded by the T9 analytics endpoints — per-store metrics are in `GET /api/
 ### 4.3 Product Catalogue
 
 > **Implementation note (task T6):** The vendor-facing catalogue write API and public taxonomy reads are implemented in `backend/src/modules/catalogue/` (physical goods only; no checkout/orders/inventory). Implemented paths differ from the earlier draft shapes below: product writes live under `/api/v1/vendor/stores/{storeId}/products` and `/api/v1/vendor/products/{id}` (not `/api/v1/stores/{store_id}/products`); fields use `name`, `description`, `price_minor_units`, `currency`, `category_id`, `attributes`, `availability`; statuses are `draft|pending_review|published|rejected|archived|removed|suspended`. The draft request/response examples in this section are retained as design intent, not the implemented contract. See `backend/src/modules/catalogue/README.md` for the authoritative endpoint list, state machine, and attribute rules. Public product discovery/search/detail are implemented (task T7) in `backend/src/modules/discovery/` — see §4.4 for the authoritative contract; media upload remains planned (Wave G/T10) — `PUT /vendor/products/{id}/media` links already-approved `media_assets` only.
+
+> **Product names and slugs (DEC-0033):** `POST /api/v1/vendor/stores/{storeId}/products` and `PATCH /api/v1/vendor/products/{id}` return `409 DUPLICATE_PRODUCT` when the store already has a non-deleted product with the same name (case-insensitive, surrounding spaces ignored). Other stores may use the name. Generated slugs try the name, then `-2` … `-50`, then a random suffix, so `SLUG_EXHAUSTED` no longer occurs for products.
 
 #### POST `/api/v1/stores/{store_id}/products`
 Create a new product.
@@ -813,7 +836,9 @@ Get autocomplete suggestions.
 #### PUT `/api/v1/stores/{store_id}/follow` — implemented
 Follow a publicly visible store (auth + `social.engage`, rate-limited).
 Idempotent: re-follow returns 200. Notifies the vendor owner
-(`store.followed`, deduped per day).
+(`store.followed`, deduped per day). The store's owner cannot follow it:
+`403 FOLLOW_NOT_ALLOWED` (FR-0179, data-integrity §3.6); the web app does not
+show Follow, Chat on WhatsApp, Save, Report or Write a review to the owner.
 
 #### DELETE `/api/v1/stores/{store_id}/follow` — implemented
 Unfollow (soft-delete). 404 when no active follow exists.
@@ -1328,8 +1353,25 @@ review count/average) for products in the caller's stores.
 Per-store breakdown (product/store views, clicks, inquiries, followers,
 reviews) for the caller's stores.
 
+#### GET `/api/v1/vendor/analytics/insights` — implemented
+Auth + `analytics.own_view`. Data for the Studio insights dashboard (FR-0180).
+Query: `days` (1–180, default 30) and optional `store_id` (one owned store;
+`404` for any other id, all owned stores when omitted). Days are UTC days;
+the window ends today and the comparison window is the same length just
+before it. Response:
+`{ window_days, store_id, window_start, generated_at, series[], totals, previous, followers { total, at_window_start }, funnel { views, contact_clicks, inquiries, confirmed_sales }, inquiries_by_status, ratings { count, average, distribution }, catalogue { total, published, draft, pending_review, other, available, with_three_images, with_long_description, with_variants } }`.
+`series` has one zero-filled row per day with `store_views`, `product_views`,
+`contact_clicks`, `likes`, `saves`, `comments`, `reviews`, `inquiries`,
+`new_followers`, `lost_followers` and `followers` (active at day end).
+Funnel inquiries and confirmed sales count inquiries created in the window;
+confirmed sales are vendor-attested (DEC-0005). Catalogue health follows the
+Vendor Performance Dashboard metrics (photos ≥ 3, description ≥ 100 characters,
+variants).
+
 #### GET `/api/v1/vendor/analytics/traffic`
-Traffic sources and funnels. **Planned — not implemented.**
+Traffic sources (for example followers who arrived through a WhatsApp store
+link). **Planned — not implemented.** The Studio "How people found you" card
+shows clearly labelled sample data until this exists (FR-0181).
 
 #### GET `/api/v1/vendor/analytics/audience`
 Audience demographics. **Planned — not implemented.**

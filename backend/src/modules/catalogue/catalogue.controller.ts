@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import type { Request, Response } from 'express'
 import type { AnalyticsEventInput, EventEmitter } from '../../platform/events.ts'
 import { sendApiError } from '../../platform/http/errors.ts'
@@ -30,6 +31,8 @@ const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const CURRENCY_PATTERN = /^[A-Z]{3}$/
 const ATTRIBUTE_TYPES = ['string', 'integer', 'decimal', 'boolean', 'enum', 'list'] as const
 const MAX_SLUG_ATTEMPTS = 50
+const MAX_RANDOM_SLUG_ATTEMPTS = 10
+const DUPLICATE_PRODUCT_MESSAGE = 'This store already has a product with this name.'
 const MAX_MEDIA_LINKS = 50
 const MAX_VARIANTS_PER_PRODUCT = 50
 const HISTORY_LIMIT = 50
@@ -255,10 +258,8 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
     }
     const base = slugify(name)
     const root = base === '' ? 'product' : base
-    for (let attempt = 0; attempt < MAX_SLUG_ATTEMPTS; attempt += 1) {
-      const candidate = attempt === 0 ? root : `${root}-${attempt + 1}`
-      if (!(await repository.productSlugExists(candidate, excludeId))) return candidate
-    }
+    const allocated = await allocateSlug(root, (candidate) => repository.productSlugExists(candidate, excludeId))
+    if (allocated !== null) return allocated
     sendError(response, request, 409, 'SLUG_EXHAUSTED', 'Could not allocate a unique product slug; please choose a custom slug.')
     return null
   }
@@ -360,10 +361,8 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
     if (fallbackName === undefined) return null
     const base = slugify(fallbackName)
     const root = base === '' ? 'category' : base
-    for (let attempt = 0; attempt < MAX_SLUG_ATTEMPTS; attempt += 1) {
-      const candidate = attempt === 0 ? root : `${root}-${attempt + 1}`
-      if (!(await repository.slugExistsForCategory(candidate, excludeId))) return candidate
-    }
+    const allocated = await allocateSlug(root, (candidate) => repository.slugExistsForCategory(candidate, excludeId))
+    if (allocated !== null) return allocated
     sendError(response, request, 409, 'SLUG_EXHAUSTED', 'Could not allocate a unique category slug.')
     return null
   }
@@ -765,6 +764,12 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
         availability = body.availability
       }
 
+      // Product names are unique per store (DEC-0033).
+      if (await repository.productNameExistsInStore(context.store.id, name)) {
+        sendError(response, request, 409, 'DUPLICATE_PRODUCT', DUPLICATE_PRODUCT_MESSAGE)
+        return
+      }
+
       // Listing limit (FR-CAT-010, DEC-0006): counts all non-deleted products
       // across the vendor's stores against the effective entitlement/config cap.
       const limit = await repository.resolveListingLimit(vendor.vendorId)
@@ -779,17 +784,23 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
       const slug = await resolveProductSlug(request, response, body.slug, name)
       if (slug === null) return
 
-      const productId = await repository.createProduct({
-        storeId: context.store.id,
-        categoryId: category.id,
-        name,
-        slug,
-        description,
-        priceMinorUnits: price,
-        currency,
-        availability,
-        attributes,
-      })
+      let productId: string
+      try {
+        productId = await repository.createProduct({
+          storeId: context.store.id,
+          categoryId: category.id,
+          name,
+          slug,
+          description,
+          priceMinorUnits: price,
+          currency,
+          availability,
+          attributes,
+        })
+      } catch (error) {
+        if (sendProductConflict(request, response, error)) return
+        throw error
+      }
       await audit(vendor.userId, 'product.created', productId, {
         store_id: context.store.id,
         category_id: category.id,
@@ -880,6 +891,10 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
           sendError(response, request, 400, 'VALIDATION_ERROR', `name must be a non-empty string (max ${MAX_NAME_LENGTH} characters).`)
           return
         }
+        if (await repository.productNameExistsInStore(product.store_id, name, product.id)) {
+          sendError(response, request, 409, 'DUPLICATE_PRODUCT', DUPLICATE_PRODUCT_MESSAGE)
+          return
+        }
         fields.name = name
         touched.push('name')
       }
@@ -957,7 +972,12 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
         statusChanged = true
       }
 
-      await repository.updateProduct(product.id, fields)
+      try {
+        await repository.updateProduct(product.id, fields)
+      } catch (error) {
+        if (sendProductConflict(request, response, error)) return
+        throw error
+      }
       await audit(vendor.userId, statusChanged ? 'product.updated_requires_review' : 'product.updated', product.id, {
         fields: touched,
         ...(statusChanged ? { from: 'published', to: 'pending_review' } : {}),
@@ -1024,6 +1044,13 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
       const owned = await ownedProduct(request, response, vendor)
       if (owned === null) return
       const { product } = owned
+
+      // A store must be approved (active) before its products go public
+      // (DEC-0034). Drafting and editing stay open while it awaits approval.
+      if (owned.context.store.status !== 'active') {
+        sendError(response, request, 409, 'STORE_NOT_ACTIVE', 'Products can be published once a platform administrator approves this store.')
+        return
+      }
 
       const target = PUBLISH_EDGES[product.status]
       if (target === undefined) {
@@ -1489,6 +1516,46 @@ function optionalBool(raw: unknown, fallback: boolean): boolean {
 
 function isUniqueViolation(error: unknown): boolean {
   return typeof error === 'object' && error !== null && (error as { code?: string }).code === '23505'
+}
+
+function violatedConstraint(error: unknown): string | undefined {
+  return typeof error === 'object' && error !== null ? (error as { constraint?: string }).constraint : undefined
+}
+
+/**
+ * Maps a unique-index race on product writes to the same 409s the pre-checks
+ * return. Returns false when the error is not one of those conflicts.
+ */
+function sendProductConflict(request: Request, response: Response, error: unknown): boolean {
+  if (!isUniqueViolation(error)) return false
+  const constraint = violatedConstraint(error)
+  if (constraint === 'products_store_name_unique') {
+    sendApiError(response, 409, 'DUPLICATE_PRODUCT', DUPLICATE_PRODUCT_MESSAGE, request.requestId)
+    return true
+  }
+  if (constraint === 'products_slug_unique') {
+    sendApiError(response, 409, 'SLUG_TAKEN', 'This product slug is already in use.', request.requestId)
+    return true
+  }
+  return false
+}
+
+/**
+ * Picks a free slug: the root, then root-2 … root-N, then root plus a random
+ * suffix, so a busy name never exhausts (previously SLUG_EXHAUSTED after 50).
+ * Returns null only if every random candidate also collides.
+ */
+async function allocateSlug(root: string, exists: (candidate: string) => Promise<boolean>): Promise<string | null> {
+  for (let attempt = 0; attempt < MAX_SLUG_ATTEMPTS; attempt += 1) {
+    const candidate = attempt === 0 ? root : `${root}-${attempt + 1}`
+    if (!(await exists(candidate))) return candidate
+  }
+  const stem = root.slice(0, 70).replace(/-+$/, '')
+  for (let attempt = 0; attempt < MAX_RANDOM_SLUG_ATTEMPTS; attempt += 1) {
+    const candidate = `${stem}-${randomBytes(4).toString('hex')}`
+    if (!(await exists(candidate))) return candidate
+  }
+  return null
 }
 
 interface AttributeBodyFields {

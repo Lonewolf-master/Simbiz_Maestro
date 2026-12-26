@@ -21,7 +21,7 @@ export function createApp(readinessRepository: ReadinessRepository, services?: A
   if (services !== undefined && services.config.apiDocsEnabled) {
     const document = createOpenApiDocument()
     app.get('/openapi.json', (_request, response) => response.json(document))
-    app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(document, { customSiteTitle: 'Simbiz Maestro API' }))
+    app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(document, { customSiteTitle: 'SiMBBiZ API' }))
   }
   app.use(requestIdMiddleware)
   app.use(helmet())

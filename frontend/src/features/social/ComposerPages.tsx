@@ -67,7 +67,7 @@ function StoreGate({ title }: { title: string }) {
         <h2>{vendor.status === 'loading' ? 'Loading your store…' : 'Publishing is for stores'}</h2>
         {vendor.status !== 'loading' ? (
           <>
-            <p>Simbiz is a marketplace: products, posts and statuses are published by stores so shoppers always know who they are buying from.</p>
+            <p>SiMBBiZ is a marketplace: products, posts and statuses are published by stores so shoppers always know who they are buying from.</p>
             <Link to="/vendor/onboarding" className="btn btn--primary btn--md">Open your store</Link>
           </>
         ) : null}

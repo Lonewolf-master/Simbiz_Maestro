@@ -17,8 +17,23 @@ const STRICT_E164_PATTERN = /^\+[1-9][0-9]{6,14}$/
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-export const STORE_STATUSES = ['draft', 'active', 'suspended', 'closed'] as const
+export const STORE_STATUSES = ['pending', 'active', 'suspended', 'closed'] as const
 export type StoreStatus = (typeof STORE_STATUSES)[number]
+export const STORE_VISIBILITIES = ['draft', 'published'] as const
+export type StoreVisibility = (typeof STORE_VISIBILITIES)[number]
+/** Statuses an administrator may set (pending is only the initial state). */
+export const ADMIN_STORE_STATUSES = ['active', 'suspended', 'closed'] as const
+export type AdminStoreStatus = (typeof ADMIN_STORE_STATUSES)[number]
+export const STATUS_REASON_MAX_LENGTH = 500
+export const MAX_SUSPENSION_DAYS = 365
+
+export function isStoreVisibility(value: unknown): value is StoreVisibility {
+  return typeof value === 'string' && (STORE_VISIBILITIES as readonly string[]).includes(value)
+}
+
+export function isAdminStoreStatus(value: unknown): value is AdminStoreStatus {
+  return typeof value === 'string' && (ADMIN_STORE_STATUSES as readonly string[]).includes(value)
+}
 
 export function isStoreStatus(value: unknown): value is StoreStatus {
   return typeof value === 'string' && (STORE_STATUSES as readonly string[]).includes(value)

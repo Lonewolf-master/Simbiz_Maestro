@@ -7,6 +7,8 @@
 
 import { apiDelete, apiFetch, apiGet, apiPatch, apiPost, apiPut, qs, type TokenPair } from '../app/api.ts'
 import type {
+  VendorInsights,
+  VendorProductAnalyticsRow,
   AdminCategory,
   AdminCategoryDetail,
   AttributeDefinition,
@@ -40,7 +42,7 @@ import type {
   StatusGroup,
   StoreListItem,
   StoreSearchItem,
-  StoreStatus,
+  StoreVisibility,
   VendorDashboard,
   VendorProduct,
   VendorProductDetail,
@@ -377,7 +379,8 @@ export interface VendorStorePatch {
   slug?: string
   description?: string | null
   category_id?: string | null
-  status?: StoreStatus
+  /** Show (published) or hide (draft) an approved store. Status is admin-only. */
+  visibility?: StoreVisibility
   whatsapp_e164?: string | null
   phone?: string | null
   email?: string | null
@@ -392,6 +395,11 @@ export interface VendorStorePatch {
 
 export function updateVendorStore(storeId: string, patch: VendorStorePatch): Promise<VendorStore> {
   return apiPatch(`/vendor/stores/${encodeURIComponent(storeId)}`, patch)
+}
+
+/** Deletes an owned store and its products; confirmName must equal the store name. */
+export function deleteVendorStore(storeId: string, confirmName: string): Promise<{ id: string; deleted: true; products_removed: number }> {
+  return apiFetch(`/vendor/stores/${encodeURIComponent(storeId)}`, { method: 'DELETE', body: { confirm_name: confirmName } })
 }
 
 /* ---------- Vendor studio: products ---------- */
@@ -704,6 +712,16 @@ export function updateVendorPost(
 
 export function deleteVendorPost(storeId: string, postId: string): Promise<{ deleted: boolean }> {
   return apiDelete(`/vendor/stores/${encodeURIComponent(storeId)}/posts/${encodeURIComponent(postId)}`)
+}
+
+/* ---------- Vendor insights (analytics module) ---------- */
+
+export function getVendorInsights(days: number, storeId?: string | null): Promise<VendorInsights> {
+  return apiGet(`/vendor/analytics/insights${qs({ days, store_id: storeId ?? undefined })}`)
+}
+
+export function listVendorProductAnalytics(days: number): Promise<{ window_days: number; items: VendorProductAnalyticsRow[] }> {
+  return apiGet(`/vendor/analytics/products${qs({ days })}`)
 }
 
 /* ---------- Notifications (analytics module) ---------- */

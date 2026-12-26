@@ -7,7 +7,7 @@
 | Status | Working delivery backlog; Product Owner approval of sequencing and open decisions is pending |
 | Source baseline | `Local_Goods_Platform_SRS_v0.1.docx`, project documentation under `docs/`, `AGENTS.md`, and `master.prompt.md` |
 | Last reviewed | 2026-12-18 |
-| Scope | Full intended Simbiz Vitrigo system, from discovery and foundation through pilot, later releases, launch, and ongoing operations |
+| Scope | Full intended SiMBBiZ Vitrigo system, from discovery and foundation through pilot, later releases, launch, and ongoing operations |
 | Authority | This is an implementation plan, not a new product decision or replacement for the SRS, decision log, requirements, or roadmap |
 
 > **How to use this file:** Work top-to-bottom through gates and dependencies, but continue work that does not depend on an unresolved decision. Check an item only after its acceptance evidence exists. Link implementation issues/PRs to the `TODO-XXXX` task and the cited source requirement(s). Keep this plan and the traceability matrix current as approved scope changes.

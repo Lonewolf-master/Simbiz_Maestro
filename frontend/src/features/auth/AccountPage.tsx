@@ -53,7 +53,7 @@ const SECTIONS: { id: Section; label: string; hint: string; icon: IconName }[] =
   { id: 'appearance', label: 'Appearance', hint: 'Themes', icon: 'palette' },
   { id: 'accessibility', label: 'Accessibility', hint: 'Text size, motion, video', icon: 'accessibility' },
   { id: 'following', label: 'Following', hint: 'Stores you follow', icon: 'store-front' },
-  { id: 'help', label: 'Help & about', hint: 'How Simbiz works', icon: 'info' },
+  { id: 'help', label: 'Help & about', hint: 'How SiMBBiZ works', icon: 'info' },
   { id: 'account', label: 'Account', hint: 'Sign out, deactivate, delete', icon: 'settings' },
 ]
 
@@ -230,7 +230,7 @@ function PrivacySection() {
     }
   }
   return (
-    <Panel title="Privacy" description="Simbiz never shows your email or phone to stores or other shoppers.">
+    <Panel title="Privacy" description="SiMBBiZ never shows your email or phone to stores or other shoppers.">
       <div className="settings-group">
         <Toggle checked={publicProfile} onChange={(value) => void save(value)} label="Public profile" hint="When off, your name is hidden on reviews and comments pages that link to your profile." />
       </div>
@@ -410,7 +410,7 @@ function AccessibilitySection() {
     { id: 'larger', label: 'Larger' },
   ]
   return (
-    <Panel title="Accessibility" description="Simbiz follows WCAG 2.2 AA contrast and supports keyboard and screen-reader use.">
+    <Panel title="Accessibility" description="SiMBBiZ follows WCAG 2.2 AA contrast and supports keyboard and screen-reader use.">
       <div className="settings-block">
         <h3 className="settings-sub">Text size</h3>
         <div className="segmented" role="radiogroup" aria-label="Text size">
@@ -459,14 +459,14 @@ function FollowingSection() {
 
 function HelpSection() {
   return (
-    <Panel title="Help & about" description="Simbiz connects shoppers with local stores.">
+    <Panel title="Help & about" description="SiMBBiZ connects shoppers with local stores.">
       <ul className="help-list">
-        <li><Icon name="store-front" size={18} /><div><strong>Buying</strong><p>Simbiz is a discovery marketplace. Contact stores directly (WhatsApp, phone, email) to buy — Simbiz does not take payments, run checkout or deliver.</p></div></li>
+        <li><Icon name="store-front" size={18} /><div><strong>Buying</strong><p>SiMBBiZ is a discovery marketplace. Contact stores directly (WhatsApp, phone, email) to buy — SiMBBiZ does not take payments, run checkout or deliver.</p></div></li>
         <li><Icon name="megaphone" size={18} /><div><strong>Posts & status</strong><p>Only stores publish. Follow a store to see its products, posts and 24-hour statuses in Updates.</p></div></li>
         <li><Icon name="flag" size={18} /><div><strong>Reporting</strong><p>Use “Report” on any product, review or comment that breaks the rules. Our team reviews every report.</p></div></li>
         <li><Icon name="shield" size={18} /><div><strong>Your data</strong><p>We never sell your data or share your contact details with stores. You can delete your account at any time.</p></div></li>
       </ul>
-      <p className="text-faint text-xs">Simbiz web app · v{import.meta.env.VITE_APP_VERSION ?? '1.0'}</p>
+      <p className="text-faint text-xs">SiMBBiZ web app · v{import.meta.env.VITE_APP_VERSION ?? '1.0'}</p>
     </Panel>
   )
 }

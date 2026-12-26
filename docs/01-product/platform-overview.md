@@ -9,7 +9,7 @@
 
 ## 1. Product Vision
 
-The Local Goods Discovery & Vendor Commerce Platform (working name: **Simbiz Vitrigo**) enables African local vendors to publish, showcase, demonstrate, and promote their physical goods to nearby and interested customers, and helps customers discover relevant local stores and products.
+The Local Goods Discovery & Vendor Commerce Platform (working name: **SiMBBiZ Vitrigo**) enables African local vendors to publish, showcase, demonstrate, and promote their physical goods to nearby and interested customers, and helps customers discover relevant local stores and products.
 
 ### 1.1 Core Value Proposition
 

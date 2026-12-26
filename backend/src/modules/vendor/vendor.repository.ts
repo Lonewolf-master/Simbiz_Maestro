@@ -20,7 +20,10 @@ import { insertNotification, type NotificationInput } from '../../platform/notif
  */
 
 export type VendorStatus = 'pending' | 'active' | 'rejected' | 'suspended'
-export type StoreStatus = 'draft' | 'active' | 'suspended' | 'closed'
+/** Set by platform administrators only (DEC-0034). */
+export type StoreStatus = 'pending' | 'active' | 'suspended' | 'closed'
+/** Set by the vendor: whether an active store is shown to the public. */
+export type StoreVisibility = 'draft' | 'published'
 
 export interface VendorRecord {
   id: string
@@ -45,6 +48,12 @@ export interface StoreRecord {
   description: string | null
   category_id: string | null
   status: StoreStatus
+  visibility: StoreVisibility
+  suspended_at: Date | null
+  suspended_until: Date | null
+  closed_at: Date | null
+  /** Administrator's reason for the current suspension or closure. */
+  status_reason: string | null
   whatsapp_e164: string | null
   phone: string | null
   email: string | null
@@ -94,6 +103,40 @@ export interface StoreListItem extends StoreRecord {
   pending_product_count: number
 }
 
+/** A store as platform administrators see it: owner and counts included. */
+export interface AdminStoreItem extends StoreRecord {
+  vendor_status: VendorStatus
+  business_name: string | null
+  owner_user_id: string
+  owner_display_name: string
+  owner_email: string
+  published_product_count: number
+  total_product_count: number
+  follower_count: number
+}
+
+export interface AdminStoreQuery {
+  status?: StoreStatus | undefined
+  visibility?: StoreVisibility | undefined
+  /** Matches store name, slug, business name or owner email (case-insensitive). */
+  q?: string | undefined
+  page: number
+  limit: number
+}
+
+export interface StoreStatusChange {
+  status: StoreStatus
+  suspendedUntil: Date | null
+  reason: string | null
+}
+
+export interface LiftedSuspension {
+  id: string
+  name: string
+  slug: string
+  owner_user_id: string
+}
+
 export interface CreateStoreInput {
   vendorId: string
   parentStoreId: string | null
@@ -102,7 +145,6 @@ export interface CreateStoreInput {
   slug: string
   description?: string | null
   categoryId?: string | null
-  status?: StoreStatus
   whatsappE164?: string | null
   phone?: string | null
   email?: string | null
@@ -117,12 +159,13 @@ export interface CreateStoreInput {
   openingHours?: string | null
 }
 
+/** Vendor-editable store fields. Status is administrator-only (setStoreStatus). */
 export interface UpdateStoreFields {
   name?: string
   slug?: string
   description?: string | null
   categoryId?: string | null
-  status?: StoreStatus
+  visibility?: StoreVisibility
   whatsappE164?: string | null
   phone?: string | null
   email?: string | null
@@ -145,7 +188,8 @@ const VENDOR_COLUMNS = `
 
 const STORE_COLUMNS = `
   s.id, s.vendor_id, s.parent_store_id, s.is_main, s.name, s.slug,
-  s.description, s.category_id, s.status, s.whatsapp_e164, s.phone, s.email,
+  s.description, s.category_id, s.status, s.visibility, s.suspended_at,
+  s.suspended_until, s.closed_at, s.status_reason, s.whatsapp_e164, s.phone, s.email,
   s.website, s.country, s.city, s.area, s.latitude, s.longitude,
   s.logo_media_id, s.banner_media_id, s.opening_hours,
   s.created_at, s.updated_at
@@ -177,6 +221,11 @@ function mapStoreRow(row: Record<string, unknown>): StoreRecord {
     description: (row.description as string | null) ?? null,
     category_id: (row.category_id as string | null) ?? null,
     status: row.status as StoreStatus,
+    visibility: row.visibility as StoreVisibility,
+    suspended_at: (row.suspended_at as Date | null) ?? null,
+    suspended_until: (row.suspended_until as Date | null) ?? null,
+    closed_at: (row.closed_at as Date | null) ?? null,
+    status_reason: (row.status_reason as string | null) ?? null,
     whatsapp_e164: (row.whatsapp_e164 as string | null) ?? null,
     phone: (row.phone as string | null) ?? null,
     email: (row.email as string | null) ?? null,
@@ -210,6 +259,38 @@ const STORE_STUDIO_COLUMNS = `
     WHERE p.store_id = s.id AND p.deleted_at IS NULL AND p.status = 'pending_review') AS pending_product_count
 `
 
+/** Store + owner + counts for the admin store list (FROM … JOINs included). */
+const ADMIN_STORE_SELECT = `
+  ${STORE_COLUMNS},
+  (SELECT m.secure_url FROM media_assets m
+    WHERE m.id = s.logo_media_id AND m.deleted_at IS NULL AND m.status <> 'removed') AS logo_url,
+  (SELECT m.secure_url FROM media_assets m
+    WHERE m.id = s.banner_media_id AND m.deleted_at IS NULL AND m.status <> 'removed') AS banner_url,
+  v.status AS vendor_status, v.business_name, u.id AS owner_user_id,
+  u.display_name AS owner_display_name, u.email AS owner_email,
+  (SELECT count(*) FROM products p
+    WHERE p.store_id = s.id AND p.deleted_at IS NULL AND p.status = 'published') AS published_product_count,
+  (SELECT count(*) FROM products p WHERE p.store_id = s.id AND p.deleted_at IS NULL) AS total_product_count,
+  (SELECT count(*) FROM follows f WHERE f.store_id = s.id AND f.deleted_at IS NULL) AS follower_count
+  FROM stores s
+  JOIN vendors v ON v.id = s.vendor_id
+  JOIN users u ON u.id = v.user_id
+`
+
+function mapAdminStoreRow(row: Record<string, unknown>): AdminStoreItem {
+  return {
+    ...mapStoreRow(row),
+    vendor_status: row.vendor_status as VendorStatus,
+    business_name: (row.business_name as string | null) ?? null,
+    owner_user_id: row.owner_user_id as string,
+    owner_display_name: row.owner_display_name as string,
+    owner_email: row.owner_email as string,
+    published_product_count: Number(row.published_product_count ?? 0),
+    total_product_count: Number(row.total_product_count ?? 0),
+    follower_count: Number(row.follower_count ?? 0),
+  }
+}
+
 export interface VendorRepository {
   findVendorByUserId(userId: string): Promise<VendorRecord | null>
   findVendorById(vendorId: string): Promise<VendorRecord | null>
@@ -235,7 +316,16 @@ export interface VendorRepository {
   slugExists(slug: string, excludeStoreId?: string): Promise<boolean>
   createStore(input: CreateStoreInput): Promise<string>
   updateStore(storeId: string, fields: UpdateStoreFields): Promise<void>
-  softDeleteStore(storeId: string): Promise<void>
+  /** Administrator status change (approve, suspend, close, reopen). */
+  setStoreStatus(storeId: string, change: StoreStatusChange): Promise<void>
+  /** Soft-deletes the store and its products in one transaction. Returns the product count removed. */
+  softDeleteStore(storeId: string): Promise<number>
+  listAdminStores(query: AdminStoreQuery): Promise<{ items: AdminStoreItem[]; total: number }>
+  findAdminStore(storeId: string): Promise<AdminStoreItem | null>
+  /** Users who hold admin.stores_manage through a role (store approval notices). */
+  listStoreAdminUserIds(): Promise<string[]>
+  /** Reactivates suspended stores whose suspended_until has passed. */
+  liftExpiredSuspensions(): Promise<LiftedSuspension[]>
   countPublishedProducts(storeId: string): Promise<number>
   countChildStores(storeId: string): Promise<number>
   findMainStore(vendorId: string): Promise<StoreRecord | null>
@@ -329,7 +419,7 @@ export function createVendorRepository(pool: Pick<Pool, 'query' | 'connect'>): V
              country, city, area, latitude, longitude,
              logo_media_id, banner_media_id, opening_hours
            ) VALUES (
-             $1, NULL, true, $2, $3, $4, $5, 'draft', $6, $7, $8, $9,
+             $1, NULL, true, $2, $3, $4, $5, 'pending', $6, $7, $8, $9,
              $10, $11, $12, $13, $14, $15, $16, $17
            )
            RETURNING id`,
@@ -487,7 +577,7 @@ export function createVendorRepository(pool: Pick<Pool, 'query' | 'connect'>): V
           input.slug,
           input.description ?? null,
           input.categoryId ?? null,
-          input.status ?? 'draft',
+          'pending',
           input.whatsappE164 ?? null,
           input.phone ?? null,
           input.email ?? null,
@@ -527,6 +617,7 @@ export function createVendorRepository(pool: Pick<Pool, 'query' | 'connect'>): V
         logoMediaId: 'logo_media_id',
         bannerMediaId: 'banner_media_id',
         openingHours: 'opening_hours',
+        visibility: 'visibility',
       }
       const sets: string[] = []
       const params: unknown[] = [storeId]
@@ -536,22 +627,6 @@ export function createVendorRepository(pool: Pick<Pool, 'query' | 'connect'>): V
         params.push(value)
         sets.push(`${column} = $${params.length}`)
       }
-      if (fields.status !== undefined) {
-        params.push(fields.status)
-        sets.push(`status = $${params.length}`)
-        // Lifecycle timestamps: suspended_at marks entry into 'suspended'
-        // (cleared on reactivation); closed_at marks entry into 'closed'.
-        if (fields.status === 'suspended') {
-          params.push(new Date())
-          sets.push(`suspended_at = $${params.length}`)
-        } else if (fields.status === 'active') {
-          sets.push('suspended_at = NULL')
-        }
-        if (fields.status === 'closed') {
-          params.push(new Date())
-          sets.push(`closed_at = $${params.length}`)
-        }
-      }
       if (sets.length === 0) return
       await pool.query(
         `UPDATE stores SET ${sets.join(', ')}
@@ -560,13 +635,106 @@ export function createVendorRepository(pool: Pick<Pool, 'query' | 'connect'>): V
       )
     },
 
-    async softDeleteStore(storeId) {
+    async setStoreStatus(storeId, change) {
+      // Lifecycle timestamps: suspended_at/suspended_until describe the current
+      // suspension and clear when it ends; closed_at marks the closure and
+      // clears on reopening. status_reason always describes the current state.
       await pool.query(
-        `UPDATE stores
-         SET deleted_at = now(), status = 'closed', closed_at = COALESCE(closed_at, now())
+        `UPDATE stores SET
+           status = $2,
+           status_reason = $3,
+           suspended_at = CASE WHEN $2 = 'suspended' THEN COALESCE(suspended_at, now()) ELSE NULL END,
+           suspended_until = CASE WHEN $2 = 'suspended' THEN $4::timestamptz ELSE NULL END,
+           closed_at = CASE WHEN $2 = 'closed' THEN COALESCE(closed_at, now()) ELSE NULL END,
+           updated_at = now()
          WHERE id = $1 AND deleted_at IS NULL`,
+        [storeId, change.status, change.reason, change.suspendedUntil],
+      )
+    },
+
+    async softDeleteStore(storeId) {
+      return withTransaction(async (client) => {
+        const products = await client.query(
+          `UPDATE products SET deleted_at = now()
+           WHERE store_id = $1 AND deleted_at IS NULL`,
+          [storeId],
+        )
+        await client.query(
+          `UPDATE stores
+           SET deleted_at = now(), visibility = 'draft'
+           WHERE id = $1 AND deleted_at IS NULL`,
+          [storeId],
+        )
+        return products.rowCount ?? 0
+      })
+    },
+
+    async listAdminStores(query) {
+      const conditions = ['s.deleted_at IS NULL']
+      const params: unknown[] = []
+      if (query.status !== undefined) {
+        params.push(query.status)
+        conditions.push(`s.status = $${params.length}`)
+      }
+      if (query.visibility !== undefined) {
+        params.push(query.visibility)
+        conditions.push(`s.visibility = $${params.length}`)
+      }
+      if (query.q !== undefined && query.q !== '') {
+        params.push(`%${query.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`)
+        const n = params.length
+        conditions.push(`(s.name ILIKE $${n} OR s.slug ILIKE $${n} OR v.business_name ILIKE $${n} OR u.email ILIKE $${n})`)
+      }
+      const where = conditions.join(' AND ')
+      const total = await pool.query<{ count: string }>(
+        `SELECT count(*)::text AS count
+         FROM stores s JOIN vendors v ON v.id = s.vendor_id JOIN users u ON u.id = v.user_id
+         WHERE ${where}`,
+        params,
+      )
+      params.push(query.limit, (query.page - 1) * query.limit)
+      const rows = await pool.query<Record<string, unknown>>(
+        `SELECT ${ADMIN_STORE_SELECT}
+         WHERE ${where}
+         ORDER BY (s.status = 'pending') DESC, s.created_at DESC, s.id
+         LIMIT $${params.length - 1} OFFSET $${params.length}`,
+        params,
+      )
+      return { items: rows.rows.map(mapAdminStoreRow), total: Number(total.rows[0]?.count ?? 0) }
+    },
+
+    async findAdminStore(storeId) {
+      const result = await pool.query<Record<string, unknown>>(
+        `SELECT ${ADMIN_STORE_SELECT} WHERE s.id = $1 AND s.deleted_at IS NULL LIMIT 1`,
         [storeId],
       )
+      const row = result.rows[0]
+      return row === undefined ? null : mapAdminStoreRow(row)
+    },
+
+    async listStoreAdminUserIds() {
+      const result = await pool.query<{ user_id: string }>(
+        `SELECT DISTINCT ur.user_id
+         FROM user_roles ur
+         JOIN role_permissions rp ON rp.role_key = ur.role_key AND rp.permission_key = 'admin.stores_manage'
+         JOIN users u ON u.id = ur.user_id AND u.deleted_at IS NULL AND u.status = 'active'
+         WHERE ur.revoked_at IS NULL`,
+      )
+      return result.rows.map((row) => row.user_id)
+    },
+
+    async liftExpiredSuspensions() {
+      const result = await pool.query<LiftedSuspension>(
+        `UPDATE stores s SET
+           status = 'active', status_reason = NULL, suspended_at = NULL,
+           suspended_until = NULL, updated_at = now()
+         FROM vendors v
+         WHERE v.id = s.vendor_id AND s.status = 'suspended'
+           AND s.suspended_until IS NOT NULL AND s.suspended_until <= now()
+           AND s.deleted_at IS NULL
+         RETURNING s.id, s.name, s.slug, v.user_id AS owner_user_id`,
+      )
+      return result.rows
     },
 
     async countPublishedProducts(storeId) {
