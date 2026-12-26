@@ -1,130 +1,74 @@
 /**
- * Shared catalogue/discovery building blocks: product & store cards that link
- * to detail pages, image fallback handling, and product grid states.
- * All data comes from the public API — no fixture content.
+ * Shared catalogue building blocks: trust badges, product/store grids and the
+ * retryable error block. All data comes from the public API.
  */
 
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Badge, Card, MediaPlaceholder, ProductCard, StoreCard } from '../../components/Cards.tsx'
-import { Button } from '../../components/Button.tsx'
 import { Icon } from '../../components/icons.tsx'
-import type { IconName } from '../../components/icons.tsx'
-import type { ProductListItem, StoreSearchItem } from '../types.ts'
-import { AVAILABILITY_LABELS, formatPrice, localizedName } from '../types.ts'
+import { Avatar } from '../../components/ui.tsx'
+import type { ProductListItem, StoreSearchItem, TrustStatus } from '../types.ts'
 import { ApiError } from '../../app/api.ts'
+import { ProductGrid as DiscoveryProductGrid } from '../discovery/ProductCard.tsx'
 
-/* ---------- Copy (extracted per AGENTS i18n rule; T14 owns full i18n) ---------- */
-
-export const COPY = {
+const COPY = {
   loadErrorTitle: 'Something went wrong',
   loadErrorDescription: 'We could not load this content. Check your connection and try again.',
   retry: 'Try again',
+  verifiedBusiness: 'Verified business',
+  certifiedVendor: 'Certified vendor',
+  trustDisclaimer: 'Badges reflect platform checks only — they do not guarantee product quality, fulfilment or payment protection.',
 } as const
 
-/* ---------- Image with graceful fallback ---------- */
-
-export function CatalogueImage({
-  src,
-  alt,
-  icon = 'package',
-}: {
-  src: string | null | undefined
-  alt: string
-  icon?: IconName
-}) {
-  const [failed, setFailed] = useState(false)
-  if (!src || failed) {
-    return <MediaPlaceholder icon={icon} label={alt} />
-  }
+/**
+ * DEC-0007 / TP-0804: "Verified business" (identity verification) and
+ * "Certified vendor" (training certification) are separate badges with
+ * separate labels. Neither implies product quality or fulfilment; the
+ * disclaimer is available on hover/focus and to screen readers.
+ */
+export function TrustBadges({ trust }: { trust: TrustStatus | null | undefined }) {
+  const verified = trust?.verification_status === 'verified'
+  const certified = trust?.certification_status === 'certified'
+  if (!verified && !certified) return null
   return (
-    <div style={{ aspectRatio: '4 / 3', overflow: 'hidden' }}>
-      <img
-        src={src}
-        alt={alt}
-        loading="lazy"
-        style={{ width: '100%', height: '100%', objectFit: 'cover' }}
-        onError={() => setFailed(true)}
-      />
-    </div>
+    <span className="trust" title={COPY.trustDisclaimer}>
+      {verified ? <span className="trust__badge"><Icon name="check-circle" size={13} /> {COPY.verifiedBusiness}</span> : null}
+      {certified ? <span className="trust__badge"><Icon name="star" size={13} /> {COPY.certifiedVendor}</span> : null}
+      <span className="sr-only">{COPY.trustDisclaimer}</span>
+    </span>
   )
 }
-
-/* ---------- Cards ---------- */
-
-export function ProductCardLink({ item }: { item: ProductListItem }) {
-  const categoryName = item.category ? localizedName(item.category.names) : undefined
-  return (
-    <Link to={item.share_url || `/product/${item.slug}`} className="card-link" aria-label={item.name}>
-      <ProductCard
-        title={item.name}
-        price={formatPrice(item.price)}
-        storeName={item.store?.name}
-        rating={item.rating.average ?? undefined}
-        ratingCount={item.rating.review_count > 0 ? item.rating.review_count : undefined}
-        imageSrc={item.image_url ?? undefined}
-        badges={
-          <>
-            {item.availability !== 'available' ? (
-              <Badge variant="neutral">{AVAILABILITY_LABELS[item.availability] ?? item.availability}</Badge>
-            ) : null}
-            {categoryName ? <Badge variant="outline">{categoryName}</Badge> : null}
-          </>
-        }
-      />
-    </Link>
-  )
-}
-
-export function StoreCardLink({ item }: { item: StoreSearchItem }) {
-  return (
-    <Link to={`/store/${item.slug}`} className="card-link" aria-label={item.name}>
-      <StoreCard
-        name={item.name}
-        productCount={item.published_product_count}
-        avatarSrc={item.logo_url ?? undefined}
-        badges={item.is_main ? undefined : <Badge variant="outline">Branch</Badge>}
-      />
-    </Link>
-  )
-}
-
-/* ---------- Grids ---------- */
 
 export function ProductGrid({ items }: { items: ProductListItem[] }) {
-  return (
-    <div className="grid grid--3">
-      {items.map((item) => (
-        <ProductCardLink key={item.id} item={item} />
-      ))}
-    </div>
-  )
+  return <DiscoveryProductGrid items={items} />
 }
 
 export function StoreGrid({ items }: { items: StoreSearchItem[] }) {
   return (
-    <div className="grid grid--2">
+    <ul className="settings-list">
       {items.map((item) => (
-        <StoreCardLink key={item.slug} item={item} />
+        <li key={item.slug}>
+          <Link to={`/store/${item.slug}`} className="settings-row">
+            <Avatar name={item.name} src={item.logo_url} size={44} />
+            <span className="settings-row__text">
+              <strong>{item.name}{item.is_main ? null : <span className="text-faint"> · Branch</span>}</strong>
+              <small>{item.published_product_count} {item.published_product_count === 1 ? 'product' : 'products'}</small>
+            </span>
+            <Icon name="chevron-right" size={18} />
+          </Link>
+        </li>
       ))}
-    </div>
+    </ul>
   )
 }
-
-/* ---------- Error block with retry ---------- */
 
 export function ErrorBlock({ error, onRetry }: { error: unknown; onRetry: () => void }) {
   const message = error instanceof ApiError && error.message !== '' ? error.message : COPY.loadErrorDescription
   return (
-    <Card>
-      <div className="card__body stack" style={{ gap: '0.75rem', alignItems: 'center', textAlign: 'center' }}>
-        <Icon name="wifi-off" size={28} />
-        <h3 className="card__title" style={{ marginTop: 0 }}>{COPY.loadErrorTitle}</h3>
-        <p className="card__subtitle">{message}</p>
-        <Button variant="secondary" onClick={onRetry}>
-          {COPY.retry}
-        </Button>
-      </div>
-    </Card>
+    <div className="empty" role="alert">
+      <span className="empty__icon"><Icon name="wifi-off" size={24} /></span>
+      <h3>{COPY.loadErrorTitle}</h3>
+      <p>{message}</p>
+      <button type="button" className="btn btn--secondary btn--sm" onClick={onRetry}>{COPY.retry}</button>
+    </div>
   )
 }

@@ -2,6 +2,7 @@ import type {
   AttributeDefinitionRow,
   PublicMediaRow,
   PublicProductRow,
+  PublicStoreListRow,
   PublicStoreSearchRow,
   PublicStoreSummaryRow,
   PublicVariantRow,
@@ -62,6 +63,7 @@ export function publicProductListItemView(product: PublicProductRow) {
           logo_url: product.store_logo_url,
         },
     rating: ratingPlaceholder(),
+    engagement: { like_count: product.like_count, comment_count: product.comment_count },
     // Sponsored slots are reserved for the advertising wave (Wave N); every
     // organic item is explicitly flagged so clients can label placements.
     sponsored: false,
@@ -165,6 +167,11 @@ export function publicStoreSummaryView(store: PublicStoreSummaryRow) {
       city: store.city,
       area: store.area,
     },
+    // DEC-0007 / TP-0804: verification and certification stay separate.
+    trust: {
+      verification_status: store.verification_status,
+      certification_status: store.certification_status,
+    },
     share_url: storeSharePath(store.slug),
   }
 }
@@ -221,12 +228,21 @@ export function searchEnvelope<T>(items: T[], total: number, page: number, limit
 export function collectionView(kind: 'new' | 'trending', items: ReturnType<typeof publicProductListItemView>[]) {
   return {
     collection: kind,
-    // Honest ranking disclosure: 'new' = published_at desc; 'trending' is a
-    // placeholder alias until engagement signals exist (TODO-0051).
+    // Honest ranking disclosure: 'new' = published_at desc; 'trending' =
+    // 14-day engagement (likes + 2×saves + 2×comments) decayed by age in weeks.
     rule: kind === 'new'
       ? 'published_at_desc'
-      : 'placeholder_same_as_new_pending_engagement_signals',
+      : 'engagement_14d_decayed_by_age_then_recency',
     sponsored_slots_reserved: true,
     items,
+  }
+}
+
+export function publicStoreListItemView(store: PublicStoreListRow) {
+  return {
+    ...publicStoreSearchItemView(store),
+    follower_count: store.follower_count,
+    city: store.city,
+    area: store.area,
   }
 }

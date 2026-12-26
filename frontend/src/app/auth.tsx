@@ -10,79 +10,28 @@
  * login, register, logout, updateMe, deactivate, deleteAccount, refreshUser }.
  */
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import { apiGet, apiPatch, apiPost, clearTokens, getStoredRefreshToken, onSessionExpired, refreshSession, storeTokens } from './api.ts'
 import type { TokenPair } from './api.ts'
 import { LoadingBlock } from '../components/Feedback.tsx'
+import {
+  AuthContext,
+  useAuth,
+  type AuthContextValue,
+  type AuthStatus,
+  type Me,
+  type RegisterInput,
+  type UpdateMeInput,
+  type UserView,
+} from './auth-context.ts'
 
-/* ---------- API view types (snake_case, mirror identity.view.ts) ---------- */
-
-export interface UserView {
-  id: string
-  email: string | null
-  phone: string | null
-  display_name: string
-  avatar_media_id: string | null
-  status: string
-  locale: string
-  email_verified: boolean
-  phone_verified: boolean
-  preferred_currency: string
-  privacy: Record<string, unknown>
-  created_at: string
-  last_login_at: string | null
-}
-
-export interface Me extends UserView {
-  is_vendor: boolean
-  vendor_status: string | null
-  permissions: string[]
-}
+/* ---------- API view types live in auth-context.ts ---------- */
 
 interface AuthResponse {
   user: UserView
   tokens: TokenPair
-}
-
-export type AuthStatus = 'loading' | 'anonymous' | 'authenticated'
-
-export interface AuthContextValue {
-  status: AuthStatus
-  user: Me | null
-  isVendor: boolean
-  vendorStatus: string | null
-  permissions: string[]
-  login: (identifier: string, password: string) => Promise<void>
-  register: (input: RegisterInput) => Promise<void>
-  logout: () => Promise<void>
-  refreshUser: () => Promise<void>
-  updateMe: (patch: UpdateMeInput) => Promise<Me>
-  deactivate: () => Promise<void>
-  deleteAccount: () => Promise<void>
-}
-
-export interface RegisterInput {
-  email: string
-  password: string
-  phone?: string
-  display_name: string
-  locale?: 'en' | 'fr'
-}
-
-export interface UpdateMeInput {
-  display_name?: string
-  locale?: 'en' | 'fr'
-  preferred_currency?: string
-  privacy?: Record<string, unknown>
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null)
-
-export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext)
-  if (!ctx) throw new Error('useAuth must be used within <AuthProvider>')
-  return ctx
 }
 
 async function fetchMe(): Promise<Me> {
@@ -157,6 +106,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('authenticated')
   }, [])
 
+  const queryClient = useQueryClient()
+
   const logout = useCallback(async () => {
     const refreshToken = getStoredRefreshToken()
     try {
@@ -166,14 +117,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       /* network failure must not trap the user in a session */
     }
     clearTokens()
+    queryClient.clear()
     setUser(null)
     setStatus('anonymous')
-  }, [])
+  }, [queryClient])
 
   const updateMe = useCallback(async (patch: UpdateMeInput): Promise<Me> => {
     const me = await apiPatch<Me>('/users/me', patch)
     setUser(me)
     return me
+  }, [])
+
+  const adoptTokens = useCallback(async (tokens: TokenPair) => {
+    storeTokens(tokens)
+    const me = await fetchMe()
+    setUser(me)
+    setStatus('authenticated')
   }, [])
 
   const endSession = useCallback(async (path: '/users/me/deactivate' | '/users/me/delete-request') => {
@@ -194,9 +153,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     logout,
     refreshUser,
     updateMe,
+    adoptTokens,
     deactivate: () => endSession('/users/me/deactivate'),
     deleteAccount: () => endSession('/users/me/delete-request'),
-  }), [status, user, login, register, logout, refreshUser, updateMe, endSession])
+  }), [status, user, login, register, logout, refreshUser, updateMe, adoptTokens, endSession])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

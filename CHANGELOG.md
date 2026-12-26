@@ -4,6 +4,330 @@ This file summarizes workspace changes. Detailed historical project delivery not
 [`docs/08-delivery/CHANGELOG.md`](./docs/08-delivery/CHANGELOG.md). Entries here describe repository changes only;
 they do not imply product approval or tester acceptance.
 
+## 2026-12-26 — 90% display scale by default
+
+Follows the product owner's request to make the 90% browser-zoom look the default (DEC-0032, NFR-0069).
+
+- At 768 px and wider the whole interface renders at 90% (`zoom: 0.9` on the root, `--ui-zoom`). Text, spacing,
+  icons, borders and radii all scale uniformly, as with browser zoom.
+- Full-height and full-width sizes defined in viewport units are divided by `--ui-zoom`, so the sidebar, studio
+  navigation, drawers, the 20% side panel, reels, the status viewer and auth pages still fill the screen. The side
+  panel is now exactly 20% wide at 1440 px (288 px).
+- Phones stay at 100% to keep touch targets at their minimum size (**Proposed**).
+- Fix: on desktop the Reels previous/next arrows overlapped the Search button. They are now centred on the right
+  edge.
+
+## 2026-12-26 — Store reviews in the review panel
+
+Follows the product owner's fourth review (traceability: FR-0170, "Store reviews").
+
+- The storefront's reviews now open in the shared review panel, the same one product pages use: a 20% side panel
+  on desktop and a bottom sheet on phones, with reviews on top and Write a review pinned below. The inline Reviews
+  tab panel is removed.
+- Open it from **Reviews** (with count) in the store tab row, or by tapping the **Rating** figure in the store
+  header. `?reviews=open` links straight to it, and the old `?tab=reviews` links still work.
+- Adding, editing or deleting a store review refreshes the store's rating and count.
+
+## 2026-12-26 — Guest access and borderless desktop auth
+
+Follows the product owner's third review and the SRS rule that accounts are optional (AC-0011 anonymous browsing,
+AC-0014 social actions need an account). Traceability: FR-0173 and NFR-0068 in `docs/00-governance/traceability.md`.
+
+- **Guests:** the app opens on Home. Signed-out visitors see a **Sign in** button in place of the profile avatar,
+  a Sign in tab in the bottom bar, and a short sign-in prompt in the desktop sidebar. The member-only items
+  (Notifications, Saved, Profile, Vendor studio) appear only after sign-in. Member-only actions (like, follow,
+  save, comment, create) still lead to sign-in.
+- **Continue as guest** on sign in and sign up returns to the public page the visitor came from, or Home.
+- **Auth on desktop:** the form card's border, background and shadow are removed; the content sits centred.
+- Copy: the sign-in subtitle no longer says "chat with vendors" (business-only, DEC-0024).
+
+## 2026-12-26 — Second review: store page on phones, 20% panel, comment replies
+
+Follows the product owner's second review. The traceability rows are FR-0170 (updated), NFR-0067 and FR-0172 under
+"UI adjustments after review" in `docs/00-governance/traceability.md`. Two implementation choices are
+**Proposed**: a 320 px minimum panel width and one-level reply threads.
+
+- **Store page on phones:** the old `.page` padding no longer adds to the shell padding, so content uses the full
+  width. Sort and availability filters sit on one row. Follow, WhatsApp and Share sit on one row (Share is
+  icon-only). The store card and store list cards use a 10 px radius.
+- **Reviews and comments panel:** 20% of the viewport wide on tablet and desktop (at least 320 px). Comments and
+  reviews scroll on top, and the comment input or write-a-review area is pinned to the bottom. The rating summary
+  and the rating filter share one row.
+- **Comment replies (FR-0172):** migration `0018_comment_replies` adds `comments.parent_id`. New endpoints
+  `GET/POST /api/v1/comments/{id}/replies` work for product and post comments. Lists return top-level comments
+  with `reply_count`. Replying to a reply joins the same thread. The people answered get a
+  `comment.reply_created` notification. Deleting a comment removes its replies.
+- **Frontend:** a shared `CommentThread` component replaces the separate product and post comment sheets. It
+  provides Reply, Edit and Delete on each comment, "View N replies", a "Replying to …" chip, and Enter to send.
+- Tests: backend 92/92 (new replies test in `posts.test.mjs`, product reply checks in `social.test.mjs`).
+
+## 2026-12-26 — UI adjustments after review: mobile density, side panel, centring, studio sync
+
+Follows product-owner review of the UI enhancement. DEC-0031 (Confirmed) supersedes DEC-0028: the studio now
+follows the user's theme. The traceability rows are under "UI adjustments after review" in
+`docs/00-governance/traceability.md` (NFR-0064–NFR-0066, FR-0170, FR-0171).
+
+- **Mobile density:** below 768 px, buttons, headings, prices, thumbnails, the social actions row (now a single
+  three-column row), the store card, the breadcrumb and upload areas are smaller, mainly on product detail.
+- **Off-design screens:** empty states, toasts, cards and dialog titles now use the shared design. The product
+  editor no longer shows two Create product buttons on smaller screens. Dropzones are more compact. A broken
+  product hero image shows a placeholder.
+- **Reviews and comments panel:** on tablet and desktop it is a right-hand panel (30% width, full height) that
+  slides in and out; on phones it stays a bottom sheet. Only the backdrop fades, so the panel stays opaque.
+- **Desktop centring:** the top-bar search, notifications, updates, storefront posts and reviews, and the Vendor
+  Studio main area are centred.
+- **Vendor Studio:** follows the appearance theme (DEC-0031). It greets the signed-in owner by first name. A new
+  Business profile card (Studio → Stores) shows and edits the business name and description.
+  `PATCH /vendor/me` already existed. The "Good morning, string" greeting came from a business name that was
+  literally saved as `string`.
+- No backend changes.
+
+## 2026-12-26 — UI enhancement: studio, create flows, notifications, profile, home/explore, storefront
+
+Implements the product-owner UI brief (`UI_ENHANCEMENT.md`) and answers D1–D5. Decisions are recorded as
+DEC-0024–DEC-0030; DEC-0025 (ranking weights) and DEC-0028 (studio always deep black) are still **Proposed**.
+New open items: ODP-0011 (Google sign-in) and ODP-0012 (media moderation mode). The traceability rows are under
+"UI enhancement brief" in `docs/00-governance/traceability.md`.
+
+- **App-wide state:** TanStack Query with a shared key registry; a vendor context (vendor, stores, active store,
+  totals) so every screen knows who owns a store; batched like/save/follow state with optimistic updates;
+  persisted preferences (theme, text size, reduced motion, video autoplay).
+- **Shell:** mobile bottom navigation with a centred Create button, a tablet icon rail and a desktop sidebar. The
+  profile menu has View profile and View status.
+- **Create flows (vendor-only, DEC-0024):** full-screen Add product, Share a photo (media + caption +
+  placements, DEC-0030) and a WhatsApp-style Post a status composer, plus a status viewer.
+- **Notifications:** a separate page with filters, day groups and mark read. The backend sends vendor-application,
+  vendor-approved and store-live notifications.
+- **Updates:** a followed-stores status rail with an add-status tile, and Community (daily new products from
+  followed stores, and posts). The Chats tab was removed (business-only).
+- **Home / Explore / Reels:** e-commerce sections, Google-Shopping-style product cards, a `popular` sort and
+  trending rail, and full-screen Reels without a counter bar. References to Cameroon were removed from the
+  copy.
+- **Vendor Studio:** a new workspace (overview KPIs, launch checklist, products table with thumbnails, product
+  editor with photo upload, posts manager, stores, logo/cover branding).
+- **Profile / settings:** profile photo, themes, security (password, sessions), notification preferences,
+  accessibility, privacy, help and account deletion. Follows and likes target stores only (DEC-0029).
+- **Other screens:** product detail, storefront (Products/Posts/Reviews tabs), category, search, saved (product
+  cards; the API now returns price, image and availability), auth (Google placeholder removed; `?from=` honoured),
+  vendor onboarding, not found.
+- **Clean-up:** the legacy maestro components, mock reels and `maestro.css` were removed. Heavy routes are
+  code-split, bringing the main bundle from 583 kB to 465 kB.
+- **Verification:** backend `npm test` 91/91, lint and boundary check pass; frontend type-check, lint and build
+  pass. Pages were checked visually in a production build at 390 px, 1000 px and 1440 px. The authenticated Studio,
+  Account and composer screens were not captured in this pass.
+- **Known limits:** uploads stay `pending` until moderated (no admin queue screen yet; ODP-0012).
+  Related-product notifications and personalised reels are deferred.
+
+## 2026-12-19 — Maestro UI parity pass: responsiveness + exact reference alignment
+
+- Icon set rewritten to the exact Lucide path data used by the reference UI
+  (strokeWidth 2) with new glyphs (sliders, settings, shield-check,
+  sparkles, layout-grid, help, image, arrow-left, shopping-bag).
+- `AppShell` now renders the mockup's status bar (live clock + signal/battery
+  indicators), a keyed `.screen-content` route-transition animation, nav-dot
+  placeholders, and hides top bar/bottom nav on product detail and reels
+  exactly like the reference. The create sheet matches the reference options
+  (Post a status / Add a product / Share a photo) with chevron affordances and
+  opens via a `simbiz:create` window event.
+- Home page rebuilt to the reference HomeView: greeting + location pill,
+  functional search bar, "Fresh from local" stories rail with add-story
+  shortcut, hero reel with live label/overlay/counter, "Curated for you"
+  discovery section, and the vendor banner.
+- Explore page gained the reference heading copy, "MAESTRO'S PICK" feature
+  card, category title + item count row, and a bottom-sheet filter drawer
+  trigger on the search bar.
+- Updates page rebuilt to the reference segmented Status/Chats layout with
+  "My Status" rail, searchable store/conversation rows, follow-more CTA;
+  real notifications and the community posts feed retained as extra sections.
+- Reels viewer restructured to the reference DOM (top progress bar, right
+  action rail, caption block, "Next reel"), arrow-left back, Follow and
+  "Shop this find" CTAs.
+- Product detail gained mockup accordions (About/Specifications/Options/
+  Shipping & Availability/Store information), Contact vendor + Visit store
+  actions, and a real "Related finds" row (same-category products).
+- Profile page now shows real Following/Saved/Stores stats, settings button,
+  reference menu labels, vendor promo card; auth pages use the shared
+  brand-lockup card; search/category/store grids and empty states unified to
+  the Maestro card/row styles; toast restyled to the reference pill.
+- `maestro.css` additions: status bar, screen-in transition, nav dots, home
+  indicator, desktop frame centering/sheet behavior, detail-page edge bleed,
+  consolidated micro-interactions, small-screen (<360px) refinements.
+- Validation: frontend `tsc -b`, `eslint`, `vite build` all clean.
+
+## 2026-12-19 — Maestro mobile-UI redesign + posts backend
+
+- Ported the `simbiz-maestro-mobile-ui` mockup design into the Vite frontend:
+  dark purple palette, Geist fonts, `styles/maestro.css`, a mobile-app
+  `AppShell` (bottom nav + create sheet), and reskinned Home, Explore,
+  Product, Store, Profile, Saved, plus new Updates (notifications + posts
+  feed) and Reels screens. API integrations preserved; new typed wrappers
+  added for posts endpoints only.
+- Added a backend posts module (migration `0016`, public feed/reels/detail/
+  comments, vendor CRUD), enabled `target_type='post'` engagement in the
+  social module, registered post like/save analytics events, and enabled
+  `kind='video'` media uploads for reels.
+- Added `test/posts.test.mjs` (4 integration tests). Validation: backend
+  `npm test` 80/80 + lint/typecheck clean; frontend typecheck/lint/build
+  clean. Stories render as a store rail from recent posts; no chat backend
+  exists (out of approved scope).
+
+## 2026-12-19 — Wave H review: frontend lint debt cleared
+
+- Fixed all 11 pre-existing frontend lint errors so `npm run lint` is clean:
+  `react-hooks/set-state-in-effect` violations in the Home, Explore, Search,
+  Saved, Product, and Store pages were refactored to the tagged-state pattern
+  (fetch results carry their query key; stale data derived away), the
+  SearchPage URL→input sync now uses adjust-state-during-render, and
+  product-keyed variant/media picks replace effect-time resets on
+  `ProductPage`.
+- Split auth context/types/`useAuth` into `frontend/src/app/auth-context.ts`
+  so `app/auth.tsx` exports components only
+  (`react-refresh/only-export-components`); all consumers repointed.
+- Corrected `social-engagement-and-reviews.md` (notification preferences are
+  implemented via migration `0014`) and added the TP-0804 progress note to
+  TODO-0067. No product behavior changed; backend untouched.
+
+## 2026-12-19 — TP-0805 social anti-abuse completion
+
+- Added comment/product-review/store-review intake through authenticated
+  `POST /api/v1/reports`, including validation, self-report prevention,
+  10/min/IP throttling, and append-only audit records.
+- Added accessible report dialogs to non-owned comments and reviews, plus typed
+  client support for the generic social-report endpoint.
+- Added integration tests for report authorization, validation, audit records,
+  rate limiting, and BR-0019 reciprocal-vendor-review signalling.
+- Moderation intake is now implemented; queue assignment, actions, appeals,
+  and resolution remain Wave K scope.
+
+## 2026-12-19 — Social engagement UI (Wave H, TP-0801/0802/0803 frontend)
+
+- New `frontend/src/features/social/SocialSections.tsx` — the first frontend
+  coverage for the `modules/social` backend (follows, likes, comments,
+  reviews, engagement summaries):
+  - `LikeButton` — heart toggle with like count on the product page.
+  - `FollowButton` — follow/unfollow toggle with follower count, wired into
+  the previously disabled "Follow — coming soon" slot on `StorePage`.
+  - `CommentsSection` — paginated product comments with create/edit/delete
+    for own comments; anonymous users get a sign-in prompt.
+  - `ReviewsSection` — product and store reviews with star input, rating
+    filter (`min_rating`), aggregate display gated on `rating_visible`,
+    and own-review edit/delete. Reviews deliberately show no
+    verified-purchase badge (OD-006/OD-018 still Open).
+- `features/api.ts` gained typed wrappers for all social endpoints
+  (follow/unfollow, list following, like/unlike, engagement summaries,
+  comment + review CRUD for products and stores); DTOs added to
+  `features/types.ts`.
+- `ProductPage` now shows the engagement rating line, like button, reviews,
+  and comments; `StorePage` shows follow + store reviews.
+- Honest limitation recorded: the API exposes engagement counts but not the
+  viewer's own like/follow state, so toggle buttons track state locally per
+  session and rely on idempotent toggles.
+- Wave H audit outcome: backend TP-0801–0805 already shipped (relations,
+  comments, reviews, trust-boundary fields, anti-abuse rate limits/self-review
+  blocks). Remaining: TP-0804 public trust-badge display, TP-0802 eligibility
+  rules engine (decision-gated OD-006/OD-018), following-feed surface
+  (release-gated TP-0606/REL-0002).
+
+## 2026-12-19 — PWA installability hardening (TP-0706, Wave G)
+
+- Manifest corrected and completed in `vite.config.ts`: product name
+  "Simbingiz — Local Goods, Cameroon" / short "Simbingiz" (was generic
+  "Local Goods Platform"), real description, `theme_color` aligned with
+  `index.html` (`#1f6f4a`).
+- Added PNG install icons — `public/icons/icon-{192,512}.png` (`any`) and
+  `icon-maskable-{192,512}.png` (`maskable`, artwork inside the 80% safe
+  zone) — rasterized from the existing `app-icon.svg` artwork by the new
+  `frontend/scripts/generate-pwa-icons.mjs` (4x supersampled, zero-dep PNG
+  encoder). SVG kept as an additional `any` icon.
+- `docs/03-interfaces/responsive-pwa.md` gained §1.3 "Implementation status":
+  as-built capability table (manifest/SW/offline/responsive shipped; push,
+  background sync, custom install prompt not) plus a supported-browser
+  matrix (Chrome/Edge full, Safari/Firefox partial, KaiOS best-effort).
+- Wave G audit outcome: TP-0701/0702/0703 backend+vendor UI already shipped
+  (T10 media pipeline, rights attestation, moderation states, approved-only
+  public media); TP-0704 video remains release-gated; TP-0705/0707 verified
+  as-built (responsive breakpoints, shell-only SW, honest offline banner,
+  no cached private data). Progress notes updated for TODO-0055–0061.
+- Verification: `npm run build` regenerates `manifest.webmanifest` with all
+  five icon entries (precache now 10 entries).
+
+## 2026-12-19 — Attribute-driven faceting (TP-0603, Wave F)
+
+- `GET /products` (and `/stores/:slug/products`) now accept repeatable
+  `attr[<key>]=<value>` filters: exact jsonb equality, OR within a key, AND
+  across keys. Keys must be `is_filterable` attribute definitions — scoped to
+  the category's effective schema when `category` is given, taxonomy-wide
+  otherwise; category-scoped values are validated against the definition
+  (enum membership, boolean literals, numeric bounds). Unknown keys and
+  invalid values → `400`. Caps: 10 keys, 20 values/key, 100 chars/value.
+- `GET /categories/:slug` now returns `filterable_attributes` from the
+  *effective* schema (ancestors inherited, nearest wins) so inherited
+  filterable attributes are usable.
+- Category page (`/category/:slug`) renders typed controls for each
+  filterable attribute (enum → select, boolean → yes/no, scalar → text) and
+  all filter state — sort, availability, price range, subcategories,
+  attributes, page — now lives in the URL query (`attr[key]=value` etc.),
+  making filtered views shareable. Fixed the file's pre-existing
+  `set-state-in-effect` lint violations via slug/query-key-tagged state.
+- New `discovery.test.mjs` case covers equality matching, OR values,
+  non-filterable/unknown key rejection, enum validation, and global scope.
+- Verification: backend build + full `node --test` 74/74; frontend
+  typecheck/eslint/build pass.
+
+## 2026-12-19 — Admin taxonomy UI & physical-goods policy messaging (TP-0501/TP-0507)
+
+- Added admin taxonomy reads to the catalogue module:
+  `GET /admin/categories` (flat list of ALL categories including inactive —
+  the public endpoints only expose active physical-goods-eligible ones) and
+  `GET /admin/categories/:id` (category + direct attribute definitions), both
+  guarded by `admin.catalogue_manage`. New repository method
+  `listAllCategories()`; covered by extended `catalogue.test.mjs`.
+- New `/admin/categories` screen (`features/admin/TaxonomyAdminPage.tsx`):
+  client-side permission gate, category tree with active/physical/services
+  badges, create/edit category modal (i18n names, slug, parent, ordering,
+  policy flags — descendants excluded from parent options to prevent
+  cycles), and per-category attribute-definition CRUD (key, en/fr labels,
+  type, required, filterable, unit, ordering, enum allowed-values, validation
+  JSON). This is the TP-0501 admin screen seed; the full Wave K admin portal
+  shell (TP-1101) remains future work.
+- TP-0507 vendor-facing policy messaging: the product editor's category
+  picker now states the physical-goods-only rule, and `CATEGORY_NOT_ALLOWED`
+  rejections map to an actionable vendor message. Service-listing text
+  detection and moderator removal remain Wave K scope.
+- Validation: backend `tsc` + `node --test test/catalogue.test.mjs` (12/12
+  against the dev DB); frontend `typecheck`, `eslint` on changed files, and
+  `npm run build` all pass.
+
+## 2026-12-19 — Vendor studio & catalogue management UI (Wave E frontend)
+
+- Replaced the `/vendor/*` placeholder with the vendor studio: dashboard
+  (`/vendor`), store management (`/vendor/stores/:storeId`), per-store product
+  list (`/vendor/stores/:storeId/products`), and the product editor
+  (`/vendor/products/new`, `/vendor/products/:productId`).
+- Product editor covers the TP-0503–0506 frontend scope: create/edit with
+  category-driven dynamic attribute fields (effective schema = category +
+  ancestors, nearest definition wins — matching backend validation),
+  major-unit price input converted to `price_minor_units`, optional slug,
+  availability; publish state-machine actions (submit for review / approve &
+  publish / unpublish / delete where the API allows); variant CRUD; photo
+  upload through the T10 signed media pipeline with approved-only linking; and
+  the vendor-facing audit history.
+- Store page edits profile/contact/location/opening hours and drives
+  vendor-initiated status transitions; sub-store creation is intentionally not
+  offered while `feature.substores` is gated (TODO-0005).
+- New typed client coverage in `features/api.ts` (vendor stores/products/
+  variants/media endpoints) plus `getCategoryAttributes`; shared helpers in
+  `features/vendor/categoryUtils.ts` and `attributeForm.ts`.
+- Honest states preserved: pending-moderation media cannot be linked,
+  publication surfaces `PRODUCT_INCOMPLETE`/`LISTING_LIMIT_REACHED` errors,
+  foreign resources 404, and no checkout/payment/service UI was added.
+- Validation: `npm run typecheck`, `npm run build`, and `eslint` on the changed
+  files pass in `frontend/`. Pre-existing `react-hooks/set-state-in-effect`
+  lint errors remain in earlier public pages (`auth.tsx`, catalogue/discovery
+  features) — untouched by this change.
+- **Next starting task:** Wave F public discovery gaps (filters/facets, product
+  detail completion) or Wave K admin taxonomy UI (TP-0501 admin screens).
+
 ## 2026-12-18 — Media upload backend (task T10)
 
 - Added the `media` module (`backend/src/modules/media/`): Cloudinary media

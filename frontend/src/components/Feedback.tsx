@@ -24,21 +24,19 @@ export function Skeleton({ className = '', style }: { className?: string; style?
   return <div className={`skeleton ${className}`} style={style} aria-hidden="true" />
 }
 
-/** Skeleton grid mimicking product cards while real data loads. */
+/** Skeleton grid matching the product cards while real data loads. */
 export function ProductGridSkeleton({ count = 8 }: { count?: number }) {
   return (
-    <div className="grid grid--3" role="status" aria-label="Loading products">
+    <div className="product-grid" role="status" aria-label="Loading products">
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} className="card">
-          <Skeleton className="skeleton--media" />
-          <div className="card__body stack" style={{ gap: '0.5rem' }}>
-            <Skeleton className="skeleton--title" />
-            <Skeleton className="skeleton--text" style={{ width: '40%' }} />
-            <Skeleton className="skeleton--text" style={{ width: '70%' }} />
+        <div key={i} className="pcard pcard-skeleton" aria-hidden="true">
+          <div className="pcard__media shimmer" />
+          <div className="pcard__body">
+            <div className="shimmer" style={{ height: 12, width: '92%' }} />
+            <div className="shimmer" style={{ height: 14, width: '45%', marginTop: 6 }} />
           </div>
         </div>
       ))}
-      <span className="visually-hidden">Loading products…</span>
     </div>
   )
 }
@@ -52,12 +50,10 @@ export interface EmptyStateProps {
 
 export function EmptyState({ icon = 'package', title, description, action }: EmptyStateProps) {
   return (
-    <div className="empty-state">
-      <div className="empty-state__icon">
-        <Icon name={icon} size={28} />
-      </div>
-      <h3 className="empty-state__title">{title}</h3>
-      {description ? <p className="empty-state__description">{description}</p> : null}
+    <div className="empty" role="status">
+      <span className="empty__icon"><Icon name={icon} size={24} /></span>
+      <h3>{title}</h3>
+      {description ? <p>{description}</p> : null}
       {action}
     </div>
   )

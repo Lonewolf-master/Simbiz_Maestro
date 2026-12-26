@@ -1,120 +1,110 @@
 /**
- * Saved page (T11): `/saved` — requires auth (route is wrapped in
- * RequireAuth). Lists the caller's saved products via GET /users/me/saved.
- * Saved rows carry slug/name/store but no price — links go to the product
- * or store page rather than fabricating a card.
+ * Saved (`/saved`, signed-in only): products the user bookmarked, as product
+ * cards in an infinite grid. Removing un-saves through the shared engagement
+ * toggle so every other screen's bookmark state stays in step.
  */
 
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Card } from '../../components/Cards.tsx'
-import { EmptyState, Skeleton } from '../../components/Feedback.tsx'
 import { Icon } from '../../components/icons.tsx'
-import { Pagination } from '../../components/Navigation.tsx'
+import { EmptyBlock, ErrorBlock, ProductGridSkeleton } from '../../components/ui.tsx'
+import { useToast } from '../../components/toast-context.ts'
+import { qk } from '../../app/query.ts'
+import { useInfiniteFeed } from '../../app/use-infinite-feed.ts'
+import { InfiniteSentinel } from '../../app/infinite.tsx'
 import { listSaved } from '../api.ts'
-import type { SavedItem, SavedPage as SavedPageData } from '../types.ts'
-import { ErrorBlock } from '../catalogue/components.tsx'
+import { AVAILABILITY_LABELS, formatPrice, type SavedItem, type SavedPage as SavedPageData } from '../types.ts'
+import { useEngagementToggle } from '../social/engagement.ts'
 
-const COPY = {
-  title: 'Saved',
-  subtitle: 'Products you bookmarked for later.',
-  emptyTitle: 'Nothing saved yet',
-  emptyDescription: 'Tap the save button on any product to keep it here.',
-  browse: 'Start exploring',
-  removedItem: 'This item is no longer available.',
-  viewProduct: 'View product',
-  loadError: 'Could not load your saved items.',
-} as const
-
-function SavedRow({ item }: { item: SavedItem }) {
+function SavedCard({ item }: { item: SavedItem }) {
+  const { toast } = useToast()
+  const toggle = useEngagementToggle()
+  const [failed, setFailed] = useState(false)
   const product = item.product
-  const to = product ? `/product/${product.slug}` : '#'
-  const when = new Date(item.created_at).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+  const name = product?.name ?? 'Unavailable product'
+  const href = product && product.listed !== false ? `/product/${product.slug}` : null
+  const price = product?.price_minor_units !== null && product?.price_minor_units !== undefined && product.currency
+    ? formatPrice({ amount_minor: product.price_minor_units, currency: product.currency })
+    : null
+
+  const remove = () => {
+    toggle.mutate(
+      { kind: 'save-product', id: item.target_id, on: false },
+      {
+        onSuccess: () => toast('Removed from saved', 'success'),
+        onError: () => toast('Could not update saved items.', 'error'),
+      },
+    )
+  }
+
+  const media = product?.image_url && !failed
+    ? <img src={product.image_url} alt="" loading="lazy" decoding="async" onError={() => setFailed(true)} />
+    : <span className="pcard__placeholder"><Icon name="image" size={28} /></span>
+
   return (
-    <Card>
-      <div className="card__body row" style={{ gap: '1rem' }}>
-        <span className="badge badge--primary" style={{ padding: '0.5rem' }} aria-hidden="true">
-          <Icon name="bookmark" size={18} />
-        </span>
-        <div style={{ minWidth: 0, flex: 1 }}>
-          {product ? (
-            <>
-              <Link to={to} style={{ fontWeight: 700, color: 'var(--color-text)' }}>{product.name}</Link>
-              <p className="card__subtitle small" style={{ marginTop: '0.125rem' }}>
-                {[product.store_name, when].filter(Boolean).join(' · ')}
-              </p>
-            </>
+    <article className={`pcard${href ? '' : ' pcard--muted'}`}>
+      {href ? <Link to={href} className="pcard__media" tabIndex={-1} aria-label={name}>{media}</Link> : <div className="pcard__media">{media}</div>}
+      <button
+        type="button"
+        className="pcard__save"
+        aria-pressed={true}
+        aria-label={`Remove ${name} from saved`}
+        onClick={remove}
+        disabled={toggle.isPending}
+      >
+        <Icon name="bookmark" size={17} />
+      </button>
+      <div className="pcard__body">
+        {href ? <Link to={href} className="pcard__title">{name}</Link> : <span className="pcard__title">{name}</span>}
+        {price ? <span className="pcard__price">{price}</span> : null}
+        {product?.store_slug && product.store_name ? (
+          <Link to={`/store/${product.store_slug}`} className="pcard__store"><span>{product.store_name}</span></Link>
+        ) : null}
+        <div className="pcard__meta">
+          {href && product?.availability ? (
+            <span className="pcard__avail" data-state={product.availability}>{AVAILABILITY_LABELS[product.availability] ?? product.availability}</span>
           ) : (
-            <>
-              <p className="card__title" style={{ marginTop: 0 }}>{COPY.removedItem}</p>
-              <p className="card__subtitle small">{when}</p>
-            </>
+            <span className="pcard__avail" data-state="out_of_stock">No longer listed</span>
           )}
         </div>
-        {product ? (
-          <Link to={to} className="btn btn--secondary btn--sm">{COPY.viewProduct}</Link>
-        ) : null}
       </div>
-    </Card>
+    </article>
   )
 }
 
 export function SavedPage() {
-  const [data, setData] = useState<SavedPageData | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<unknown>(null)
-  const [page, setPage] = useState(1)
-  const [reloadKey, setReloadKey] = useState(0)
-
-  useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    setError(null)
-    listSaved(page, 20)
-      .then((d) => { if (!cancelled) setData(d) })
-      .catch((err: unknown) => { if (!cancelled) setError(err) })
-      .finally(() => { if (!cancelled) setLoading(false) })
-    return () => { cancelled = true }
-  }, [page, reloadKey])
-
-  const retry = useCallback(() => setReloadKey((k) => k + 1), [])
+  const feed = useInfiniteFeed<SavedItem>({
+    queryKey: [...qk.saved, 'list'],
+    fetchPage: (page) => listSaved(page, 24),
+  })
+  const total = (feed.data?.pages[0] as SavedPageData | undefined)?.pagination.total
 
   return (
-    <div className="page stack" style={{ gap: '1.5rem' }}>
-      <header>
-        <h1>{COPY.title}</h1>
-        <p className="muted" style={{ marginTop: '0.25rem' }}>{COPY.subtitle}</p>
+    <div className="saved-page">
+      <header className="page-head">
+        <div>
+          <h1>Saved</h1>
+          <p>{total !== undefined && total > 0 ? `${total} ${total === 1 ? 'product' : 'products'} saved for later.` : 'Products you bookmark appear here.'}</p>
+        </div>
       </header>
 
-      {loading ? (
-        <div className="stack" style={{ gap: '0.75rem' }} role="status" aria-label="Loading saved items">
-          <Skeleton className="skeleton--text" style={{ height: '4rem' }} />
-          <Skeleton className="skeleton--text" style={{ height: '4rem' }} />
-          <Skeleton className="skeleton--text" style={{ height: '4rem' }} />
-        </div>
-      ) : null}
-
-      {!loading && error ? <ErrorBlock error={error} onRetry={retry} /> : null}
-
-      {!loading && !error && data && data.items.length === 0 ? (
-        <EmptyState
+      {feed.isPending ? <ProductGridSkeleton count={8} /> : null}
+      {feed.isError ? <ErrorBlock message="Your saved items could not be loaded." onRetry={() => void feed.refetch()} /> : null}
+      {feed.isSuccess && feed.items.length === 0 ? (
+        <EmptyBlock
           icon="bookmark"
-          title={COPY.emptyTitle}
-          description={COPY.emptyDescription}
-          action={<Link to="/explore" className="btn btn--primary btn--md">{COPY.browse}</Link>}
+          title="Nothing saved yet"
+          body="Tap the bookmark on any product to keep it here."
+          action={<Link to="/explore" className="btn btn--secondary btn--sm">Start exploring</Link>}
         />
       ) : null}
-
-      {!loading && !error && data && data.items.length > 0 ? (
-        <div className="stack" style={{ gap: '0.75rem' }}>
-          {data.items.map((item) => (
-            <SavedRow key={item.id} item={item} />
-          ))}
-        </div>
-      ) : null}
-
-      {data && data.pagination.has_next ? (
-        <Pagination page={data.pagination.page} totalPages={Math.max(1, Math.ceil(data.pagination.total / data.pagination.limit))} onChange={setPage} />
+      {feed.items.length > 0 ? (
+        <>
+          <div className="product-grid">
+            {feed.items.map((item) => <SavedCard key={item.id} item={item} />)}
+          </div>
+          <InfiniteSentinel hasNextPage={feed.hasNextPage} isFetchingNextPage={feed.isFetchingNextPage} fetchNextPage={feed.fetchNextPage} />
+        </>
       ) : null}
     </div>
   )

@@ -8,6 +8,7 @@ import {
 } from '../../platform/events.ts'
 import { sendApiError } from '../../platform/http/errors.ts'
 import type {
+  AttributeDefinitionRow,
   CollectionKind,
   DiscoveryRepository,
   ProductSort,
@@ -18,6 +19,7 @@ import {
   collectionView,
   publicProductDetailView,
   publicProductListItemView,
+  publicStoreListItemView,
   publicStoreSearchItemView,
   renderPublicAttributes,
   searchEnvelope,
@@ -44,13 +46,17 @@ const AVAILABILITIES = [
   'made_to_order',
 ] as const
 
-const SORTS: readonly ProductSort[] = ['newest', 'price_asc', 'price_desc', 'popular_placeholder']
+const SORTS: readonly ProductSort[] = ['newest', 'price_asc', 'price_desc', 'popular', 'popular_placeholder']
 const SEARCH_TYPES: readonly SearchType[] = ['products', 'stores', 'all']
 const COLLECTION_KINDS: readonly CollectionKind[] = ['new', 'trending']
 
 const DEFAULT_CURRENCY_CONFIG_KEY = 'platform.default_currency'
 const MAX_QUERY_LENGTH = 200
 const MAX_PAGE = 10_000
+const MAX_ATTR_FILTERS = 10
+const MAX_ATTR_VALUES = 20
+const MAX_ATTR_VALUE_LENGTH = 100
+const ATTR_KEY_PATTERN = /^attr\[([a-z][a-z0-9_]*)\]$/
 const SLUG_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,199}$/
 const CURRENCY_PATTERN = /^[A-Za-z]{3}$/
 
@@ -100,6 +106,48 @@ function isCollectionKind(value: unknown): value is CollectionKind {
 
 function parseBooleanFlag(value: unknown): boolean {
   return value === 'true' || value === '1'
+}
+
+/** Numeric bounds from an attribute definition's validation object, if any. */
+function attrBounds(definition: AttributeDefinitionRow): { min: number | undefined; max: number | undefined } {
+  const validation = definition.validation
+  const min = typeof validation.min === 'number' ? validation.min : undefined
+  const max = typeof validation.max === 'number' ? validation.max : undefined
+  return { min, max }
+}
+
+function withinAttrBounds(definition: AttributeDefinitionRow, value: number): boolean {
+  const { min, max } = attrBounds(definition)
+  if (min !== undefined && value < min) return false
+  if (max !== undefined && value > max) return false
+  return true
+}
+
+/**
+ * Validates one attribute-filter value against its definition (TP-0603).
+ * Enum values must be members, booleans 'true'/'false', numerics parse and
+ * respect validation.min/max; strings accept any non-empty value (length is
+ * capped by the caller). Returns false for unsupported/invalid input.
+ */
+function attrFilterValueValid(definition: AttributeDefinitionRow, value: string): boolean {
+  switch (definition.type) {
+    case 'enum':
+      return Array.isArray(definition.allowed_values)
+        && definition.allowed_values.some((v) => String(v) === value)
+    case 'boolean':
+      return value === 'true' || value === 'false'
+    case 'integer': {
+      if (!/^-?\d+$/.test(value)) return false
+      return withinAttrBounds(definition, Number(value))
+    }
+    case 'decimal': {
+      const parsed = Number(value)
+      if (!Number.isFinite(parsed)) return false
+      return withinAttrBounds(definition, parsed)
+    }
+    default:
+      return value !== ''
+  }
 }
 
 export function createDiscoveryController(deps: DiscoveryControllerDeps) {
@@ -232,6 +280,71 @@ export function createDiscoveryController(deps: DiscoveryControllerDeps) {
       storeSlug = slug
     }
 
+    // Attribute-equality filters (TP-0603): `attr[<key>]=<value>` params,
+    // repeatable for OR within a key. Keys must be is_filterable definitions —
+    // scoped to the requested category's effective schema when `category` is
+    // given, otherwise the taxonomy-wide filterable set.
+    const attrParams = new Map<string, string[]>()
+    for (const [paramKey, raw] of Object.entries(query)) {
+      const match = ATTR_KEY_PATTERN.exec(paramKey)
+      if (match === null) continue
+      const key = match[1] as string
+      const rawValues = Array.isArray(raw) ? raw : [raw]
+      const values = rawValues
+        .filter((v): v is string => typeof v === 'string')
+        .map((v) => v.trim())
+        .filter((v) => v !== '')
+      if (values.length === 0) continue
+      if (attrParams.has(key)) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', `Duplicate attribute filter: ${key}.`, request.requestId)
+        return null
+      }
+      attrParams.set(key, values)
+    }
+
+    let attributes: Record<string, string[]> | undefined
+    if (attrParams.size > 0) {
+      if (attrParams.size > MAX_ATTR_FILTERS) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', `At most ${MAX_ATTR_FILTERS} attribute filters are allowed.`, request.requestId)
+        return null
+      }
+      for (const values of attrParams.values()) {
+        if (values.length > MAX_ATTR_VALUES || values.some((v) => v.length > MAX_ATTR_VALUE_LENGTH)) {
+          sendApiError(response, 400, 'VALIDATION_ERROR', `Attribute filter values must be at most ${MAX_ATTR_VALUE_LENGTH} characters (${MAX_ATTR_VALUES} values max).`, request.requestId)
+          return null
+        }
+      }
+
+      // Category scope validates values against the effective (nearest-wins)
+      // schema; the global scope validates keys only, since the same key may
+      // be defined differently across categories.
+      let filterableDefs: Map<string, AttributeDefinitionRow> | null = null
+      let allowedKeys: Set<string>
+      if (categorySlug !== undefined) {
+        const categoryId = await repository.findPublicCategoryIdBySlug(categorySlug)
+        const definitions = categoryId === null
+          ? []
+          : await repository.listEffectiveAttributeDefinitions(categoryId)
+        const filterable = definitions.filter((d) => d.is_filterable)
+        allowedKeys = new Set(filterable.map((d) => d.key))
+        filterableDefs = new Map(filterable.map((d) => [d.key, d]))
+      } else {
+        allowedKeys = new Set(await repository.listAllFilterableAttributeKeys())
+      }
+      for (const [key, values] of attrParams) {
+        if (!allowedKeys.has(key)) {
+          sendApiError(response, 400, 'VALIDATION_ERROR', `Unknown or non-filterable attribute: ${key}.`, request.requestId)
+          return null
+        }
+        const definition = filterableDefs?.get(key)
+        if (definition !== undefined && values.some((v) => !attrFilterValueValid(definition, v))) {
+          sendApiError(response, 400, 'VALIDATION_ERROR', `Invalid value for attribute filter: ${key}.`, request.requestId)
+          return null
+        }
+      }
+      attributes = Object.fromEntries(attrParams)
+    }
+
     return {
       categorySlug,
       includeSubcategories: parseBooleanFlag(query.include_subcategories),
@@ -241,6 +354,7 @@ export function createDiscoveryController(deps: DiscoveryControllerDeps) {
       currency,
       availability,
       q,
+      attributes,
       sort,
       page,
       limit,
@@ -382,6 +496,38 @@ export function createDiscoveryController(deps: DiscoveryControllerDeps) {
       const { items, total } = await repository.listPublicProducts({ ...filters, storeId: store.id })
       trackMetric(null, total === 0)
       response.status(200).json(searchEnvelope(items.map(publicProductListItemView), total, filters.page, filters.limit))
+    },
+
+    /** GET /users/me/feed/products — newest products from followed stores. */
+    async listFollowingProducts(request: Request, response: Response) {
+      const userId = request.auth?.userId
+      if (userId === undefined) {
+        sendApiError(response, 401, 'UNAUTHORIZED', 'Authentication is required.', request.requestId)
+        return
+      }
+      const query = (request.query ?? {}) as Record<string, unknown>
+      const filters = await parseProductQuery(query, request, response, { allowStoreFilter: false })
+      if (filters === null) return
+      const { items, total } = await repository.listPublicProducts({ ...filters, followedBy: userId, sort: 'newest' })
+      response.status(200).json(searchEnvelope(items.map(publicProductListItemView), total, filters.page, filters.limit))
+    },
+
+    /** GET /stores?sort=popular|new — public store directory. */
+    async listStores(request: Request, response: Response) {
+      const query = (request.query ?? {}) as Record<string, unknown>
+      const page = parsePositiveInt(query.page, 1, MAX_PAGE)
+      const limit = parsePositiveInt(query.limit, 20, 50)
+      if (page === null || limit === null) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'page and limit must be positive integers (limit max 50).', request.requestId)
+        return
+      }
+      const sortParam = query.sort ?? 'popular'
+      if (sortParam !== 'popular' && sortParam !== 'new') {
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'sort must be popular or new.', request.requestId)
+        return
+      }
+      const { items, total } = await repository.listPublicStores({ sort: sortParam, page, limit })
+      response.status(200).json(searchEnvelope(items.map(publicStoreListItemView), total, page, limit))
     },
 
     async listCollection(request: Request, response: Response) {

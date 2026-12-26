@@ -428,6 +428,116 @@ This log records all approved product and architectural decisions for the Local 
 
 ---
 
+### DEC-0024: Vendor-Only, Store-Authored Posting
+- **Date**: 2026-12-26
+- **Title**: Only vendors publish posts and statuses, always as one of their stores
+- **Status**: Confirmed
+- **Context**: The UI enhancement brief (`UI_ENHANCEMENT.md` §2–§3) asked for "Share a photo" and WhatsApp-style "Post a status" screens and an "add status" placeholder on Updates. It did not say who may post.
+- **Decision**: Posts (photos, videos, announcements) and statuses are published only by vendors, through a store they own. Shoppers never post, and there is no person-to-person chat: the product is business-only. Non-vendors who tap "Add status" or "Share" are routed to vendor onboarding.
+- **Rationale**: Product Owner answer D1: "Only vendors should make a post through their store … this is not a chatting app like whatsapp — its solely business."
+- **Alternatives Considered**: Personal statuses for all users (rejected by D1); in-app chats (rejected; the WhatsApp contact path remains, DEC-0005).
+- **Authority**: Product Owner (answer D1, 2026-12-26)
+- **Affected Documents / Code**:
+  - `frontend/src/features/social/ComposerPages.tsx`, `StatusViewerPage.tsx`, `PostCard.tsx`
+  - `frontend/src/features/discovery/UpdatesPage.tsx` (the Chats tab was removed)
+- **Traceability**: UI brief §2, §3; DEC-0002, DEC-0005; FR-0150, FR-0151, FR-0154
+
+---
+
+### DEC-0025: Popular and Trending Ranking Signals
+- **Date**: 2026-12-26
+- **Title**: Rank "Popular" and "Trending" from engagement, with fresh listings mixed in
+- **Status**: Proposed
+- **Context**: The brief (§5–§6) asked for professional e-commerce sections on Home and Explore. It also noted that the personalised discovery engine is "yet to be built".
+- **Decision (proposed)**: The `popular` product sort ranks by all-time likes + 2 × saves + 2 × comments, then by recency. The `trending` collection uses 14-day engagement decayed by age. `popular_placeholder` remains a legacy alias, and `sort=trending` links map to popular. There is no personalisation.
+- **Rationale**: Uses only signals the platform already records. It is transparent, cheap to compute, and easy to replace once the discovery engine exists.
+- **Alternatives Considered**: Newest only (weak discovery); personalised ranking (deferred, because the engine is not built).
+- **Authority Required**: Product Owner, for the weights and whether fresh-listing mixing stays.
+- **Affected Code**: `backend/src/modules/discovery/discovery.repository.ts`, `index.ts`; Home "Trending now"; Explore "Popular"
+- **Traceability**: UI brief §5, §6; ODP-0010 (search service); FR-0158
+
+---
+
+### DEC-0026: Purple Reserved for Primary Actions
+- **Date**: 2026-12-26
+- **Title**: Neutral button system; purple only on the single primary action
+- **Status**: Confirmed
+- **Context**: The brief §1 asked for black buttons with white text and grey/white oval borders. It also said "Purple buttons should be used really here", which was ambiguous.
+- **Decision**: Default and secondary buttons are black (or the surface colour) with white text and grey pill borders. Purple is used only for the primary action of a view (for example Publish, Follow, Create, Sign in). It is not used for selection states, pagination, filters or tabs, which stay neutral (white-on-black).
+- **Authority**: Product Owner (answer D2, 2026-12-26): "the purple button is primary buttons, but shouldn't be used for all occasions."
+- **Affected Code**: `frontend/src/styles/app.css`, `frontend/src/components/components.css` (pagination), `Button` variants
+- **Traceability**: UI brief §1; NFR-0061
+
+---
+
+### DEC-0027: Responsive Mobile, Tablet and Desktop Layouts
+- **Date**: 2026-12-26
+- **Title**: Keep the mobile layout; reposition elements for tablet and desktop
+- **Status**: Confirmed
+- **Decision**: Mobile (<768 px) keeps the bottom navigation with a centred Create button. Tablet (768–1199 px) uses an icon rail, and desktop (≥1200 px) a labelled sidebar. Pages reflow rather than scale: filter sidebars appear from 1024 px, product grids grow from 2 to 5 columns, and the Studio sidebar appears from 900 px. There is no phone-frame look on desktop.
+- **Authority**: Product Owner (answer D3, 2026-12-26)
+- **Affected Code**: `frontend/src/app/AppShell.tsx`, `frontend/src/styles/app.css`
+- **Traceability**: UI brief §1 (studio responsiveness), "overall" note; DEC-0010; FR-0020; NFR-0062
+
+---
+
+### DEC-0028: Vendor Studio Always Uses the Deep-Black Palette
+- **Date**: 2026-12-26
+- **Title**: Studio renders in the "midnight" palette regardless of the user's app theme
+- **Status**: Superseded by DEC-0031 (2026-12-26). The product owner rejected the fixed palette: the studio must pick up the user's appearance changes.
+- **Context**: The brief §1 asks for a studio with a deep black background, grey and white text, matching the auth and profile palette. Users can now pick an app theme, including a light one (§4). The brief does not say whether the studio should follow that choice.
+- **Decision (proposed)**: The studio wrapper sets `data-theme="midnight"`, so it is always deep black, while the rest of the app follows the user's theme.
+- **Alternatives**: The studio follows the user's theme.
+- **Authority Required**: Product Owner
+- **Affected Code**: `frontend/src/features/vendor/StudioLayout.tsx`, studio section of `app.css`
+- **Traceability**: UI brief §1, §4
+
+---
+
+### DEC-0029: People Follow and Like Stores, Never Other People
+- **Date**: 2026-12-26
+- **Title**: Social graph targets stores; owner totals roll up to the owning account
+- **Status**: Confirmed
+- **Decision**: Follow, like and review actions target stores and their products and posts, never user profiles. A user's profile shows whom they follow and what they saved, not follower counts. Engagement totals on stores roll up to the vendor account that owns them (shown in the Studio).
+- **Authority**: Product Owner (UI brief §4: "users are not the one getting followed or liked — their store(s) is").
+- **Affected Code**: `frontend/src/features/social/SocialSections.tsx`, `features/auth/AccountPage.tsx`, `features/catalogue/StorePage.tsx`
+- **Traceability**: UI brief §4; FR-0010; FR-0155
+
+---
+
+### DEC-0030: Vendor-Selected Post Placements
+- **Date**: 2026-12-26
+- **Title**: Feeds hold photos and videos; vendors choose where each post appears
+- **Status**: Confirmed
+- **Decision**: A post can hold photos or videos and carries one or more placements: `community` (Updates → Community and the store's Posts tab), `reels` (the full-screen Reels feed and Home reels) and `status` (the 24-hour status rail). The vendor picks placements in the composer. "Share a photo" defaults to reels and community; "Post a status" publishes to status only.
+- **Authority**: Product Owner (answer D4, 2026-12-26)
+- **Affected Code**: posts module (`placements`), `ComposerPages.tsx`, `ReelsPage.tsx`, `UpdatesPage.tsx`, `StorePage.tsx`
+- **Traceability**: UI brief §2, §3; FR-0011; FR-0151
+
+### DEC-0031: Vendor Studio Follows the User's Appearance Theme
+- **Date**: 2026-12-26
+- **Title**: The studio uses the same theme as the rest of the app
+- **Status**: Confirmed
+- **Context**: DEC-0028 (Proposed) fixed the studio to the midnight palette. After review, the product owner reported that the studio "seems not to sync the appearance changes" and asked that it pick up those changes "to keep the app in sync".
+- **Decision**: The studio wrapper no longer sets its own `data-theme`. It inherits the theme from the document root, like every other screen, and studio colours use theme tokens only. The Appearance setting says that it applies to Vendor Studio too.
+- **Supersedes**: DEC-0028
+- **Authority**: Product Owner (feedback, 2026-12-26)
+- **Affected Code**: `frontend/src/features/vendor/StudioLayout.tsx`, studio section of `frontend/src/styles/app.css`, `features/auth/AccountPage.tsx`
+- **Traceability**: UI brief §1, §4; FR-0166; FR-0163
+
+### DEC-0032: 90% Display Scale on Tablet and Desktop
+- **Date**: 2026-12-26
+- **Title**: The interface renders at the size of the browser's 90% zoom by default
+- **Status**: Confirmed (applying it only to screens of 768 px and wider is **Proposed**)
+- **Context**: After viewing the site at 90% browser zoom, the product owner asked that this display size be the default for the whole platform.
+- **Decision**: At 768 px and wider, the document root gets `zoom: 0.9` (`--ui-zoom`). This scales every length uniformly, as browser zoom does. Viewport-unit sizes (full-height sidebars, drawers, reels, the status viewer, auth pages, the 20% side panel) divide by `--ui-zoom`, so they still fill the screen. Users' text-size preference still applies on top.
+- **Proposed detail**: Phones (< 768 px) stay at 100%. At 90%, primary touch targets would fall below the 44 px minimum (NFR-0063), and the phone density pass (NFR-0064) already reduced sizes there.
+- **Authority**: Product Owner (feedback, 2026-12-26)
+- **Affected Code**: `frontend/src/index.css` (display scale), viewport-unit sizes in `index.css`, `components/components.css`, `styles/app.css`
+- **Traceability**: NFR-0062; NFR-0063; NFR-0064; NFR-0069
+
+---
+
 ## Decision Index
 
 | Decision ID | Title | Status | Date |
@@ -455,6 +565,15 @@ This log records all approved product and architectural decisions for the Local 
 | DEC-0021 | TypeScript API and React/Vite PWA Workspace | Confirmed | 2026-12-18 |
 | DEC-0022 | npm Workspaces and Local PostgreSQL Development | Confirmed | 2026-12-18 |
 | DEC-0023 | Catalogue-First Workspace Scope | Confirmed | 2026-12-18 |
+| DEC-0024 | Vendor-Only, Store-Authored Posting | Confirmed | 2026-12-26 |
+| DEC-0025 | Popular and Trending Ranking Signals | Proposed | 2026-12-26 |
+| DEC-0026 | Purple Reserved for Primary Actions | Confirmed | 2026-12-26 |
+| DEC-0027 | Responsive Mobile, Tablet and Desktop Layouts | Confirmed | 2026-12-26 |
+| DEC-0028 | Vendor Studio Always Deep Black | Superseded by DEC-0031 | 2026-12-26 |
+| DEC-0029 | People Follow and Like Stores, Never People | Confirmed | 2026-12-26 |
+| DEC-0030 | Vendor-Selected Post Placements | Confirmed | 2026-12-26 |
+| DEC-0031 | Vendor Studio Follows the User's Theme | Confirmed | 2026-12-26 |
+| DEC-0032 | 90% Display Scale on Tablet and Desktop | Confirmed (phone exclusion Proposed) | 2026-12-26 |
 
 ---
 

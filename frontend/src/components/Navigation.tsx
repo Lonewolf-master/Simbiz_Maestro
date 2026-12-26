@@ -15,7 +15,7 @@ export function Logo({ size = 32, withWordmark = true }: { size?: number; withWo
       </svg>
       {withWordmark ? (
         <span style={{ fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--color-text)' }}>
-          Simbing<span style={{ color: 'var(--color-primary)' }}>iz</span>
+          Simbiz
         </span>
       ) : null}
     </span>
@@ -24,7 +24,7 @@ export function Logo({ size = 32, withWordmark = true }: { size?: number; withWo
 
 export function LogoLink({ to = '/', withWordmark = true }: { to?: string; withWordmark?: boolean }) {
   return (
-    <Link to={to} aria-label="Simbingiz — home" style={{ textDecoration: 'none' }}>
+    <Link to={to} aria-label="Simbiz — home" style={{ textDecoration: 'none' }}>
       <Logo withWordmark={withWordmark} />
     </Link>
   )

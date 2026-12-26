@@ -1,11 +1,13 @@
 import express, { type ErrorRequestHandler } from 'express'
 import helmet from 'helmet'
+import swaggerUi from 'swagger-ui-express'
 import type { Pool } from 'pg'
 import { createApiV1Router } from './api/v1/router.ts'
 import type { ReadinessRepository } from './modules/health/health.repository.ts'
 import type { AppConfig } from './platform/config/config.ts'
 import { requestIdMiddleware } from './platform/http/request-id.ts'
 import { requestLoggerMiddleware } from './platform/http/request-logger.ts'
+import { createOpenApiDocument } from './platform/http/openapi.ts'
 
 export interface AppServices {
   pool: Pick<Pool, 'query' | 'connect'>
@@ -16,6 +18,11 @@ export function createApp(readinessRepository: ReadinessRepository, services?: A
   const app = express()
 
   app.disable('x-powered-by')
+  if (services !== undefined && services.config.apiDocsEnabled) {
+    const document = createOpenApiDocument()
+    app.get('/openapi.json', (_request, response) => response.json(document))
+    app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(document, { customSiteTitle: 'Simbiz Maestro API' }))
+  }
   app.use(requestIdMiddleware)
   app.use(helmet())
   app.use(express.json({ limit: '1mb' }))

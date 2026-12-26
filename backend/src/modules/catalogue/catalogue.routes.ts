@@ -12,7 +12,7 @@ export interface CatalogueRouterDeps {
 /**
  * Mounts the catalogue module (T6):
  * - Public taxonomy reads: GET /categories(+ /:slug, /:slug/attributes)
- * - Admin taxonomy writes: /admin/categories... guarded by
+ * - Admin taxonomy management: /admin/categories... guarded by
  *   `admin.catalogue_manage` (seed of the Wave K admin portal)
  * - Vendor product management: /vendor/stores/:storeId/products and
  *   /vendor/products/:id... guarded by `catalogue.write` + ownership checks
@@ -34,6 +34,8 @@ export function createCatalogueRouter(deps: CatalogueRouterDeps) {
 
   // Admin taxonomy management.
   const adminGuard = [authGuard, requirePermission(authz, PERMISSIONS.adminCatalogueManage)]
+  router.get('/admin/categories', ...adminGuard, controller.adminListCategories)
+  router.get('/admin/categories/:id', ...adminGuard, controller.adminGetCategory)
   router.post('/admin/categories', ...adminGuard, controller.adminCreateCategory)
   router.patch('/admin/categories/:id', ...adminGuard, controller.adminUpdateCategory)
   router.post('/admin/categories/:id/attributes', ...adminGuard, controller.adminCreateAttribute)

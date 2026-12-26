@@ -1,0 +1,75 @@
+/**
+ * Auth context value, types, and `useAuth()` hook — split from `auth.tsx`
+ * so that file only exports components (react-refresh/only-export-components).
+ */
+
+import { createContext, useContext } from 'react'
+
+/* ---------- API view types (snake_case, mirror identity.view.ts) ---------- */
+
+export interface UserView {
+  id: string
+  email: string | null
+  phone: string | null
+  display_name: string
+  avatar_media_id: string | null
+  status: string
+  locale: string
+  email_verified: boolean
+  phone_verified: boolean
+  preferred_currency: string
+  privacy: Record<string, unknown>
+  created_at: string
+  last_login_at: string | null
+}
+
+export interface Me extends UserView {
+  /** Approved avatar image URL, or null. */
+  avatar_url?: string | null
+  is_vendor: boolean
+  vendor_status: string | null
+  permissions: string[]
+}
+
+export type AuthStatus = 'loading' | 'anonymous' | 'authenticated'
+
+export interface AuthContextValue {
+  status: AuthStatus
+  user: Me | null
+  isVendor: boolean
+  vendorStatus: string | null
+  permissions: string[]
+  login: (identifier: string, password: string) => Promise<void>
+  register: (input: RegisterInput) => Promise<void>
+  logout: () => Promise<void>
+  refreshUser: () => Promise<void>
+  updateMe: (patch: UpdateMeInput) => Promise<Me>
+  /** Stores a rotated token pair (e.g. after a password change) and reloads /me. */
+  adoptTokens: (tokens: import('./api.ts').TokenPair) => Promise<void>
+  deactivate: () => Promise<void>
+  deleteAccount: () => Promise<void>
+}
+
+export interface RegisterInput {
+  email: string
+  password: string
+  phone?: string
+  display_name: string
+  locale?: 'en' | 'fr'
+}
+
+export interface UpdateMeInput {
+  display_name?: string
+  locale?: 'en' | 'fr'
+  preferred_currency?: string
+  privacy?: Record<string, unknown>
+  avatar_media_id?: string | null
+}
+
+export const AuthContext = createContext<AuthContextValue | null>(null)
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext)
+  if (!ctx) throw new Error('useAuth must be used within <AuthProvider>')
+  return ctx
+}

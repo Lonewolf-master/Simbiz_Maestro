@@ -11,6 +11,14 @@ import type { Locale } from './validators.ts'
  * deviation; see module README).
  */
 
+export interface SessionSummary {
+  id: string
+  family_id: string | null
+  user_agent: string | null
+  created_at: Date
+  expires_at: Date
+}
+
 export interface UserRecord {
   id: string
   email: string
@@ -129,7 +137,18 @@ export interface IdentityRepository {
     locale?: Locale
     preferredCurrency?: string
     privacy?: Record<string, unknown>
+    avatarMediaId?: string | null
   }): Promise<void>
+  /** Status of an image media asset owned by the user, or null. */
+  findOwnedImageStatus(userId: string, mediaId: string): Promise<string | null>
+  /** Approved avatar URL for a media id, or null. */
+  findAvatarUrl(mediaId: string | null): Promise<string | null>
+  /** Active refresh-session families (latest token per family). */
+  listActiveSessions(userId: string): Promise<SessionSummary[]>
+  /** Revokes every active session family of the user except `keepFamilyId`. */
+  revokeOtherSessions(userId: string, keepFamilyId: string | null): Promise<number>
+  /** Revokes the family of a session owned by the user; false when not found. */
+  revokeOwnedSession(userId: string, sessionId: string): Promise<boolean>
   setUserStatus(userId: string, status: 'active' | 'suspended' | 'deactivated' | 'deleted'): Promise<void>
   findPublicProfile(userId: string): Promise<PublicProfileRecord | null>
   findVendorSummary(userId: string): Promise<VendorSummary>
@@ -410,6 +429,9 @@ export function createIdentityRepository(pool: Pick<Pool, 'query' | 'connect'>):
 
     async updateProfile(userId, fields) {
       await withTransaction(async (client) => {
+        if (fields.avatarMediaId !== undefined) {
+          await client.query('UPDATE users SET avatar_media_id = $2 WHERE id = $1', [userId, fields.avatarMediaId])
+        }
         if (fields.displayName !== undefined || fields.locale !== undefined) {
           await client.query(
             `UPDATE users SET
@@ -441,6 +463,66 @@ export function createIdentityRepository(pool: Pick<Pool, 'query' | 'connect'>):
           )
         }
       })
+    },
+
+    async findOwnedImageStatus(userId, mediaId) {
+      const result = await pool.query<{ status: string }>(
+        `SELECT status FROM media_assets
+         WHERE id = $1 AND owner_user_id = $2 AND kind = 'image' AND deleted_at IS NULL
+         LIMIT 1`,
+        [mediaId, userId],
+      )
+      return result.rows[0]?.status ?? null
+    },
+
+    async findAvatarUrl(mediaId) {
+      if (mediaId === null) return null
+      const result = await pool.query<{ secure_url: string }>(
+        `SELECT secure_url FROM media_assets
+         WHERE id = $1 AND status = 'approved' AND deleted_at IS NULL
+         LIMIT 1`,
+        [mediaId],
+      )
+      return result.rows[0]?.secure_url ?? null
+    },
+
+    async listActiveSessions(userId) {
+      const result = await pool.query<SessionSummary>(
+        `SELECT DISTINCT ON (COALESCE(family_id, id)) id, family_id, user_agent, created_at, expires_at
+         FROM refresh_sessions
+         WHERE user_id = $1 AND revoked_at IS NULL AND replaced_by IS NULL AND expires_at > now()
+         ORDER BY COALESCE(family_id, id), created_at DESC`,
+        [userId],
+      )
+      return result.rows.sort((a, b) => b.created_at.getTime() - a.created_at.getTime())
+    },
+
+    async revokeOtherSessions(userId, keepFamilyId) {
+      const result = await pool.query(
+        `UPDATE refresh_sessions SET revoked_at = now()
+         WHERE user_id = $1 AND revoked_at IS NULL
+           AND ($2::uuid IS NULL OR family_id IS DISTINCT FROM $2::uuid)`,
+        [userId, keepFamilyId],
+      )
+      return result.rowCount ?? 0
+    },
+
+    async revokeOwnedSession(userId, sessionId) {
+      const found = await pool.query<{ family_id: string | null }>(
+        `SELECT family_id FROM refresh_sessions WHERE id = $1 AND user_id = $2 LIMIT 1`,
+        [sessionId, userId],
+      )
+      const row = found.rows[0]
+      if (row === undefined) return false
+      if (row.family_id === null) {
+        await pool.query('UPDATE refresh_sessions SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL', [sessionId])
+      } else {
+        await pool.query(
+          'UPDATE refresh_sessions SET revoked_at = now() WHERE family_id = $1 AND user_id = $2 AND revoked_at IS NULL',
+          [row.family_id, userId],
+        )
+      }
+      return true
     },
 
     async setUserStatus(userId, status) {

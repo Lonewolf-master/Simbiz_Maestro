@@ -4,19 +4,19 @@
  * (T14). Passwords use the backend policy: min 10 chars, letter + number.
  */
 
-import { useState, type FormEvent, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { Button } from '../../components/Button.tsx'
-import { Input, Select } from '../../components/FormControls.tsx'
-import { LogoLink } from '../../components/Navigation.tsx'
+import { FormField, Input, Select } from '../../components/FormControls.tsx'
+import { Icon } from '../../components/icons.tsx'
 import { ApiError, apiPost } from '../../app/api.ts'
-import { useAuth } from '../../app/auth.tsx'
+import { useAuth } from '../../app/auth-context.ts'
 
 /* ---------- Copy ---------- */
 
 const COPY = {
   signInTitle: 'Welcome back',
-  signInSubtitle: 'Sign in to save products and chat with vendors.',
+  signInSubtitle: 'Sign in to save products, follow stores and join the conversation.',
   identifierLabel: 'Email or phone',
   identifierPlaceholder: 'you@example.com or +237 6XX XX XX XX',
   passwordLabel: 'Password',
@@ -24,7 +24,7 @@ const COPY = {
   hidePassword: 'Hide password',
   signInSubmit: 'Sign in',
   signingIn: 'Signing in…',
-  noAccount: 'New to Simbingiz?',
+  noAccount: 'New to Simbiz?',
   createAccount: 'Create an account',
   forgotPassword: 'Forgot password?',
   signUpTitle: 'Create your account',
@@ -62,40 +62,72 @@ const COPY = {
   resetSuccessBody: 'Your password has been changed. Sign in with your new password.',
   resetMissingToken: 'This reset link is missing its token. Request a new one.',
   genericError: 'Something went wrong. Please try again.',
+  continueAsGuest: 'Continue as guest',
+  guestNote: 'Browse, search and contact stores without an account.',
+  or: 'or',
 } as const
 
-function AuthCard({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
+function AuthScreen({ title, subtitle, children, guest = false }: { title: string; subtitle: string; children: ReactNode; guest?: boolean }) {
   return (
-    <div className="page" style={{ display: 'grid', placeItems: 'center', minHeight: '60vh' }}>
-      <div className="card" style={{ width: 'min(100%, 26rem)' }}>
-        <div className="card__body stack" style={{ gap: '1.25rem' }}>
-          <div className="center stack" style={{ gap: '0.5rem', alignItems: 'center' }}>
-            <LogoLink />
-            <h1 style={{ fontSize: 'var(--text-2xl)' }}>{title}</h1>
-            <p className="muted small">{subtitle}</p>
-          </div>
-          {children}
-        </div>
+    <main className="auth-page">
+      <div className="auth-content" role="region" aria-label={title}>
+        <NavLink to="/" className="brand auth-brand" aria-label="Simbiz home">
+          <span className="brand__mark" aria-hidden="true">S</span>
+          <span className="brand__name">Simbiz</span>
+        </NavLink>
+        <h1>{title}</h1>
+        <p className="auth-sub">{subtitle}</p>
+        {children}
+        {guest ? <GuestOption /> : null}
       </div>
+    </main>
+  )
+}
+
+/**
+ * Accounts are optional (AC-0011: anonymous browsing; AC-0014: only social
+ * actions need an account). Guests return to the page they came from when it
+ * is public, otherwise to Home.
+ */
+const MEMBER_ONLY_PREFIXES = ['/account', '/saved', '/notifications', '/create', '/vendor', '/admin']
+
+function GuestOption() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const state = location.state as { from?: string } | null
+  const query = new URLSearchParams(location.search).get('from')
+  const from = isSafePath(state?.from) ? state.from : isSafePath(query) ? query : null
+  const target = from !== null && !MEMBER_ONLY_PREFIXES.some((prefix) => from.startsWith(prefix)) ? from : '/'
+  return (
+    <div className="auth-guest">
+      <div className="auth-divider" role="separator"><span>{COPY.or}</span></div>
+      <Button variant="secondary" size="lg" block onClick={() => navigate(target, { replace: true })}>
+        {COPY.continueAsGuest}
+      </Button>
+      <p className="auth-guest__note">{COPY.guestNote}</p>
     </div>
   )
 }
 
-function PasswordInput(props: React.ComponentProps<typeof Input>) {
+function PasswordInput({ label, hint, id, ...props }: React.ComponentProps<typeof Input>) {
   const [visible, setVisible] = useState(false)
+  const autoId = useId()
+  const controlId = id ?? autoId
   return (
-    <div style={{ position: 'relative' }}>
-      <Input {...props} type={visible ? 'text' : 'password'} />
-      <button
-        type="button"
-        className="btn btn--ghost btn--sm"
-        style={{ position: 'absolute', right: '0.25rem', top: '50%', transform: 'translateY(-50%)' }}
-        onClick={() => setVisible((v) => !v)}
-        aria-label={visible ? COPY.hidePassword : COPY.showPassword}
-      >
-        {visible ? COPY.hidePassword : COPY.showPassword}
-      </button>
-    </div>
+    <FormField label={label ?? ''} htmlFor={controlId} hint={hint}>
+      <div className="password-field">
+        <Input {...props} id={controlId} aria-describedby={hint ? `${controlId}-hint` : undefined} type={visible ? 'text' : 'password'} />
+        <button
+          type="button"
+          className="password-toggle"
+          onClick={() => setVisible((v) => !v)}
+          aria-label={visible ? COPY.hidePassword : COPY.showPassword}
+          aria-pressed={visible}
+        >
+          <Icon name={visible ? 'eye-off' : 'eye'} size={17} />
+        </button>
+      </div>
+    </FormField>
   )
 }
 
@@ -103,10 +135,19 @@ function errorMessage(err: unknown): string {
   return err instanceof ApiError ? err.message : COPY.genericError
 }
 
+/** Only same-origin paths ("/x", never "//host") are accepted as targets. */
+function isSafePath(value: string | null | undefined): value is string {
+  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//')
+}
+
+/** Where to go after auth: router state `from`, else `?from=`, else /account. */
 function useRedirectTarget(): string {
   const location = useLocation()
   const state = location.state as { from?: string } | null
-  return state?.from && state.from.startsWith('/') ? state.from : '/account'
+  const query = new URLSearchParams(location.search).get('from')
+  if (isSafePath(state?.from)) return state.from
+  if (isSafePath(query)) return query
+  return '/account'
 }
 
 /* ---------- Sign in ---------- */
@@ -134,7 +175,7 @@ export function SignInPage() {
   }
 
   return (
-    <AuthCard title={COPY.signInTitle} subtitle={COPY.signInSubtitle}>
+    <AuthScreen title={COPY.signInTitle} subtitle={COPY.signInSubtitle} guest>
       <form className="stack" style={{ gap: '1rem' }} onSubmit={submit}>
         <Input
           label={COPY.identifierLabel}
@@ -162,9 +203,9 @@ export function SignInPage() {
       </p>
       <p className="small muted center">
         {COPY.noAccount}{' '}
-        <Link to="/auth/sign-up">{COPY.createAccount}</Link>
+        <Link to="/auth/sign-up" state={{ from: redirectTo }}>{COPY.createAccount}</Link>
       </p>
-    </AuthCard>
+    </AuthScreen>
   )
 }
 
@@ -209,7 +250,7 @@ export function SignUpPage() {
   }
 
   return (
-    <AuthCard title={COPY.signUpTitle} subtitle={COPY.signUpSubtitle}>
+    <AuthScreen title={COPY.signUpTitle} subtitle={COPY.signUpSubtitle} guest>
       <form className="stack" style={{ gap: '1rem' }} onSubmit={submit}>
         <Input
           label={COPY.displayNameLabel}
@@ -273,9 +314,9 @@ export function SignUpPage() {
       </form>
       <p className="small muted center">
         {COPY.haveAccount}{' '}
-        <Link to="/auth/sign-in">{COPY.signInSubmit.toLowerCase()}</Link>
+        <Link to="/auth/sign-in" state={{ from: redirectTo }}>{COPY.signInSubmit.toLowerCase()}</Link>
       </p>
-    </AuthCard>
+    </AuthScreen>
   )
 }
 
@@ -303,7 +344,7 @@ export function ForgotPasswordPage() {
   }
 
   return (
-    <AuthCard
+    <AuthScreen
       title={sent ? COPY.forgotSuccessTitle : COPY.forgotTitle}
       subtitle={sent ? COPY.forgotSuccessBody : COPY.forgotSubtitle}
     >
@@ -328,7 +369,7 @@ export function ForgotPasswordPage() {
           </Button>
         </form>
       )}
-    </AuthCard>
+    </AuthScreen>
   )
 }
 
@@ -366,16 +407,16 @@ export function ResetPasswordPage() {
 
   if (done) {
     return (
-      <AuthCard title={COPY.resetSuccessTitle} subtitle={COPY.resetSuccessBody}>
+      <AuthScreen title={COPY.resetSuccessTitle} subtitle={COPY.resetSuccessBody}>
         <Link to="/auth/sign-in" className="btn btn--primary btn--lg btn--block">
           {COPY.backToSignIn}
         </Link>
-      </AuthCard>
+      </AuthScreen>
     )
   }
 
   return (
-    <AuthCard title={COPY.resetTitle} subtitle={COPY.resetSubtitle}>
+    <AuthScreen title={COPY.resetTitle} subtitle={COPY.resetSubtitle}>
       {token === '' ? (
         <div className="stack" style={{ gap: '1rem' }}>
           <p className="muted small">{COPY.resetMissingToken}</p>
@@ -416,6 +457,6 @@ export function ResetPasswordPage() {
           {COPY.backToSignIn}
         </button>
       </p>
-    </AuthCard>
+    </AuthScreen>
   )
 }

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { IconButton } from './Button.tsx'
 import { Icon } from './icons.tsx'
@@ -90,27 +90,51 @@ export interface DrawerProps {
   onClose: () => void
   title: string
   children: ReactNode
-  /** 'bottom' renders a mobile-style bottom sheet; 'right' a side panel. */
-  side?: 'bottom' | 'right'
+  /**
+   * 'bottom' renders a mobile-style bottom sheet; 'right' a side panel;
+   * 'responsive' is a bottom sheet on phones and a full-height panel that
+   * slides in from the right on desktop (comments, reviews).
+   */
+  side?: 'bottom' | 'right' | 'responsive'
+  className?: string
 }
 
-export function Drawer({ open, onClose, title, children, side = 'bottom' }: DrawerProps) {
+/** Matches the longest drawer exit animation in CSS (plus a small margin). */
+const DRAWER_EXIT_MS = 300
+
+export function Drawer({ open, onClose, title, children, side = 'bottom', className = '' }: DrawerProps) {
   const titleId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   useDialogBehavior(open, onClose, panelRef)
 
-  if (!open) return null
+  // Stay mounted while the exit animation plays, so closing is as smooth as
+  // opening. `mounted` follows `open` immediately when opening (adjusting
+  // state during render) and is cleared after the exit animation.
+  const [mounted, setMounted] = useState(open)
+  if (open && !mounted) setMounted(true)
+  const closing = mounted && !open
+
+  useEffect(() => {
+    if (!closing) return
+    const timer = window.setTimeout(() => setMounted(false), DRAWER_EXIT_MS)
+    return () => window.clearTimeout(timer)
+  }, [closing])
+
+  if (!mounted) return null
   return createPortal(
-    <div className="overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}>
+    <div
+      className={`overlay overlay--drawer${closing ? ' is-closing' : ''}`}
+      onMouseDown={(e) => { if (!closing && e.target === e.currentTarget) onClose() }}
+    >
       <div
         ref={panelRef}
-        className={`drawer drawer--${side}`}
+        className={`drawer drawer--${side}${closing ? ' is-closing' : ''}${className ? ` ${className}` : ''}`}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
       >
-        {side === 'bottom' ? <div className="drawer__handle" aria-hidden="true" /> : null}
+        {side !== 'right' ? <div className="drawer__handle" aria-hidden="true" /> : null}
         <div className="drawer__header">
           <h2 className="drawer__title" id={titleId}>{title}</h2>
           <IconButton icon={<Icon name="x" size={18} />} aria-label="Close panel" onClick={onClose} />

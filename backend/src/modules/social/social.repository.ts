@@ -19,7 +19,7 @@ import type { Pool } from 'pg'
  * - `platform_config` — `social.min_reviews_for_rating` threshold
  *   (FR-SOC-009; default 3 when unset).
  * - `users` — public display_name for comment/review author rendering.
- * - `audit_log` — not used here; engagement writes are self-evident events.
+ * - `audit_log` — append-only report-intake audit records.
  *
  * Hard rules honoured in SQL/logic:
  * - A WhatsApp/contact click is NEVER treated as an inquiry or sale here;
@@ -71,6 +71,13 @@ export interface SavedItemRow {
   product_name: string | null
   store_slug: string | null
   store_name: string | null
+  /** Card fields so the Saved screen can render product cards. */
+  price_minor_units: number | null
+  currency: string | null
+  availability: string | null
+  image_url: string | null
+  /** True while the product is published and visible to buyers. */
+  product_listed: boolean
 }
 
 export interface CommentRow {
@@ -81,6 +88,10 @@ export interface CommentRow {
   target_id: string
   body: string
   status: CommentStatus
+  /** Top-level comment this reply belongs to; null for top-level comments. */
+  parent_id: string | null
+  /** Visible replies under a top-level comment; 0 for replies. */
+  reply_count: number
   created_at: Date
   updated_at: Date
 }
@@ -137,10 +148,19 @@ function mapCommentRow(row: Record<string, unknown>): CommentRow {
     target_id: row.target_id as string,
     body: row.body as string,
     status: row.status as CommentStatus,
+    parent_id: (row.parent_id as string | null) ?? null,
+    reply_count: Number(row.reply_count ?? 0),
     created_at: row.created_at as Date,
     updated_at: row.updated_at as Date,
   }
 }
+
+/** Visible, non-deleted replies under comment `c`. */
+const REPLY_COUNT_SQL = `(SELECT count(*) FROM comments r
+  WHERE r.parent_id = c.id AND r.status = 'visible' AND r.deleted_at IS NULL)::int AS reply_count`
+
+const COMMENT_SELECT = `c.id, c.user_id, c.target_type, c.target_id, c.body, c.status, c.parent_id,
+  c.created_at, c.updated_at, u.display_name AS author_name, ${REPLY_COUNT_SQL}`
 
 function mapReviewRow(row: Record<string, unknown>): ReviewRow {
   return {
@@ -163,6 +183,9 @@ export interface SocialRepository {
   /** Public-visibility gate for a store (active store+vendor; sub-stores
    * gated by feature.substores, same as the public storefront). */
   findPublicStore(id: string): Promise<PublicStoreGate | null>
+  /** Public-visibility gate for a post (published + active store/vendor;
+   * same invariant as the posts module public feed). */
+  findPublicPost(id: string): Promise<{ id: string; store_id: string } | null>
   /** Owning vendor's user id for a store (any status — used for ownership
    * checks like self-review blocking where the store need not be public). */
   findStoreVendorUserId(storeId: string): Promise<string | null>
@@ -181,7 +204,9 @@ export interface SocialRepository {
   saveCount(targetType: string, targetId: string): Promise<number>
 
   listComments(targetType: string, targetId: string, page: number, limit: number): Promise<{ items: CommentRow[]; total: number }>
-  createComment(userId: string, targetType: string, targetId: string, body: string): Promise<string>
+  createComment(userId: string, targetType: string, targetId: string, body: string, parentId?: string | null): Promise<string>
+  /** Visible replies of a top-level comment, oldest first. */
+  listReplies(parentId: string, page: number, limit: number): Promise<{ items: CommentRow[]; total: number }>
   findComment(id: string): Promise<CommentRow | null>
   updateCommentBody(id: string, body: string): Promise<void>
   setCommentStatus(id: string, status: CommentStatus): Promise<void>
@@ -208,6 +233,15 @@ export interface SocialRepository {
 
   /** Vendor owner (vendors.user_id) for a store; null when unknown. */
   vendorOwnerUserIdForStore(storeId: string): Promise<string | null>
+  /** The viewer's own like/save/follow state for a batch of targets. */
+  viewerState(
+    userId: string,
+    targets: { productIds: string[]; postIds: string[]; storeIds: string[] },
+  ): Promise<{
+    liked: { product: string[]; post: string[] }
+    saved: { product: string[]; post: string[] }
+    following: string[]
+  }>
   /** Vendor owner for the store that owns a product. */
   vendorOwnerUserIdForProduct(productId: string): Promise<string | null>
   /** Store slug/name for notification links (any visibility). */
@@ -216,6 +250,36 @@ export interface SocialRepository {
 
   /** Deduped in-app notification insert (notifications.dedupe_key unique). */
   insertNotification(input: NotificationInput): Promise<void>
+
+  /** User report against a social content row (reports table is generic). */
+  insertReport(input: {
+    reporterUserId: string
+    targetType: string
+    targetId: string
+    reason: string
+    details: string | null
+  }): Promise<string>
+  /** Append-only audit record for a social-content report submission. */
+  insertAudit(input: {
+    actorUserId: string
+    action: string
+    targetType: string
+    targetId: string
+    metadata: Record<string, unknown>
+  }): Promise<void>
+  /** Minimal lookup for report validation: any non-deleted comment/review. */
+  findReportableContent(
+    type: 'comment' | 'product_review' | 'store_review',
+    id: string,
+  ): Promise<{ id: string; user_id: string; status: string } | null>
+  /** Vendor profile id owned by a user (any non-deleted status). */
+  vendorIdByUserId(userId: string): Promise<string | null>
+  /**
+   * BR-0019 reciprocity probe: has `ownerUserId` (the reviewed store's vendor
+   * owner) authored a review on any product/store belonging to
+   * `reviewerVendorId`? Flag-only signal — never blocks the review.
+   */
+  hasVendorReviewReciprocity(input: { ownerUserId: string; reviewerVendorId: string }): Promise<boolean>
 }
 
 export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialRepository {
@@ -286,6 +350,24 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
         store_name: (row.store_name as string | null) ?? null,
         vendor_user_id: row.vendor_user_id as string,
       }
+    },
+
+    async findPublicPost(id) {
+      // Same placement gate as the posts module (migration 0017): a
+      // status-only post is public only while its 24-hour window is open.
+      const result = await pool.query<{ id: string; store_id: string }>(
+        `SELECT p.id, p.store_id
+         FROM posts p
+         JOIN stores s ON s.id = p.store_id AND s.deleted_at IS NULL AND s.status = 'active'
+         JOIN vendors v ON v.id = s.vendor_id AND v.deleted_at IS NULL AND v.status = 'active'
+         WHERE p.id = $1 AND p.status = 'published' AND p.deleted_at IS NULL
+           AND (p.placements && ARRAY['community', 'reels']::text[]
+             OR (p.status_expires_at IS NOT NULL AND p.status_expires_at > now()))
+         LIMIT 1`,
+        [id],
+      )
+      const row = result.rows[0]
+      return row === undefined ? null : { id: row.id, store_id: row.store_id }
     },
 
     async findPublicStore(id) {
@@ -442,11 +524,25 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
       const itemsResult = await pool.query<Record<string, unknown>>(
         `SELECT s.id, s.target_type, s.target_id, s.folder, s.created_at,
                 p.slug AS product_slug, p.name AS product_name,
-                st.slug AS store_slug, st.name AS store_name
+                p.price_minor_units, p.currency, p.availability,
+                (p.status = 'published') AS product_listed,
+                st.slug AS store_slug, st.name AS store_name,
+                img.image_url
          FROM saves s
          LEFT JOIN products p
            ON s.target_type = 'product' AND p.id = s.target_id AND p.deleted_at IS NULL
          LEFT JOIN stores st ON st.id = p.store_id AND st.deleted_at IS NULL
+         LEFT JOIN LATERAL (
+           SELECT ma.secure_url AS image_url
+           FROM product_media pm
+           JOIN media_assets ma ON ma.id = pm.media_id
+           WHERE pm.product_id = p.id
+             AND ma.status = 'approved'
+             AND ma.deleted_at IS NULL
+             AND ma.kind = 'image'
+           ORDER BY pm.is_primary DESC, pm.sort_order ASC, pm.created_at ASC
+           LIMIT 1
+         ) img ON p.id IS NOT NULL
          ${where}
          ORDER BY s.created_at DESC, s.id DESC
          LIMIT $2 OFFSET $3`,
@@ -464,6 +560,11 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
           product_name: (row.product_name as string | null) ?? null,
           store_slug: (row.store_slug as string | null) ?? null,
           store_name: (row.store_name as string | null) ?? null,
+          price_minor_units: row.price_minor_units === null || row.price_minor_units === undefined ? null : Number(row.price_minor_units),
+          currency: (row.currency as string | null) ?? null,
+          availability: (row.availability as string | null) ?? null,
+          image_url: (row.image_url as string | null) ?? null,
+          product_listed: row.product_listed === true,
         })),
       }
     },
@@ -487,7 +588,8 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
     },
 
     async listComments(targetType, targetId, page, limit) {
-      const where = `WHERE c.target_type = $1 AND c.target_id = $2
+      // Top-level comments only; replies are read per thread (0018).
+      const where = `WHERE c.target_type = $1 AND c.target_id = $2 AND c.parent_id IS NULL
                      AND c.status = 'visible' AND c.deleted_at IS NULL`
       const params: unknown[] = [targetType, targetId]
       const countResult = await pool.query<{ count: string }>(
@@ -497,8 +599,7 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
       const total = Number(countResult.rows[0]?.count ?? 0)
       params.push(limit, (page - 1) * limit)
       const itemsResult = await pool.query<Record<string, unknown>>(
-        `SELECT c.id, c.user_id, c.target_type, c.target_id, c.body, c.status,
-                c.created_at, c.updated_at, u.display_name AS author_name
+        `SELECT ${COMMENT_SELECT}
          FROM comments c
          LEFT JOIN users u ON u.id = c.user_id AND u.deleted_at IS NULL
          ${where}
@@ -509,12 +610,30 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
       return { total, items: itemsResult.rows.map(mapCommentRow) }
     },
 
-    async createComment(userId, targetType, targetId, body) {
+    async listReplies(parentId, page, limit) {
+      const where = `WHERE c.parent_id = $1 AND c.status = 'visible' AND c.deleted_at IS NULL`
+      const countResult = await pool.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM comments c ${where}`,
+        [parentId],
+      )
+      const itemsResult = await pool.query<Record<string, unknown>>(
+        `SELECT ${COMMENT_SELECT}
+         FROM comments c
+         LEFT JOIN users u ON u.id = c.user_id AND u.deleted_at IS NULL
+         ${where}
+         ORDER BY c.created_at ASC, c.id ASC
+         LIMIT $2 OFFSET $3`,
+        [parentId, limit, (page - 1) * limit],
+      )
+      return { total: Number(countResult.rows[0]?.count ?? 0), items: itemsResult.rows.map(mapCommentRow) }
+    },
+
+    async createComment(userId, targetType, targetId, body, parentId = null) {
       const result = await pool.query<{ id: string }>(
-        `INSERT INTO comments (user_id, target_type, target_id, body)
-         VALUES ($1, $2, $3, $4)
+        `INSERT INTO comments (user_id, target_type, target_id, body, parent_id)
+         VALUES ($1, $2, $3, $4, $5)
          RETURNING id`,
-        [userId, targetType, targetId, body],
+        [userId, targetType, targetId, body, parentId],
       )
       const id = result.rows[0]?.id
       if (id === undefined) throw new Error('comment insert returned no id')
@@ -523,8 +642,7 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
 
     async findComment(id) {
       const result = await pool.query<Record<string, unknown>>(
-        `SELECT c.id, c.user_id, c.target_type, c.target_id, c.body, c.status,
-                c.created_at, c.updated_at, u.display_name AS author_name
+        `SELECT ${COMMENT_SELECT}
          FROM comments c
          LEFT JOIN users u ON u.id = c.user_id AND u.deleted_at IS NULL
          WHERE c.id = $1 AND c.deleted_at IS NULL
@@ -551,7 +669,9 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
 
     async softDeleteComment(id) {
       await pool.query(
-        `UPDATE comments SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`,
+        // Deleting a top-level comment removes its thread too (0018).
+        `UPDATE comments SET deleted_at = now()
+         WHERE (id = $1 OR parent_id = $1) AND deleted_at IS NULL`,
         [id],
       )
     },
@@ -789,6 +909,40 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
       }
     },
 
+    async viewerState(userId, targets) {
+      const ids = [...targets.productIds, ...targets.postIds]
+      const [likes, saves, follows] = await Promise.all([
+        ids.length === 0
+          ? Promise.resolve({ rows: [] as { target_type: string; target_id: string }[] })
+          : pool.query<{ target_type: string; target_id: string }>(
+            `SELECT target_type, target_id FROM likes
+             WHERE user_id = $1 AND target_id = ANY($2::uuid[]) AND deleted_at IS NULL`,
+            [userId, ids],
+          ),
+        ids.length === 0
+          ? Promise.resolve({ rows: [] as { target_type: string; target_id: string }[] })
+          : pool.query<{ target_type: string; target_id: string }>(
+            `SELECT target_type, target_id FROM saves
+             WHERE user_id = $1 AND target_id = ANY($2::uuid[]) AND deleted_at IS NULL`,
+            [userId, ids],
+          ),
+        targets.storeIds.length === 0
+          ? Promise.resolve({ rows: [] as { store_id: string }[] })
+          : pool.query<{ store_id: string }>(
+            `SELECT store_id FROM follows
+             WHERE user_id = $1 AND store_id = ANY($2::uuid[]) AND deleted_at IS NULL`,
+            [userId, targets.storeIds],
+          ),
+      ])
+      const pick = (rows: { target_type: string; target_id: string }[], type: string) =>
+        [...new Set(rows.filter((row) => row.target_type === type).map((row) => row.target_id))]
+      return {
+        liked: { product: pick(likes.rows, 'product'), post: pick(likes.rows, 'post') },
+        saved: { product: pick(saves.rows, 'product'), post: pick(saves.rows, 'post') },
+        following: [...new Set(follows.rows.map((row) => row.store_id))],
+      }
+    },
+
     async vendorOwnerUserIdForStore(storeId) {
       const result = await pool.query<{ user_id: string }>(
         `SELECT v.user_id
@@ -867,6 +1021,84 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
           dedupeKey,
         ],
       )
+    },
+
+    async insertReport(input) {
+      const result = await pool.query<{ id: string }>(
+        `INSERT INTO reports (reporter_user_id, target_type, target_id, reason, details)
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id`,
+        [input.reporterUserId, input.targetType, input.targetId, input.reason, input.details],
+      )
+      const id = result.rows[0]?.id
+      if (id === undefined) throw new Error('report insert returned no id')
+      return id
+    },
+
+    async insertAudit(input) {
+      await pool.query(
+        `INSERT INTO audit_log (actor_user_id, action, target_type, target_id, metadata)
+         VALUES ($1, $2, $3, $4, $5::jsonb)`,
+        [
+          input.actorUserId,
+          input.action,
+          input.targetType,
+          input.targetId,
+          JSON.stringify(input.metadata),
+        ],
+      )
+    },
+
+    async findReportableContent(type, id) {
+      const table = type === 'comment'
+        ? 'comments'
+        : type === 'product_review'
+          ? 'product_reviews'
+          : 'store_reviews'
+      const result = await pool.query<Record<string, unknown>>(
+        `SELECT id, user_id, status FROM ${table}
+         WHERE id = $1 AND deleted_at IS NULL
+         LIMIT 1`,
+        [id],
+      )
+      const row = result.rows[0]
+      if (row === undefined) return null
+      return {
+        id: row.id as string,
+        user_id: row.user_id as string,
+        status: row.status as string,
+      }
+    },
+
+    async vendorIdByUserId(userId) {
+      const result = await pool.query<{ id: string }>(
+        `SELECT id FROM vendors
+         WHERE user_id = $1 AND deleted_at IS NULL
+         ORDER BY created_at
+         LIMIT 1`,
+        [userId],
+      )
+      return result.rows[0]?.id ?? null
+    },
+
+    async hasVendorReviewReciprocity(input) {
+      const result = await pool.query<{ reciprocal: boolean }>(
+        `SELECT (
+           EXISTS (
+             SELECT 1 FROM product_reviews pr
+             JOIN products p ON p.id = pr.product_id
+             JOIN stores s ON s.id = p.store_id
+             WHERE pr.user_id = $1 AND s.vendor_id = $2 AND pr.deleted_at IS NULL
+           )
+           OR EXISTS (
+             SELECT 1 FROM store_reviews sr
+             JOIN stores s ON s.id = sr.store_id
+             WHERE sr.user_id = $1 AND s.vendor_id = $2 AND sr.deleted_at IS NULL
+           )
+         ) AS reciprocal`,
+        [input.ownerUserId, input.reviewerVendorId],
+      )
+      return result.rows[0]?.reciprocal === true
     },
   }
 }

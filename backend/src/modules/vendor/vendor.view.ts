@@ -45,6 +45,8 @@ export function storeView(store: StoreRecord | StoreListItem) {
     logo_media_id: store.logo_media_id,
     banner_media_id: store.banner_media_id,
     opening_hours: store.opening_hours,
+    logo_url: store.logo_url ?? null,
+    banner_url: store.banner_url ?? null,
     created_at: iso(store.created_at),
     updated_at: iso(store.updated_at),
   }
@@ -53,6 +55,14 @@ export function storeView(store: StoreRecord | StoreListItem) {
       ...base,
       published_product_count: store.published_product_count,
       child_store_count: 'child_store_count' in store ? store.child_store_count : 0,
+      ...('follower_count' in store
+        ? {
+            follower_count: store.follower_count,
+            total_product_count: store.total_product_count,
+            draft_product_count: store.draft_product_count,
+            pending_product_count: store.pending_product_count,
+          }
+        : {}),
     }
   }
   return base
@@ -91,6 +101,14 @@ export function publicStoreView(store: PublicStoreRecord) {
     vendor: {
       business_name: store.business_name,
     },
+    // DEC-0007 / TP-0804: the two trust concepts stay separate keys so
+    // clients can never conflate business verification with training
+    // certification. Raw statuses are exposed; display rules (which states
+    // earn a badge, disclaimers) live in moderation-trust-safety.md.
+    trust: {
+      verification_status: store.verification_status,
+      certification_status: store.certification_status,
+    },
     published_product_count: store.published_product_count,
   }
 }
@@ -108,6 +126,10 @@ export function vendorDashboardView(input: {
       main_stores: stores.filter((s) => s.is_main).length,
       sub_stores: stores.filter((s) => !s.is_main).length,
       published_products: stores.reduce((sum, s) => sum + s.published_product_count, 0),
+      products: stores.reduce((sum, s) => sum + s.total_product_count, 0),
+      draft_products: stores.reduce((sum, s) => sum + s.draft_product_count, 0),
+      pending_products: stores.reduce((sum, s) => sum + s.pending_product_count, 0),
+      followers: stores.reduce((sum, s) => sum + s.follower_count, 0),
     },
   }
 }

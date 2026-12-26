@@ -30,6 +30,10 @@ export function createIdentityRouter(deps: IdentityRouterDeps) {
   router.get('/auth/me', authGuard, controller.me)
 
   router.patch('/users/me', authGuard, controller.updateMe)
+  router.post('/users/me/password', authGuard, credentialLimiter('change-password'), controller.changePassword)
+  router.get('/users/me/sessions', authGuard, controller.listSessions)
+  router.post('/users/me/sessions/revoke-others', authGuard, controller.revokeOtherSessions)
+  router.delete('/users/me/sessions/:id', authGuard, controller.revokeSession)
   router.post('/users/me/deactivate', authGuard, controller.deactivateMe)
   router.post('/users/me/delete-request', authGuard, controller.deleteMe)
   router.get('/users/:id/public', controller.publicProfile)

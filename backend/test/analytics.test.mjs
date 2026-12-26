@@ -69,7 +69,7 @@ async function onboardVendor(token, overrides = {}) {
   const created = await api('POST', '/api/v1/vendor/onboarding', {
     token,
     body: {
-      business_name: `T9 Biz ${seq}`,
+      business_name: `T9 Biz ${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 8)}`,
       business_description: 'Analytics test vendor',
       consents: { terms_accepted: true },
       ...overrides,
@@ -87,7 +87,7 @@ async function activateVendorStore(vendorId, storeId) {
 /** Active vendor + active main store + one published product (SQL-seeded). */
 async function seedVendorWithProduct(label) {
   const { user, tokens } = await registerAndLogin()
-  const onboarded = await onboardVendor(tokens.access_token, { business_name: `T9 ${label} ${seq}` })
+  const onboarded = await onboardVendor(tokens.access_token, { business_name: `T9 ${label} ${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 8)}` })
   const vendorId = onboarded.vendor.id
   const storeId = onboarded.main_store.id
   await activateVendorStore(vendorId, storeId)

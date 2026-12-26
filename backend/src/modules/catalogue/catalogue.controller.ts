@@ -388,15 +388,18 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
         sendError(response, request, 404, 'NOT_FOUND', 'The requested resource was not found.')
         return
       }
-      const [definitions, children] = await Promise.all([
+      const [definitions, effective, children] = await Promise.all([
         repository.listAttributeDefinitions(category.id),
+        repository.listEffectiveAttributeDefinitions(category.id),
         repository.listChildCategories(category.id),
       ])
       const activeChildren = children.filter((c) => c.is_active)
       response.status(200).json({
         ...categoryView(category),
         attribute_definitions: definitions.map(attributeDefinitionView),
-        filterable_attributes: definitions.filter((d) => d.is_filterable).map(attributeDefinitionView),
+        // Effective (ancestor-inherited) filterable defs: products in this
+        // category and its subcategories carry inherited attribute values.
+        filterable_attributes: effective.filter((d) => d.is_filterable).map(attributeDefinitionView),
         children: activeChildren.map(categoryView),
       })
     },
@@ -413,8 +416,35 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
     },
 
     // ------------------------------------------------------------------
-    // Admin taxonomy writes (seed of the Wave K admin portal)
+    // Admin taxonomy reads & writes (seed of the Wave K admin portal)
     // ------------------------------------------------------------------
+
+    async adminListCategories(request: Request, response: Response) {
+      const userId = await requireAuthUser(request, response)
+      if (userId === null) return
+      const categories = await repository.listAllCategories()
+      response.status(200).json({ items: categories.map(categoryView) })
+    },
+
+    async adminGetCategory(request: Request, response: Response) {
+      const userId = await requireAuthUser(request, response)
+      if (userId === null) return
+      const categoryId = String(request.params.id ?? '')
+      if (!UUID_PATTERN.test(categoryId)) {
+        sendError(response, request, 404, 'NOT_FOUND', 'The requested resource was not found.')
+        return
+      }
+      const category = await repository.findCategoryById(categoryId)
+      if (category === null) {
+        sendError(response, request, 404, 'NOT_FOUND', 'The requested resource was not found.')
+        return
+      }
+      const definitions = await repository.listAttributeDefinitions(category.id)
+      response.status(200).json({
+        ...categoryView(category),
+        attribute_definitions: definitions.map(attributeDefinitionView),
+      })
+    },
 
     async adminCreateCategory(request: Request, response: Response) {
       const userId = await requireAuthUser(request, response)
@@ -796,8 +826,13 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
         status = query.status
       }
       const { items, total } = await repository.listProductsByStore(context.store.id, { status, page, limit })
+      const thumbs = await repository.productThumbnails(items.map((item) => item.id))
       response.status(200).json({
-        items: items.map(productView),
+        items: items.map((item) => ({
+          ...productView(item),
+          image_url: thumbs.get(item.id)?.url ?? null,
+          image_status: thumbs.get(item.id)?.status ?? null,
+        })),
         total,
         page,
         limit,
@@ -1030,6 +1065,23 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
         target_id: product.id,
       })
       await audit(vendor.userId, 'product.published', product.id, { from: product.status })
+      // Followers of the store hear about new products (one notice per store
+      // per day, preference-aware) — FR-SOC-011 / FR-NOT-001.
+      const storeInfo = await repository.findStoreWithVendor(product.store_id)
+      if (storeInfo !== null) {
+        await repository.notifyStoreFollowers({
+          storeId: product.store_id,
+          type: 'store.new_product',
+          title: {
+            en: `New from ${storeInfo.store.name}`,
+            fr: `Nouveauté chez ${storeInfo.store.name}`,
+          },
+          body: { en: product.name, fr: product.name },
+          link: `/product/${product.slug}`,
+          dedupeSeed: `store_product:${product.store_id}`,
+          excludeUserId: vendor.userId,
+        })
+      }
       const updated = await repository.findProductById(product.id)
       response.status(200).json(updated === null ? productView(product) : productView(updated))
     },

@@ -309,125 +309,244 @@ accounts.
 
 ---
 
-### 4.2 Vendor Onboarding & Store Management
-
-> **Implementation note (task T5):** The vendor onboarding, vendor profile, store management, dashboard, and public storefront endpoints below are implemented in `backend/src/modules/vendor/`. The earlier draft shapes (e.g. `business_type`, `registration_number`, address block, `verification.required_documents`, `stores/{id}/analytics`, and vendor-side `stores/{id}/products`) are superseded by the implemented contract; admin review endpoints and product writes remain planned for later tasks. See `backend/src/modules/vendor/README.md` for state rules and the `feature.substores` flag.
-
-All `/vendor/*` routes require a Bearer access token. Store management requires the `store.manage` permission (granted via the `vendor` role); publishing a store to `active` additionally requires `store.publish`. Onboarding requires `vendor.onboard`; profile read/update requires `vendor.manage`; the dashboard requires `analytics.own_view`.
-
-#### POST `/api/v1/vendor/onboarding`
-Submit a vendor onboarding application for the current user (one per account; `409 VENDOR_ALREADY_EXISTS` on repeat). Creates the vendor row and the main-store `draft` in one transaction and grants the `vendor` role. Status is `pending` unless `VENDOR_AUTO_ACTIVATE=true` (development only).
-
-**Request:**
-```json
-{
-  "business_name": "John's Electronics",
-  "business_description": "Premium electronics retailer",
-  "category_id": "uuid-or-null",
-  "contact": {
-    "whatsapp_e164": "+237600000000",
-    "phone": "+237600000000",
-    "email": "business@example.cm",
-    "website": "https://example.cm"
-  },
-  "location": {
-    "country": "CM",
-    "city": "Douala",
-    "area": "Akwa",
-    "latitude": 4.0511,
-    "longitude": 9.7679
-  },
-  "consents": { "terms_accepted": true }
-}
-```
-
-`consents.terms_accepted` must be `true` (`400 CONSENT_REQUIRED` otherwise). `whatsapp_e164` must be strict E.164. `latitude`/`longitude` must be supplied together. The self-declared payload is retained in `vendors.application` for later admin review (verification-evidence policy is Open — ODP-0005).
-
-**Response (201):**
-```json
-{
-  "vendor": {
-    "id": "uuid",
-    "status": "pending",
-    "business_name": "John's Electronics",
-    "business_description": "Premium electronics retailer",
-    "verification_status": "unverified",
-    "certification_status": "none",
-    "created_at": "2025-01-15T10:30:00Z",
-    "updated_at": "2025-01-15T10:30:00Z"
-  },
-  "main_store": {
-    "id": "uuid",
-    "name": "John's Electronics",
-    "slug": "john-s-electronics",
-    "is_main": true,
-    "status": "draft",
-    "parent_store_id": null,
-    "category_id": "uuid-or-null",
-    "whatsapp_e164": "+237600000000",
-    "created_at": "2025-01-15T10:30:00Z",
-    "updated_at": "2025-01-15T10:30:00Z"
-  }
-}
-```
-
-#### GET `/api/v1/vendor/onboarding/status`
-Returns `{ "vendor_id", "status", "verification_status", "certification_status", "submitted_at" }` for the caller's vendor (`404` when none).
-
-#### GET `/api/v1/vendor/me`
-Returns the caller's vendor profile plus `stores` (own hierarchy with per-store `published_product_count` and `child_store_count`).
-
-#### PATCH `/api/v1/vendor/me`
-Updates `business_name` and/or `business_description`/`description`. Allowed while the vendor is `pending`, `active`, or `rejected` (rejected vendors may resubmit); `403 VENDOR_SUSPENDED` when suspended.
-
-#### GET `/api/v1/vendor/dashboard`
-Returns `{ "vendor", "stores", "totals" }` where `totals` aggregates store counts and published product counts (products land in a later task; counts are live queries and return `0` until then).
-
-#### POST `/api/v1/vendor/stores`
-Creates a store for the caller's vendor. Without `parent_id` it creates the **main** store (`409 MAIN_STORE_EXISTS` if one already exists). With `parent_id` it creates a **sub-store**, which requires the `feature.substores` platform flag (`403 FEATURE_DISABLED` while disabled — pilot gate TODO-0005). New stores are always `draft`.
-
-**Request:**
-```json
-{
-  "name": "Phone Accessories",
-  "description": "Cases, chargers, screen protectors",
-  "category_id": "uuid-or-null",
-  "slug": "optional-custom-slug",
-  "parent_id": "uuid-of-own-store-or-null",
-  "whatsapp_e164": "+237600000000",
-  "phone": "...", "email": "...", "website": "https://...",
-  "country": "CM", "city": "Douala", "area": "Akwa",
-  "latitude": 4.0511, "longitude": 9.7679,
-  "logo_media_id": "uuid-or-null", "banner_media_id": "uuid-or-null",
-  "opening_hours": "Mon-Sat 08:00-18:00"
-}
-```
-
-`slug` is optional: auto-generated from `name` with a numeric uniqueness suffix; custom slugs must match `^[a-z0-9]+(-[a-z0-9]+)*$` (2–80 chars) and be unique among live stores (`409 SLUG_TAKEN`). `parent_id` must reference a non-deleted store owned by the same vendor (`404` otherwise).
-
-#### GET `/api/v1/vendor/stores`
-Lists the caller's stores (main first, then by creation) as `{ "items": [...] }` with profile fields plus `published_product_count` and `child_store_count`.
-
-#### GET `/api/v1/vendor/stores/{store_id}`
-Returns one owned store. Foreign or missing stores return `404` (existence is not leaked across vendors).
-
-#### PATCH `/api/v1/vendor/stores/{store_id}`
-Updates profile fields (`name`, `description`, `category_id`, `slug`, contact fields, location, `logo_media_id`, `banner_media_id`, `opening_hours`); `null` clears nullable fields. `status` transitions follow the vendor-initiated state machine: `draft→{active,closed}`, `active→{suspended,closed}`, `suspended→{active,closed}`, `closed` is terminal (`409 INVALID_STATUS_TRANSITION` otherwise). Transitioning to `active` requires vendor status `active` (`403 VENDOR_NOT_ACTIVE`) and the `store.publish` permission. Store create/update/delete additionally requires the vendor to be `pending` or `active` (`403 VENDOR_NOT_ELIGIBLE` for `rejected`/`suspended`).
-
-#### DELETE `/api/v1/vendor/stores/{store_id}`
-Soft-deletes a store (sets `deleted_at`, `status='closed'`). Blocked with `409 STORE_HAS_CHILDREN` while live sub-stores exist and `409 STORE_HAS_PRODUCTS` while published products exist — the safe rule chosen for T5 (no silent reparenting). The main store follows the same rules; the one-main-per-vendor constraint frees on soft-delete.
-
-#### GET `/api/v1/stores/{slug}` (public, anonymous)
-Public storefront projection, visible only when `store.status='active'` **and** the owning vendor is `active`; otherwise `404`. Sub-stores additionally require `feature.substores` enabled. Returns name, slug, description, `is_main`, category (`id`, `slug`, `names`), location, branding URLs, WhatsApp contact, vendor business name, and `published_product_count`.
-
-#### GET `/api/v1/stores/{slug}/products` (public, anonymous)
-Same visibility gate as the store endpoint. **Implemented (task T7)** in the discovery module — see §4.4 for the full filter/sort/pagination contract; returns the public product projection, never draft/pending/hidden products.
-
-#### GET `/api/v1/vendor/stores/{store_id}/analytics`
-Superseded by the T9 analytics endpoints — per-store metrics are in `GET /api/v1/vendor/analytics/stores` (§4.12).
-
----
-
+### 4.2 Vendor Onboarding & Store Management
+
+
+
+> **Implementation note (task T5):** The vendor onboarding, vendor profile, store management, dashboard, and public storefront endpoints below are implemented in `backend/src/modules/vendor/`. The earlier draft shapes (e.g. `business_type`, `registration_number`, address block, `verification.required_documents`, `stores/{id}/analytics`, and vendor-side `stores/{id}/products`) are superseded by the implemented contract; admin review endpoints and product writes remain planned for later tasks. See `backend/src/modules/vendor/README.md` for state rules and the `feature.substores` flag.
+
+
+
+All `/vendor/*` routes require a Bearer access token. Store management requires the `store.manage` permission (granted via the `vendor` role); publishing a store to `active` additionally requires `store.publish`. Onboarding requires `vendor.onboard`; profile read/update requires `vendor.manage`; the dashboard requires `analytics.own_view`.
+
+
+
+#### POST `/api/v1/vendor/onboarding`
+
+Submit a vendor onboarding application for the current user (one per account; `409 VENDOR_ALREADY_EXISTS` on repeat). Creates the vendor row and the main-store `draft` in one transaction and grants the `vendor` role. Status is `pending` unless `VENDOR_AUTO_ACTIVATE=true` (development only).
+
+
+
+**Request:**
+
+```json
+
+{
+
+  "business_name": "John's Electronics",
+
+  "business_description": "Premium electronics retailer",
+
+  "category_id": "uuid-or-null",
+
+  "contact": {
+
+    "whatsapp_e164": "+237600000000",
+
+    "phone": "+237600000000",
+
+    "email": "business@example.cm",
+
+    "website": "https://example.cm"
+
+  },
+
+  "location": {
+
+    "country": "CM",
+
+    "city": "Douala",
+
+    "area": "Akwa",
+
+    "latitude": 4.0511,
+
+    "longitude": 9.7679
+
+  },
+
+  "consents": { "terms_accepted": true }
+
+}
+
+```
+
+
+
+`consents.terms_accepted` must be `true` (`400 CONSENT_REQUIRED` otherwise). `whatsapp_e164` must be strict E.164. `latitude`/`longitude` must be supplied together. The self-declared payload is retained in `vendors.application` for later admin review (verification-evidence policy is Open — ODP-0005).
+
+
+
+**Response (201):**
+
+```json
+
+{
+
+  "vendor": {
+
+    "id": "uuid",
+
+    "status": "pending",
+
+    "business_name": "John's Electronics",
+
+    "business_description": "Premium electronics retailer",
+
+    "verification_status": "unverified",
+
+    "certification_status": "none",
+
+    "created_at": "2025-01-15T10:30:00Z",
+
+    "updated_at": "2025-01-15T10:30:00Z"
+
+  },
+
+  "main_store": {
+
+    "id": "uuid",
+
+    "name": "John's Electronics",
+
+    "slug": "john-s-electronics",
+
+    "is_main": true,
+
+    "status": "draft",
+
+    "parent_store_id": null,
+
+    "category_id": "uuid-or-null",
+
+    "whatsapp_e164": "+237600000000",
+
+    "created_at": "2025-01-15T10:30:00Z",
+
+    "updated_at": "2025-01-15T10:30:00Z"
+
+  }
+
+}
+
+```
+
+
+
+#### GET `/api/v1/vendor/onboarding/status`
+
+Returns `{ "vendor_id", "status", "verification_status", "certification_status", "submitted_at" }` for the caller's vendor (`404` when none).
+
+
+
+#### GET `/api/v1/vendor/me`
+
+Returns the caller's vendor profile plus `stores` (own hierarchy with per-store `published_product_count` and `child_store_count`).
+
+
+
+#### PATCH `/api/v1/vendor/me`
+
+Updates `business_name` and/or `business_description`/`description`. Allowed while the vendor is `pending`, `active`, or `rejected` (rejected vendors may resubmit); `403 VENDOR_SUSPENDED` when suspended.
+
+
+
+#### GET `/api/v1/vendor/dashboard`
+
+Returns `{ "vendor", "stores", "totals" }` where `totals` aggregates store counts and published product counts (products land in a later task; counts are live queries and return `0` until then).
+
+
+
+#### POST `/api/v1/vendor/stores`
+
+Creates a store for the caller's vendor. Without `parent_id` it creates the **main** store (`409 MAIN_STORE_EXISTS` if one already exists). With `parent_id` it creates a **sub-store**, which requires the `feature.substores` platform flag (`403 FEATURE_DISABLED` while disabled — pilot gate TODO-0005). New stores are always `draft`.
+
+
+
+**Request:**
+
+```json
+
+{
+
+  "name": "Phone Accessories",
+
+  "description": "Cases, chargers, screen protectors",
+
+  "category_id": "uuid-or-null",
+
+  "slug": "optional-custom-slug",
+
+  "parent_id": "uuid-of-own-store-or-null",
+
+  "whatsapp_e164": "+237600000000",
+
+  "phone": "...", "email": "...", "website": "https://...",
+
+  "country": "CM", "city": "Douala", "area": "Akwa",
+
+  "latitude": 4.0511, "longitude": 9.7679,
+
+  "logo_media_id": "uuid-or-null", "banner_media_id": "uuid-or-null",
+
+  "opening_hours": "Mon-Sat 08:00-18:00"
+
+}
+
+```
+
+
+
+`slug` is optional: auto-generated from `name` with a numeric uniqueness suffix; custom slugs must match `^[a-z0-9]+(-[a-z0-9]+)*$` (2–80 chars) and be unique among live stores (`409 SLUG_TAKEN`). `parent_id` must reference a non-deleted store owned by the same vendor (`404` otherwise).
+
+
+
+#### GET `/api/v1/vendor/stores`
+
+Lists the caller's stores (main first, then by creation) as `{ "items": [...] }` with profile fields plus `published_product_count` and `child_store_count`.
+
+
+
+#### GET `/api/v1/vendor/stores/{store_id}`
+
+Returns one owned store. Foreign or missing stores return `404` (existence is not leaked across vendors).
+
+
+
+#### PATCH `/api/v1/vendor/stores/{store_id}`
+
+Updates profile fields (`name`, `description`, `category_id`, `slug`, contact fields, location, `logo_media_id`, `banner_media_id`, `opening_hours`); `null` clears nullable fields. `status` transitions follow the vendor-initiated state machine: `draft→{active,closed}`, `active→{suspended,closed}`, `suspended→{active,closed}`, `closed` is terminal (`409 INVALID_STATUS_TRANSITION` otherwise). Transitioning to `active` requires vendor status `active` (`403 VENDOR_NOT_ACTIVE`) and the `store.publish` permission. Store create/update/delete additionally requires the vendor to be `pending` or `active` (`403 VENDOR_NOT_ELIGIBLE` for `rejected`/`suspended`).
+
+
+
+#### DELETE `/api/v1/vendor/stores/{store_id}`
+
+Soft-deletes a store (sets `deleted_at`, `status='closed'`). Blocked with `409 STORE_HAS_CHILDREN` while live sub-stores exist and `409 STORE_HAS_PRODUCTS` while published products exist — the safe rule chosen for T5 (no silent reparenting). The main store follows the same rules; the one-main-per-vendor constraint frees on soft-delete.
+
+
+
+#### GET `/api/v1/stores/{slug}` (public, anonymous)
+
+Public storefront projection, visible only when `store.status='active'` **and** the owning vendor is `active`; otherwise `404`. Sub-stores additionally require `feature.substores` enabled. Returns name, slug, description, `is_main`, category (`id`, `slug`, `names`), location, branding URLs, WhatsApp contact, vendor business name, and `published_product_count`.
+
+
+
+#### GET `/api/v1/stores/{slug}/products` (public, anonymous)
+
+Same visibility gate as the store endpoint. **Implemented (task T7)** in the discovery module — see §4.4 for the full filter/sort/pagination contract; returns the public product projection, never draft/pending/hidden products.
+
+
+
+#### GET `/api/v1/vendor/stores/{store_id}/analytics`
+
+Superseded by the T9 analytics endpoints — per-store metrics are in `GET /api/v1/vendor/analytics/stores` (§4.12).
+
+
+
+---
+
+
+
 ### 4.3 Product Catalogue
 
 > **Implementation note (task T6):** The vendor-facing catalogue write API and public taxonomy reads are implemented in `backend/src/modules/catalogue/` (physical goods only; no checkout/orders/inventory). Implemented paths differ from the earlier draft shapes below: product writes live under `/api/v1/vendor/stores/{storeId}/products` and `/api/v1/vendor/products/{id}` (not `/api/v1/stores/{store_id}/products`); fields use `name`, `description`, `price_minor_units`, `currency`, `category_id`, `attributes`, `availability`; statuses are `draft|pending_review|published|rejected|archived|removed|suspended`. The draft request/response examples in this section are retained as design intent, not the implemented contract. See `backend/src/modules/catalogue/README.md` for the authoritative endpoint list, state machine, and attribute rules. Public product discovery/search/detail are implemented (task T7) in `backend/src/modules/discovery/` — see §4.4 for the authoritative contract; media upload remains planned (Wave G/T10) — `PUT /vendor/products/{id}/media` links already-approved `media_assets` only.
@@ -589,7 +708,7 @@ Get dynamic attribute schema for category (for product creation forms).
 #### GET `/api/v1/products` (implemented, anonymous)
 Public product browse. Only `published` products of `active` stores + `active` vendors in active physical-goods (non-services) categories.
 
-**Query params:** `category` (slug), `include_subcategories=true`, `store` (slug), `min_price`/`max_price` (minor units), `currency` (ISO 4217; default `platform.default_currency` = XAF), `availability` (`available|out_of_stock|temporarily_unavailable|discontinued|made_to_order`), `q` (≤200 chars; FTS+trigram, relevance-then-recency ordering), `sort` (`newest` default | `price_asc` | `price_desc` | `popular_placeholder`), `page`, `limit` (max 50).
+**Query params:** `category` (slug), `include_subcategories=true`, `store` (slug), `min_price`/`max_price` (minor units), `currency` (ISO 4217; default `platform.default_currency` = XAF), `availability` (`available|out_of_stock|temporarily_unavailable|discontinued|made_to_order`), `q` (≤200 chars; FTS+trigram, relevance-then-recency ordering), `sort` (`newest` default | `price_asc` | `price_desc` | `popular_placeholder`), `attr[<key>]=<value>` (repeatable attribute-equality filters — keys must be `is_filterable` definitions, scoped to the category's effective schema when `category` is given; values validated for enum/boolean/numeric types; max 10 keys, 20 values/key), `page`, `limit` (max 50).
 
 **Response (200):** `{items,total,page,limit,total_pages,has_next}` where items are the public projection: `id, slug, name, description_excerpt, price{amount_minor,currency}, currency, availability, image_url, category{slug,names}, store{slug,name,logo_url}, rating{average:null,review_count:0}, sponsored:false, share_url:"/product/{slug}", published_at, created_at`. Unresolvable category/store slugs return an empty page.
 
@@ -723,7 +842,10 @@ Private saved list (auth; `page`, `limit`) with product/store summary
 when the target is a product.
 
 #### GET `/api/v1/products/{product_id}/comments` — implemented (anonymous)
-Visible, non-deleted comments only (`page`, `limit`).
+Visible, non-deleted **top-level** comments only (`page`, `limit`), newest
+first. Each comment carries `parent_id` (always `null` here) and
+`reply_count` (visible replies). Replies are read per thread (below).
+`GET /api/v1/posts/{post_id}/comments` follows the same rule (oldest first).
 
 #### POST `/api/v1/products/{product_id}/comments` — implemented
 Body `{ "body": "..." }` (≤ 2000 chars) → 201 comment with
@@ -735,7 +857,24 @@ Author may edit `body`; holders of `moderation.review` may additionally
 set `status` ∈ `visible|hidden|removed`. Foreign users → 404.
 
 #### DELETE `/api/v1/comments/{comment_id}` — implemented
-Author or moderator → soft delete → `{ deleted: true }`.
+Author or moderator → soft delete → `{ deleted: true }`. Deleting a
+top-level comment also soft-deletes its replies.
+
+#### GET `/api/v1/comments/{comment_id}/replies` — implemented (anonymous)
+Comment replies (FR-0172, migration 0018). Returns the visible replies of
+the thread that `comment_id` belongs to, oldest first (`page`, `limit`), as
+`{ items, pagination }`, with the comment shape above and `parent_id` set
+to the top-level comment. 404 when the comment, its top-level comment or
+its product/post is not public.
+
+#### POST `/api/v1/comments/{comment_id}/replies` — implemented
+Body `{ "body": "..." }` (≤ 2000 chars; auth + `social.engage`,
+rate-limited) → 201 comment. Works for product and post comments. Threads
+are one level deep: replying to a reply attaches to the same top-level
+comment. Notifies the top-level comment's author and the author of the
+comment being answered (`comment.reply_created`, deduped per replier and
+thread per day; never the replier), and the store's vendor owner as for a
+new comment.
 
 #### GET `/api/v1/products/{product_id}/reviews` — implemented (anonymous)
 `{ items, aggregate, pagination }`. `aggregate` =
@@ -781,9 +920,20 @@ rating_visible, like_count: 0, save_count: 0, comment_count: 0 }`.
 #### POST `/api/v1/reviews/{review_id}/helpful` — not implemented
 Deferred (no schema support; engagement signals TODO).
 
-#### POST `/api/v1/reviews/{review_id}/report` — not implemented
-Product reporting exists at `POST /products/{id}/report` (catalogue);
-review-level reports feed `reports`/`moderation_cases` in Wave K.
+#### POST `/api/v1/reports` — implemented (authenticated)
+
+Creates an `open` report intake record for social content. Request body:
+`{target_type, target_id, reason, details?}`, where `target_type` is one of
+`comment`, `product_review`, or `store_review`; `target_id` is a UUID;
+`reason` is required (trimmed, 1–500 characters); and optional `details` is
+trimmed to 2,000 characters. The target must be non-deleted and must not be
+authored by the reporter. Invalid input returns 400, an unknown/deleted target
+returns 404, and anonymous callers receive 401. Returns 201:
+`{id,target_type,target_id,status:"open"}`. Limited to 10 requests/minute/IP.
+
+The intake is append-only audited. It does not assign, action, hide, or resolve
+content: the moderation-case queue and resolution workflow are Wave K scope.
+Product reporting remains `POST /products/{id}/report` (catalogue).
 
 ---
 

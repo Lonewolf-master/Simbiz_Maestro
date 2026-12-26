@@ -67,7 +67,7 @@ async function onboardVendor(token) {
   const created = await api('POST', '/api/v1/vendor/onboarding', {
     token,
     body: {
-      business_name: `T10 Biz ${seq}`,
+      business_name: `T10 Biz ${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 8)}`,
       business_description: 'Media test vendor',
       consents: { terms_accepted: true },
     },

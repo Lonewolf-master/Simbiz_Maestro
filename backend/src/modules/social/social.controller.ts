@@ -43,6 +43,10 @@ import {
 
 const MAX_PAGE = 10_000
 const COMMENT_STATUSES: readonly CommentStatus[] = ['visible', 'hidden', 'removed']
+const REPORT_REASON_MAX_LENGTH = 500
+const REPORT_DETAILS_MAX_LENGTH = 2000
+const REPORT_TARGET_TYPES = ['comment', 'product_review', 'store_review'] as const
+type ReportTargetType = (typeof REPORT_TARGET_TYPES)[number]
 
 export interface SocialControllerDeps {
   repository: SocialRepository
@@ -73,9 +77,8 @@ function parseMinRating(request: Request): number | null | undefined {
   return Number.isInteger(parsed) && parsed >= 1 && parsed <= 5 ? parsed : undefined
 }
 
-function parseTargetType(value: unknown): EngagementTargetType | 'unsupported' | null {
-  if (value === 'product') return 'product'
-  if (value === 'post') return 'unsupported' // reserved; no post entity exists yet
+function parseTargetType(value: unknown): EngagementTargetType | null {
+  if (value === 'product' || value === 'post') return value
   return null
 }
 
@@ -113,6 +116,64 @@ export function createSocialController(deps: SocialControllerDeps) {
       link: input.link ?? null,
       dedupeSeed: input.dedupeSeed,
     })
+  }
+
+  /**
+   * Resolves the thread a reply joins: the visible top-level comment for
+   * `id` (a reply resolves to its own parent), plus the public target it
+   * sits on. Null when any part is missing or not public — callers answer
+   * 404 so nothing leaks about hidden content.
+   */
+  async function resolveThread(id: string) {
+    const comment = await repository.findComment(id)
+    if (comment === null || comment.status !== 'visible') return null
+    const root = comment.parent_id === null ? comment : await repository.findComment(comment.parent_id)
+    if (root === null || root.status !== 'visible') return null
+    if (root.target_type === 'product') {
+      const product = await repository.findPublicProduct(root.target_id)
+      if (product === null) return null
+      return { comment, root, storeId: product.store_id, link: `/product/${product.slug}` }
+    }
+    if (root.target_type === 'post') {
+      const post = await repository.findPublicPost(root.target_id)
+      if (post === null) return null
+      return { comment, root, storeId: post.store_id, link: '/updates' }
+    }
+    return null
+  }
+
+  /**
+   * BR-0019 reciprocity flag (TP-0805): when the reviewer is themselves a
+   * vendor owner and the reviewed store's vendor owner has previously
+   * reviewed the reviewer's catalogue, emit SOCIAL_ABUSE_SIGNAL for the
+   * Wave K moderation queue. Flag-only — never blocks or hides the review.
+   */
+  async function flagReviewReciprocity(
+    reviewerUserId: string,
+    ownerUserId: string,
+    subject: 'product' | 'store',
+    reviewId: string,
+  ): Promise<void> {
+    try {
+      if (ownerUserId === reviewerUserId) return
+      const reviewerVendorId = await repository.vendorIdByUserId(reviewerUserId)
+      if (reviewerVendorId === null) return
+      const reciprocal = await repository.hasVendorReviewReciprocity({
+        ownerUserId,
+        reviewerVendorId,
+      })
+      if (!reciprocal) return
+      events?.emit({
+        event_name: 'SOCIAL_ABUSE_SIGNAL',
+        actor_user_id: reviewerUserId,
+        target_type: subject === 'product' ? 'product_review' : 'store_review',
+        target_id: reviewId,
+        source_surface: 'web',
+        properties: { signal: 'review_reciprocity' },
+      })
+    } catch {
+      // Abuse flagging must never fail the review request.
+    }
   }
 
   /** Shared review-field parser for create (PUT-style full body). */
@@ -189,7 +250,7 @@ export function createSocialController(deps: SocialControllerDeps) {
           type: 'store.followed',
           title: { en: 'New follower', fr: 'Nouvel abonné' },
           body: { en: `Someone started following ${store.name}.`, fr: `Quelqu'un suit désormais ${store.name}.` },
-          link: `/stores/${store.slug}`,
+          link: `/store/${store.slug}`,
           dedupeSeed: `store_follow:${store.id}`,
         })
       }
@@ -251,32 +312,47 @@ export function createSocialController(deps: SocialControllerDeps) {
         sendApiError(response, 400, 'VALIDATION_ERROR', 'target_type must be "product" or "post".', request.requestId)
         return
       }
-      if (targetType === 'unsupported') {
-        sendApiError(response, 400, 'TARGET_UNSUPPORTED', 'Liking promotional posts is not available yet.', request.requestId)
-        return
-      }
       if (!isValidUuid(body.target_id)) {
         sendApiError(response, 400, 'VALIDATION_ERROR', 'target_id must be a UUID.', request.requestId)
         return
       }
-      const product = await repository.findPublicProduct(String(body.target_id))
-      if (product === null) {
+      const product = targetType === 'product' ? await repository.findPublicProduct(String(body.target_id)) : null
+      const target = targetType === 'product' ? product : await repository.findPublicPost(String(body.target_id))
+      if (target === null) {
         sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
         return
       }
-      const result = await repository.like(auth.userId, targetType, product.id)
+      const result = await repository.like(auth.userId, targetType, target.id)
       if (result === 'created') {
         track(auth.userId, {
-          event_name: 'USER_LIKED_PRODUCT',
-          target_type: 'product',
-          target_id: product.id,
+          event_name: targetType === 'product' ? 'USER_LIKED_PRODUCT' : 'USER_LIKED_POST',
+          target_type: targetType,
+          target_id: target.id,
         })
+        // Likes land on the store's content and notify its vendor owner at
+        // most once per item per day (users themselves are never liked).
+        if (product !== null) {
+          await notifyVendorOwner(product.store_id, auth.userId, {
+            type: 'product.liked',
+            title: { en: 'Your product got a new like', fr: 'Votre produit a reçu un nouveau j’aime' },
+            body: { en: `People are liking ${product.name}.`, fr: `${product.name} plaît aux visiteurs.` },
+            link: `/product/${product.slug}`,
+            dedupeSeed: `product_like:${product.id}`,
+          })
+        } else {
+          await notifyVendorOwner(target.store_id, auth.userId, {
+            type: 'post.liked',
+            title: { en: 'Your post got a new like', fr: 'Votre publication a reçu un nouveau j’aime' },
+            link: '/vendor/posts',
+            dedupeSeed: `post_like:${target.id}`,
+          })
+        }
       }
       response.status(result === 'created' ? 201 : 200).json({
         liked: true,
-        target_type: 'product',
-        target_id: product.id,
-        like_count: await repository.likeCount('product', product.id),
+        target_type: targetType,
+        target_id: target.id,
+        like_count: await repository.likeCount(targetType, target.id),
       })
     },
 
@@ -292,7 +368,7 @@ export function createSocialController(deps: SocialControllerDeps) {
         sendApiError(response, 400, 'VALIDATION_ERROR', 'target_type must be "product" or "post".', request.requestId)
         return
       }
-      if (targetType === 'unsupported' || !isValidUuid(body.target_id)) {
+      if (!isValidUuid(body.target_id)) {
         sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
         return
       }
@@ -301,7 +377,7 @@ export function createSocialController(deps: SocialControllerDeps) {
         sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
         return
       }
-      response.status(200).json({ liked: false, target_type: 'product', target_id: body.target_id })
+      response.status(200).json({ liked: false, target_type: targetType, target_id: body.target_id })
     },
 
     // ---- Saves -------------------------------------------------------------
@@ -318,16 +394,14 @@ export function createSocialController(deps: SocialControllerDeps) {
         sendApiError(response, 400, 'VALIDATION_ERROR', 'target_type must be "product" or "post".', request.requestId)
         return
       }
-      if (targetType === 'unsupported') {
-        sendApiError(response, 400, 'TARGET_UNSUPPORTED', 'Saving promotional posts is not available yet.', request.requestId)
-        return
-      }
       if (!isValidUuid(body.target_id)) {
         sendApiError(response, 400, 'VALIDATION_ERROR', 'target_id must be a UUID.', request.requestId)
         return
       }
-      const product = await repository.findPublicProduct(String(body.target_id))
-      if (product === null) {
+      const target = targetType === 'product'
+        ? await repository.findPublicProduct(String(body.target_id))
+        : await repository.findPublicPost(String(body.target_id))
+      if (target === null) {
         sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
         return
       }
@@ -340,18 +414,18 @@ export function createSocialController(deps: SocialControllerDeps) {
         }
         folder = parsed
       }
-      const result = await repository.save(auth.userId, targetType, product.id, folder)
+      const result = await repository.save(auth.userId, targetType, target.id, folder)
       if (result === 'created') {
         track(auth.userId, {
-          event_name: 'USER_SAVED_PRODUCT',
-          target_type: 'product',
-          target_id: product.id,
+          event_name: targetType === 'product' ? 'USER_SAVED_PRODUCT' : 'USER_SAVED_POST',
+          target_type: targetType,
+          target_id: target.id,
         })
       }
       response.status(result === 'created' ? 201 : 200).json({
         saved: true,
-        target_type: 'product',
-        target_id: product.id,
+        target_type: targetType,
+        target_id: target.id,
         folder,
       })
     },
@@ -368,7 +442,7 @@ export function createSocialController(deps: SocialControllerDeps) {
         sendApiError(response, 400, 'VALIDATION_ERROR', 'target_type must be "product" or "post".', request.requestId)
         return
       }
-      if (targetType === 'unsupported' || !isValidUuid(body.target_id)) {
+      if (!isValidUuid(body.target_id)) {
         sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
         return
       }
@@ -377,7 +451,7 @@ export function createSocialController(deps: SocialControllerDeps) {
         sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
         return
       }
-      response.status(200).json({ saved: false, target_type: 'product', target_id: body.target_id })
+      response.status(200).json({ saved: false, target_type: targetType, target_id: body.target_id })
     },
 
     async listSaved(request: Request, response: Response) {
@@ -456,10 +530,87 @@ export function createSocialController(deps: SocialControllerDeps) {
         type: 'product.comment_created',
         title: { en: 'New comment', fr: 'Nouveau commentaire' },
         body: { en: `Someone commented on ${product.name}.`, fr: `Quelqu'un a commenté ${product.name}.` },
-        link: `/products/${product.slug}`,
+        link: `/product/${product.slug}`,
         dedupeSeed: `product_comment:${product.id}`,
       })
       response.status(201).json(created === null ? { id: commentId } : commentView(created))
+    },
+
+    async listReplies(request: Request, response: Response) {
+      const commentId = String(request.params.id ?? '')
+      if (!isValidUuid(commentId)) {
+        sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
+        return
+      }
+      const thread = await resolveThread(commentId)
+      if (thread === null) {
+        sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
+        return
+      }
+      const paging = parsePageParams(request)
+      if (paging === null) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'page/limit are invalid.', request.requestId)
+        return
+      }
+      const { items, total } = await repository.listReplies(thread.root.id, paging.page, paging.limit)
+      response.status(200).json({
+        items: items.map(commentView),
+        pagination: pageInfo(paging.page, paging.limit, total),
+      })
+    },
+
+    async createReply(request: Request, response: Response) {
+      const auth = request.auth
+      if (auth === undefined) {
+        sendApiError(response, 401, 'UNAUTHORIZED', 'Authentication is required.', request.requestId)
+        return
+      }
+      const commentId = String(request.params.id ?? '')
+      if (!isValidUuid(commentId)) {
+        sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
+        return
+      }
+      const thread = await resolveThread(commentId)
+      if (thread === null) {
+        sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
+        return
+      }
+      const text = boundedString(bodyOf(request).body, COMMENT_BODY_MAX_LENGTH)
+      if (text === null) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', `body must be a non-empty string up to ${COMMENT_BODY_MAX_LENGTH} characters.`, request.requestId)
+        return
+      }
+      const { root, comment } = thread
+      const replyId = await repository.createComment(auth.userId, root.target_type, root.target_id, text, root.id)
+      track(auth.userId, {
+        event_name: 'USER_COMMENTED',
+        target_type: root.target_type,
+        target_id: root.target_id,
+      })
+      // Tell the people being answered: the thread starter and, when replying
+      // to a reply, that reply's author. Never the replier themselves.
+      const recipients = new Set([root.user_id, comment.user_id])
+      recipients.delete(auth.userId)
+      const excerpt = text.length > 140 ? `${text.slice(0, 139)}…` : text
+      for (const userId of recipients) {
+        await repository.insertNotification({
+          userId,
+          type: 'comment.reply_created',
+          title: { en: 'New reply to your comment', fr: 'Nouvelle réponse à votre commentaire' },
+          body: { en: excerpt, fr: excerpt },
+          link: thread.link,
+          dedupeSeed: `comment_reply:${root.id}:${auth.userId}`,
+        })
+      }
+      await notifyVendorOwner(thread.storeId, auth.userId, {
+        type: root.target_type === 'product' ? 'product.comment_created' : 'post_comment',
+        title: { en: 'New comment', fr: 'Nouveau commentaire' },
+        body: { en: excerpt, fr: excerpt },
+        link: thread.link,
+        dedupeSeed: `${root.target_type}_comment:${root.target_id}`,
+      })
+      const created = await repository.findComment(replyId)
+      response.status(201).json(created === null ? { id: replyId } : commentView(created))
     },
 
     async updateComment(request: Request, response: Response) {
@@ -627,10 +778,13 @@ export function createSocialController(deps: SocialControllerDeps) {
         type: 'product.review_created',
         title: { en: 'New product review', fr: 'Nouvel avis produit' },
         body: { en: `Someone reviewed ${product.name} (${parsed.rating}/5).`, fr: `Quelqu'un a noté ${product.name} (${parsed.rating}/5).` },
-        link: `/products/${product.slug}`,
+        link: `/product/${product.slug}`,
         dedupeSeed: `product_review:${product.id}`,
       })
       const mine = await repository.findOwnProductReview(auth.userId, product.id)
+      if (mine !== null) {
+        await flagReviewReciprocity(auth.userId, product.vendor_user_id, 'product', mine.id)
+      }
       response.status(201).json(mine === null ? { created: true } : reviewView(mine))
     },
 
@@ -777,10 +931,13 @@ export function createSocialController(deps: SocialControllerDeps) {
         type: 'store.review_created',
         title: { en: 'New store review', fr: 'Nouvel avis boutique' },
         body: { en: `Someone reviewed ${store.name} (${parsed.rating}/5).`, fr: `Quelqu'un a noté ${store.name} (${parsed.rating}/5).` },
-        link: `/stores/${store.slug}`,
+        link: `/store/${store.slug}`,
         dedupeSeed: `store_review:${store.id}`,
       })
       const mine = await repository.findOwnStoreReview(auth.userId, store.id)
+      if (mine !== null) {
+        await flagReviewReciprocity(auth.userId, store.vendor_user_id, 'store', mine.id)
+      }
       response.status(201).json(mine === null ? { created: true } : reviewView(mine))
     },
 
@@ -840,7 +997,102 @@ export function createSocialController(deps: SocialControllerDeps) {
       response.status(200).json({ deleted: true, review_id: review.id })
     },
 
+    // ---- Reports ------------------------------------------------------------
+
+    /**
+     * POST /reports — user report against social content (TP-0805 report
+     * integration). Targets: comment | product_review | store_review. The
+     * reports table is generic; Wave K owns the moderation queue that
+     * consumes these rows.
+     */
+    async reportContent(request: Request, response: Response) {
+      const auth = request.auth
+      if (auth === undefined) {
+        sendApiError(response, 401, 'UNAUTHORIZED', 'Authentication is required.', request.requestId)
+        return
+      }
+      const body = bodyOf(request)
+      const targetType = typeof body.target_type === 'string'
+        && (REPORT_TARGET_TYPES as readonly string[]).includes(body.target_type)
+        ? (body.target_type as ReportTargetType)
+        : null
+      const targetId = isValidUuid(body.target_id) ? body.target_id : null
+      if (targetType === null || targetId === null) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'target_type must be comment|product_review|store_review and target_id a UUID.', request.requestId)
+        return
+      }
+      const reason = boundedString(body.reason, REPORT_REASON_MAX_LENGTH)
+      if (reason === null) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', `reason is required (max ${REPORT_REASON_MAX_LENGTH} characters).`, request.requestId)
+        return
+      }
+      const details = optionalBoundedString(body.details, REPORT_DETAILS_MAX_LENGTH)
+      if (details === null) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', `details must be a string (max ${REPORT_DETAILS_MAX_LENGTH} characters).`, request.requestId)
+        return
+      }
+      const target = await repository.findReportableContent(targetType, targetId)
+      if (target === null) {
+        sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
+        return
+      }
+      if (target.user_id === auth.userId) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'You cannot report your own content.', request.requestId)
+        return
+      }
+      const reportId = await repository.insertReport({
+        reporterUserId: auth.userId,
+        targetType,
+        targetId,
+        reason,
+        details: details ?? null,
+      })
+      await repository.insertAudit({
+        actorUserId: auth.userId,
+        action: 'social_content.reported',
+        targetType,
+        targetId,
+        metadata: { report_id: reportId },
+      })
+      response.status(201).json({ id: reportId, target_type: targetType, target_id: targetId, status: 'open' })
+    },
+
     // ---- Engagement summaries ----------------------------------------------
+
+    /**
+     * GET /users/me/engagement-state?products=&posts=&stores= — the caller's
+     * own like/save/follow state for up to 100 ids per list (comma-separated
+     * UUIDs). Lets cards render true toggle state without N requests.
+     */
+    async engagementState(request: Request, response: Response) {
+      const auth = request.auth
+      if (auth === undefined) {
+        sendApiError(response, 401, 'UNAUTHORIZED', 'Authentication is required.', request.requestId)
+        return
+      }
+      const parseIds = (raw: unknown): string[] | null => {
+        if (raw === undefined || raw === '') return []
+        if (typeof raw !== 'string') return null
+        const ids = [...new Set(raw.split(',').map((part) => part.trim()).filter((part) => part !== ''))]
+        if (ids.length > 100 || !ids.every((id) => isValidUuid(id))) return null
+        return ids
+      }
+      const productIds = parseIds(request.query.products)
+      const postIds = parseIds(request.query.posts)
+      const storeIds = parseIds(request.query.stores)
+      if (productIds === null || postIds === null || storeIds === null) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'products, posts and stores must be comma-separated UUID lists (max 100 each).', request.requestId)
+        return
+      }
+      const state = await repository.viewerState(auth.userId, { productIds, postIds, storeIds })
+      response.status(200).json({
+        liked_products: state.liked.product,
+        liked_posts: state.liked.post,
+        saved_products: state.saved.product,
+        saved_posts: state.saved.post,
+        following_stores: state.following,
+      })
+    },
 
     async productEngagement(request: Request, response: Response) {
       const productId = String(request.params.id ?? '')

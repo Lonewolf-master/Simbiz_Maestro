@@ -71,7 +71,7 @@ async function onboardVendor(token, overrides = {}) {
   const created = await api('POST', '/api/v1/vendor/onboarding', {
     token,
     body: {
-      business_name: `T6 Biz ${seq}`,
+      business_name: `T6 Biz ${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 8)}`,
       business_description: 'Catalogue test vendor',
       consents: { terms_accepted: true },
       ...overrides,
@@ -308,6 +308,10 @@ dbTest('admin category CRUD requires admin.catalogue_manage and validates input'
     body: { names: { en: 'Nope', fr: 'Non' } },
   })
   assert.equal(forbidden.status, 403)
+  const forbiddenRead = await api('GET', '/api/v1/admin/categories', {
+    token: tokens.access_token,
+  })
+  assert.equal(forbiddenRead.status, 403)
 
   await makeAdmin(user.id)
 
@@ -375,6 +379,27 @@ dbTest('admin category CRUD requires admin.catalogue_manage and validates input'
     token: tokens.access_token,
   })
   assert.equal(deletedAttr.status, 200)
+
+  // Admin reads: flat list includes inactive categories; detail carries
+  // attribute_definitions (now empty after the delete above).
+  const list = await api('GET', '/api/v1/admin/categories', {
+    token: tokens.access_token,
+  })
+  assert.equal(list.status, 200)
+  assert.ok(list.body.items.some((c) => c.id === adminCatId))
+
+  const detail = await api('GET', `/api/v1/admin/categories/${adminCatId}`, {
+    token: tokens.access_token,
+  })
+  assert.equal(detail.status, 200)
+  assert.equal(detail.body.slug !== undefined, true)
+  assert.ok(Array.isArray(detail.body.attribute_definitions))
+  assert.equal(detail.body.attribute_definitions.length, 0)
+
+  assert.equal(
+    (await api('GET', '/api/v1/admin/categories/not-a-uuid', { token: tokens.access_token })).status,
+    404,
+  )
 })
 
 // ---------------------------------------------------------------------------

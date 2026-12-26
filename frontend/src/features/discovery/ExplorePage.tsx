@@ -1,248 +1,372 @@
 /**
- * Explore page (T11): `/explore`.
- * Product grid over GET /products with category/price/availability/sort
- * filters, debounced text search (q), pagination, result count, and an
- * empty state with reset. Filters collapse into a drawer on small screens.
+ * Explore (`/explore`) — the browsing workspace.
+ *
+ * Products tab: debounced search, sort pills (Newest / Popular / price),
+ * category pills, and a filter panel (category, availability, price range)
+ * that is a bottom sheet on phones/tablets and a sticky sidebar on desktop.
+ * Every filter is mirrored in the URL so results are shareable and the back
+ * button works. Results load page by page (infinite list with a real "Load
+ * more" fallback).
+ *
+ * Stores tab: the public store directory (popular / newest), paginated.
+ *
+ * With no query or filters, Explore leads with trending products and newly
+ * opened stores so the page is never a blank grid.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { Button } from '../../components/Button.tsx'
-import { Input, Select, SearchInput } from '../../components/FormControls.tsx'
+import { useQuery } from '@tanstack/react-query'
 import { Drawer } from '../../components/Modal.tsx'
-import { EmptyState, ProductGridSkeleton } from '../../components/Feedback.tsx'
 import { Icon } from '../../components/icons.tsx'
-import { Pagination } from '../../components/Navigation.tsx'
-import { listCategories, listProducts } from '../api.ts'
-import type { Availability, CategoryNode, Page, ProductListItem } from '../types.ts'
-import { localizedName } from '../types.ts'
-import { ErrorBlock, ProductGrid } from '../catalogue/components.tsx'
+import { EmptyBlock, ErrorBlock, ProductGridSkeleton, SectionHead } from '../../components/ui.tsx'
+import { qk } from '../../app/query.ts'
+import { useInfiniteFeed } from '../../app/use-infinite-feed.ts'
+import { InfiniteSentinel } from '../../app/infinite.tsx'
+import { listCategories, listCollection, listProducts, listStores, type ProductSort } from '../api.ts'
+import {
+  AVAILABILITY_LABELS,
+  localizedName,
+  type Availability,
+  type CategoryNode,
+  type ProductListItem,
+  type StoreListItem,
+} from '../types.ts'
+import { ProductGrid } from './ProductCard.tsx'
+import { StoreCard } from './StoreCard.tsx'
 
-const COPY = {
-  title: 'Explore',
-  subtitle: 'Find products and stores from local Cameroonian vendors.',
-  searchPlaceholder: 'Search products, stores, or categories…',
-  filters: 'Filters',
-  clearFilters: 'Clear filters',
-  apply: 'Apply',
-  categoryLabel: 'Category',
-  allCategories: 'All categories',
-  sortLabel: 'Sort by',
-  sortNewest: 'Newest',
-  sortPriceAsc: 'Price: low to high',
-  sortPriceDesc: 'Price: high to low',
-  availabilityLabel: 'Availability',
-  anyAvailability: 'Any availability',
-  minPrice: 'Min price (XAF)',
-  maxPrice: 'Max price (XAF)',
-  resultCount: (n: number) => `${n} ${n === 1 ? 'product' : 'products'}`,
-  emptyTitle: 'No products match',
-  emptyDescription: 'Try different keywords or clear the filters to see more.',
-  reset: 'Reset filters',
-} as const
+const SORTS: { value: ProductSort; label: string }[] = [
+  { value: 'newest', label: 'Newest' },
+  { value: 'popular', label: 'Popular' },
+  { value: 'price_asc', label: 'Price: low to high' },
+  { value: 'price_desc', label: 'Price: high to low' },
+]
 
-const SORT_OPTIONS = [
-  { value: 'newest', label: COPY.sortNewest },
-  { value: 'price_asc', label: COPY.sortPriceAsc },
-  { value: 'price_desc', label: COPY.sortPriceDesc },
-] as const
+const AVAILABILITIES: Availability[] = ['available', 'made_to_order', 'temporarily_unavailable', 'out_of_stock']
 
-const AVAILABILITY_OPTIONS = [
-  { value: '', label: COPY.anyAvailability },
-  { value: 'available', label: 'Available' },
-  { value: 'out_of_stock', label: 'Out of stock' },
-  { value: 'temporarily_unavailable', label: 'Temporarily unavailable' },
-  { value: 'made_to_order', label: 'Made to order' },
-] as const
-
-interface FilterState {
+interface Filters {
   q: string
   category: string
+  availability: string
   minPrice: string
   maxPrice: string
-  availability: string
-  sort: string
-  page: number
+  sort: ProductSort
 }
 
-function flattenCategories(nodes: CategoryNode[]): CategoryNode[] {
-  const out: CategoryNode[] = []
-  const walk = (list: CategoryNode[]) => {
-    for (const node of list) {
-      out.push(node)
-      if (node.children.length > 0) walk(node.children)
-    }
+function parseSort(raw: string | null): ProductSort {
+  if (raw === 'trending' || raw === 'popular') return 'popular'
+  if (raw === 'price_asc' || raw === 'price_desc') return raw
+  return 'newest'
+}
+
+function readFilters(params: URLSearchParams): Filters {
+  return {
+    q: params.get('q') ?? '',
+    category: params.get('category') ?? '',
+    availability: params.get('availability') ?? '',
+    minPrice: params.get('min_price') ?? '',
+    maxPrice: params.get('max_price') ?? '',
+    sort: parseSort(params.get('sort')),
   }
-  walk(nodes)
-  return out
 }
 
 function useDebounced<T>(value: T, delayMs: number): T {
   const [debounced, setDebounced] = useState(value)
   useEffect(() => {
-    const t = window.setTimeout(() => setDebounced(value), delayMs)
-    return () => window.clearTimeout(t)
+    const timer = window.setTimeout(() => setDebounced(value), delayMs)
+    return () => window.clearTimeout(timer)
   }, [value, delayMs])
   return debounced
 }
 
+function flatten(nodes: CategoryNode[], depth = 0): { node: CategoryNode; depth: number }[] {
+  return nodes.flatMap((node) => [{ node, depth }, ...flatten(node.children ?? [], depth + 1)])
+}
+
+function toPrice(raw: string): number | undefined {
+  if (raw.trim() === '') return undefined
+  const value = Number(raw)
+  return Number.isFinite(value) && value >= 0 ? value : undefined
+}
+
+function FilterForm({
+  filters,
+  categories,
+  onChange,
+  onReset,
+}: {
+  filters: Filters
+  categories: CategoryNode[]
+  onChange: (patch: Partial<Filters>) => void
+  onReset: () => void
+}) {
+  const options = useMemo(() => flatten(categories.filter((category) => category.is_active)), [categories])
+  return (
+    <div className="filter-form">
+      <label className="field">
+        <span className="field__label">Category</span>
+        <select className="field__control" value={filters.category} onChange={(event) => onChange({ category: event.target.value })}>
+          <option value="">All categories</option>
+          {options.map(({ node, depth }) => (
+            <option key={node.id} value={node.slug}>
+              {`${'\u2003'.repeat(depth)}${localizedName(node.names, node.slug)}`}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <fieldset className="filter-form__group">
+        <legend className="field__label">Availability</legend>
+        <div className="pill-row pill-row--wrap">
+          <button type="button" className="pill" aria-pressed={filters.availability === ''} onClick={() => onChange({ availability: '' })}>Any</button>
+          {AVAILABILITIES.map((value) => (
+            <button key={value} type="button" className="pill" aria-pressed={filters.availability === value} onClick={() => onChange({ availability: value })}>
+              {AVAILABILITY_LABELS[value]}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+
+      <fieldset className="filter-form__group">
+        <legend className="field__label">Price</legend>
+        <div className="filter-form__price">
+          <input className="field__control" type="number" min={0} inputMode="numeric" placeholder="Min" aria-label="Minimum price" value={filters.minPrice} onChange={(event) => onChange({ minPrice: event.target.value })} />
+          <span aria-hidden="true">–</span>
+          <input className="field__control" type="number" min={0} inputMode="numeric" placeholder="Max" aria-label="Maximum price" value={filters.maxPrice} onChange={(event) => onChange({ maxPrice: event.target.value })} />
+        </div>
+      </fieldset>
+
+      <button type="button" className="btn btn--ghost btn--sm" onClick={onReset}>
+        <Icon name="refresh" size={16} /> Reset filters
+      </button>
+    </div>
+  )
+}
+
+function ActiveChip({ children, onRemove }: { children: ReactNode; onRemove: () => void }) {
+  return (
+    <button type="button" className="pill pill--removable" onClick={onRemove}>
+      {children} <Icon name="x" size={14} />
+    </button>
+  )
+}
+
+function StoresTab() {
+  const [sort, setSort] = useState<'popular' | 'new'>('popular')
+  const stores = useInfiniteFeed<StoreListItem>({
+    queryKey: [...qk.stores(sort), 'directory'],
+    fetchPage: (page) => listStores(sort, page, 24),
+  })
+  return (
+    <section className="section" aria-label="Store directory">
+      <div className="toolbar">
+        <div className="segmented" role="tablist" aria-label="Sort stores">
+          <button type="button" role="tab" aria-selected={sort === 'popular'} onClick={() => setSort('popular')}>Most followed</button>
+          <button type="button" role="tab" aria-selected={sort === 'new'} onClick={() => setSort('new')}>Newest</button>
+        </div>
+      </div>
+      {stores.isPending ? (
+        <div className="store-grid" aria-hidden="true">
+          {Array.from({ length: 6 }, (_, index) => <div key={index} className="scard shimmer" style={{ height: 150 }} />)}
+        </div>
+      ) : stores.isError ? (
+        <ErrorBlock message="Stores could not be loaded." onRetry={() => void stores.refetch()} />
+      ) : stores.items.length === 0 ? (
+        <EmptyBlock icon="store" title="No stores yet" body="Approved stores appear here as soon as they open." />
+      ) : (
+        <>
+          <div className="store-grid">
+            {stores.items.map((store) => <StoreCard key={store.slug} store={store} />)}
+          </div>
+          <InfiniteSentinel hasNextPage={stores.hasNextPage} isFetchingNextPage={stores.isFetchingNextPage} fetchNextPage={stores.fetchNextPage} />
+        </>
+      )}
+    </section>
+  )
+}
+
 export function ExplorePage() {
   const [params, setParams] = useSearchParams()
-  const [categories, setCategories] = useState<CategoryNode[]>([])
-  const [filters, setFilters] = useState<FilterState>(() => ({
-    q: params.get('q') ?? '',
-    category: params.get('category') ?? '',
-    minPrice: params.get('min_price') ?? '',
-    maxPrice: params.get('max_price') ?? '',
-    availability: params.get('availability') ?? '',
-    sort: params.get('sort') ?? 'newest',
-    page: 1,
-  }))
-  const [drawerOpen, setDrawerOpen] = useState(false)
-  const [products, setProducts] = useState<Page<ProductListItem> | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<unknown>(null)
-  const [reloadKey, setReloadKey] = useState(0)
+  const tab = params.get('tab') === 'stores' ? 'stores' : 'products'
+  const [filters, setFilters] = useState<Filters>(() => readFilters(params))
+  const [sheetOpen, setSheetOpen] = useState(() => params.get('filters') === '1')
+  const debouncedQ = useDebounced(filters.q.trim(), 350)
+  const minPrice = useDebounced(filters.minPrice, 500)
+  const maxPrice = useDebounced(filters.maxPrice, 500)
 
-  const debouncedQ = useDebounced(filters.q, 350)
-
-  useEffect(() => {
-    listCategories()
-      .then((data) => setCategories(flattenCategories(data.items)))
-      .catch(() => setCategories([]))
-  }, [])
-
-  // Keep the URL in sync so results are shareable.
+  // Mirror filters into the URL (replace, so typing does not flood history).
   useEffect(() => {
     const next = new URLSearchParams()
-    if (filters.q.trim()) next.set('q', filters.q.trim())
+    if (tab === 'stores') next.set('tab', 'stores')
+    if (debouncedQ) next.set('q', debouncedQ)
     if (filters.category) next.set('category', filters.category)
-    if (filters.minPrice) next.set('min_price', filters.minPrice)
-    if (filters.maxPrice) next.set('max_price', filters.maxPrice)
     if (filters.availability) next.set('availability', filters.availability)
+    if (minPrice) next.set('min_price', minPrice)
+    if (maxPrice) next.set('max_price', maxPrice)
     if (filters.sort !== 'newest') next.set('sort', filters.sort)
     setParams(next, { replace: true })
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedQ, filters.category, filters.minPrice, filters.maxPrice, filters.availability, filters.sort])
+  }, [tab, debouncedQ, filters.category, filters.availability, minPrice, maxPrice, filters.sort, setParams])
 
-  useEffect(() => {
-    let cancelled = false
-    setLoading(true)
-    setError(null)
-    const min = filters.minPrice.trim() === '' ? undefined : Number(filters.minPrice)
-    const max = filters.maxPrice.trim() === '' ? undefined : Number(filters.maxPrice)
-    listProducts({
-      q: debouncedQ.trim() || undefined,
-      category: filters.category || undefined,
-      include_subcategories: filters.category ? true : undefined,
-      sort: filters.sort as 'newest' | 'price_asc' | 'price_desc',
-      availability: (filters.availability || undefined) as Availability | undefined,
-      min_price: Number.isFinite(min) ? min : undefined,
-      max_price: Number.isFinite(max) ? max : undefined,
-      page: filters.page,
-      limit: 24,
-    })
-      .then((data) => { if (!cancelled) setProducts(data) })
-      .catch((err: unknown) => { if (!cancelled) setError(err) })
-      .finally(() => { if (!cancelled) setLoading(false) })
-    return () => { cancelled = true }
-  }, [debouncedQ, filters.category, filters.minPrice, filters.maxPrice, filters.availability, filters.sort, filters.page, reloadKey])
+  const categories = useQuery({ queryKey: qk.categories, queryFn: listCategories, staleTime: 10 * 60_000 })
+  const allCategories = useMemo(() => categories.data?.items ?? [], [categories.data])
+  const topCategories = allCategories.filter((category) => category.is_active)
+  const categoryName = useMemo(() => {
+    const match = flatten(allCategories).find(({ node }) => node.slug === filters.category)
+    return match ? localizedName(match.node.names, match.node.slug) : filters.category
+  }, [allCategories, filters.category])
 
-  const retry = useCallback(() => setReloadKey((k) => k + 1), [])
-  const resetFilters = useCallback(() => setFilters({ q: '', category: '', minPrice: '', maxPrice: '', availability: '', sort: 'newest', page: 1 }), [])
-  const set = useCallback((patch: Partial<FilterState>) => setFilters((f) => ({ ...f, ...patch, page: 1 })), [])
+  const query = useMemo(() => ({
+    q: debouncedQ || undefined,
+    category: filters.category || undefined,
+    include_subcategories: filters.category ? true : undefined,
+    availability: (filters.availability || undefined) as Availability | undefined,
+    min_price: toPrice(minPrice),
+    max_price: toPrice(maxPrice),
+    sort: filters.sort,
+  }), [debouncedQ, filters.category, filters.availability, minPrice, maxPrice, filters.sort])
 
-  const hasActiveFilters =
-    filters.q !== '' || filters.category !== '' || filters.minPrice !== '' ||
-    filters.maxPrice !== '' || filters.availability !== '' || filters.sort !== 'newest'
+  const products = useInfiniteFeed<ProductListItem>({
+    queryKey: qk.products(query),
+    fetchPage: (page) => listProducts({ ...query, page, limit: 24 }),
+    enabled: tab === 'products',
+  })
 
-  const filterForm = useMemo(() => (
-    <div className="filter-panel">
-      <div>
-        <span className="field__label">{COPY.categoryLabel}</span>
-        <Select value={filters.category} onChange={(e) => set({ category: e.target.value })} aria-label={COPY.categoryLabel}>
-          <option value="">{COPY.allCategories}</option>
-          {categories.map((cat) => (
-            <option key={cat.id} value={cat.slug}>{localizedName(cat.names, cat.slug)}</option>
-          ))}
-        </Select>
-      </div>
-      <div>
-        <span className="field__label">{COPY.sortLabel}</span>
-        <Select value={filters.sort} onChange={(e) => set({ sort: e.target.value })} aria-label={COPY.sortLabel}>
-          {SORT_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </Select>
-      </div>
-      <div>
-        <span className="field__label">{COPY.availabilityLabel}</span>
-        <Select value={filters.availability} onChange={(e) => set({ availability: e.target.value })} aria-label={COPY.availabilityLabel}>
-          {AVAILABILITY_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>{o.label}</option>
-          ))}
-        </Select>
-      </div>
-      <div className="row" style={{ gap: '0.5rem' }}>
-        <Input label={COPY.minPrice} type="number" min={0} inputMode="numeric" value={filters.minPrice} onChange={(e) => set({ minPrice: e.target.value })} />
-        <Input label={COPY.maxPrice} type="number" min={0} inputMode="numeric" value={filters.maxPrice} onChange={(e) => set({ maxPrice: e.target.value })} />
-      </div>
-      <Button variant="secondary" size="sm" onClick={resetFilters}>{COPY.clearFilters}</Button>
-    </div>
-  ), [filters, categories, set, resetFilters])
+  const refined = query.q !== undefined || query.category !== undefined || query.availability !== undefined ||
+    query.min_price !== undefined || query.max_price !== undefined
+  const trending = useQuery({
+    queryKey: qk.collection('trending'),
+    queryFn: () => listCollection('trending', 12),
+    enabled: tab === 'products' && !refined,
+  })
+
+  const patch = (next: Partial<Filters>) => setFilters((current) => ({ ...current, ...next }))
+  const reset = () => setFilters((current) => ({ ...current, category: '', availability: '', minPrice: '', maxPrice: '', q: '' }))
+  const setTab = (next: 'products' | 'stores') => {
+    const copy = new URLSearchParams(params)
+    if (next === 'stores') copy.set('tab', 'stores')
+    else copy.delete('tab')
+    setParams(copy, { replace: true })
+  }
+
+  const total = products.data?.pages[0] && 'total' in products.data.pages[0] ? (products.data.pages[0] as { total: number }).total : undefined
+  const activeCount = [filters.category, filters.availability, filters.minPrice, filters.maxPrice].filter(Boolean).length
+  const filterForm = <FilterForm filters={filters} categories={allCategories} onChange={patch} onReset={reset} />
 
   return (
-    <div className="page stack" style={{ gap: '1.5rem' }}>
-      <header>
-        <h1>{COPY.title}</h1>
-        <p className="muted" style={{ marginTop: '0.25rem' }}>{COPY.subtitle}</p>
+    <div className="explore">
+      <header className="page-head page-head--stack">
+        <div>
+          <h1>Explore</h1>
+          <p>Browse every product and store on Simbiz.</p>
+        </div>
+        <div className="explore-search">
+          <div className="search-field" role="search">
+            <Icon name="search" size={18} />
+            <input
+              type="search"
+              value={filters.q}
+              onChange={(event) => patch({ q: event.target.value })}
+              placeholder={tab === 'stores' ? 'Search products (switch to Products)' : 'Search products'}
+              aria-label="Search products"
+              onFocus={() => { if (tab === 'stores') setTab('products') }}
+            />
+            {filters.q ? (
+              <button type="button" className="search-field__action" aria-label="Clear search" onClick={() => patch({ q: '' })}>
+                <Icon name="x" size={16} />
+              </button>
+            ) : null}
+          </div>
+        </div>
+        <div className="segmented" role="tablist" aria-label="Explore">
+          <button type="button" role="tab" aria-selected={tab === 'products'} onClick={() => setTab('products')}>Products</button>
+          <button type="button" role="tab" aria-selected={tab === 'stores'} onClick={() => setTab('stores')}>Stores</button>
+        </div>
       </header>
 
-      <SearchInput
-        value={filters.q}
-        onChange={(e) => set({ q: e.target.value })}
-        onClear={() => set({ q: '' })}
-        placeholder={COPY.searchPlaceholder}
-      />
+      {tab === 'stores' ? <StoresTab /> : (
+        <div className="explore-layout">
+          <aside className="explore-filters panel" aria-label="Filters">
+            <div className="panel__head"><h2>Filters</h2>{activeCount > 0 ? <span className="text-faint text-xs">{activeCount} active</span> : null}</div>
+            <div className="panel__body">{filterForm}</div>
+          </aside>
 
-      <div className="explore-layout">
-        <aside className="filter-aside card" aria-label={COPY.filters}>
-          <div className="card__body">{filterForm}</div>
-        </aside>
+          <div className="explore-results">
+            <div className="toolbar">
+              <button type="button" className="btn btn--secondary btn--sm explore-filter-btn" onClick={() => setSheetOpen(true)}>
+                <Icon name="sliders" size={16} /> Filters{activeCount > 0 ? ` · ${activeCount}` : ''}
+              </button>
+              <div className="pill-row" role="group" aria-label="Sort products">
+                {SORTS.map((option) => (
+                  <button key={option.value} type="button" className="pill" aria-pressed={filters.sort === option.value} onClick={() => patch({ sort: option.value })}>
+                    {option.label}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-        <section aria-label={COPY.title} className="stack" style={{ gap: '1rem' }}>
-          <div className="row row--between row--wrap">
-            <p className="muted small" role="status">
-              {products ? COPY.resultCount(products.total) : '…'}
-            </p>
-            <Button variant="secondary" size="sm" onClick={() => setDrawerOpen(true)}>
-              <Icon name="filter" size={16} /> {COPY.filters}
-            </Button>
+            {filters.category === '' && topCategories.length > 0 ? (
+              <nav className="pill-row explore-categories" aria-label="Categories">
+                {topCategories.map((category) => (
+                  <button key={category.id} type="button" className="pill pill--soft" onClick={() => patch({ category: category.slug })}>
+                    {localizedName(category.names, category.slug)}
+                  </button>
+                ))}
+              </nav>
+            ) : null}
+
+            {activeCount > 0 || query.q ? (
+              <div className="pill-row pill-row--wrap explore-active" aria-label="Active filters">
+                {query.q ? <ActiveChip onRemove={() => patch({ q: '' })}>“{query.q}”</ActiveChip> : null}
+                {filters.category ? <ActiveChip onRemove={() => patch({ category: '' })}>{categoryName}</ActiveChip> : null}
+                {filters.availability ? <ActiveChip onRemove={() => patch({ availability: '' })}>{AVAILABILITY_LABELS[filters.availability as Availability] ?? filters.availability}</ActiveChip> : null}
+                {filters.minPrice ? <ActiveChip onRemove={() => patch({ minPrice: '' })}>From {filters.minPrice}</ActiveChip> : null}
+                {filters.maxPrice ? <ActiveChip onRemove={() => patch({ maxPrice: '' })}>Up to {filters.maxPrice}</ActiveChip> : null}
+                <button type="button" className="section-link" onClick={reset}>Clear all</button>
+              </div>
+            ) : null}
+
+            {!refined && (trending.data?.items.length ?? 0) > 0 ? (
+              <section className="section" aria-labelledby="explore-trending">
+                <SectionHead id="explore-trending" title="Trending now" subtitle="Most liked, saved and discussed this week" />
+                <ProductGrid items={trending.data?.items ?? []} layout="rail" />
+              </section>
+            ) : null}
+
+            <section className="section" aria-labelledby="explore-results-title">
+              <div className="section-head">
+                <div>
+                  <h2 id="explore-results-title">{refined ? 'Results' : 'All products'}</h2>
+                  {total !== undefined ? <p aria-live="polite">{total.toLocaleString()} {total === 1 ? 'product' : 'products'}</p> : null}
+                </div>
+              </div>
+              {products.isPending ? (
+                <ProductGridSkeleton count={8} />
+              ) : products.isError ? (
+                <ErrorBlock message="Products could not be loaded." onRetry={() => void products.refetch()} />
+              ) : products.items.length === 0 ? (
+                <EmptyBlock
+                  icon="search"
+                  title="No products match"
+                  body="Try different keywords, widen the price range or clear the filters."
+                  action={<button type="button" className="btn btn--secondary btn--sm" onClick={reset}>Clear filters</button>}
+                />
+              ) : (
+                <>
+                  <ProductGrid items={products.items} />
+                  <InfiniteSentinel hasNextPage={products.hasNextPage} isFetchingNextPage={products.isFetchingNextPage} fetchNextPage={products.fetchNextPage} />
+                  {!products.hasNextPage ? <p className="end-note">You’ve reached the end.</p> : null}
+                </>
+              )}
+            </section>
           </div>
-
-          {loading ? <ProductGridSkeleton count={8} /> : null}
-          {!loading && error ? <ErrorBlock error={error} onRetry={retry} /> : null}
-          {!loading && !error && products && products.items.length === 0 ? (
-            <EmptyState
-              icon="search"
-              title={COPY.emptyTitle}
-              description={COPY.emptyDescription}
-              action={hasActiveFilters ? <Button variant="secondary" onClick={resetFilters}>{COPY.reset}</Button> : undefined}
-            />
-          ) : null}
-          {!loading && !error && products && products.items.length > 0 ? <ProductGrid items={products.items} /> : null}
-
-          {products && products.total_pages > 1 ? (
-            <Pagination page={products.page} totalPages={products.total_pages} onChange={(p) => setFilters((f) => ({ ...f, page: p }))} />
-          ) : null}
-        </section>
-      </div>
-
-      <Drawer open={drawerOpen} onClose={() => setDrawerOpen(false)} title={COPY.filters}>
-        {filterForm}
-        <div style={{ marginTop: '1rem' }}>
-          <Button block onClick={() => setDrawerOpen(false)}>{COPY.apply}</Button>
         </div>
+      )}
+
+      <Drawer open={sheetOpen} onClose={() => setSheetOpen(false)} title="Filters" className="sheet">
+        {filterForm}
+        <button type="button" className="btn btn--primary btn--md btn--block" style={{ marginTop: 'var(--space-5)' }} onClick={() => setSheetOpen(false)}>
+          Show results
+        </button>
       </Drawer>
     </div>
   )

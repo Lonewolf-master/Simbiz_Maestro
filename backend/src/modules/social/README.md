@@ -15,6 +15,7 @@ summaries, and vendor-owner notifications.
 | PUT | `/saves` `{target_type,target_id,folder?}` | yes | `social.engage` |
 | DELETE | `/saves` (same body) | yes | `social.engage` |
 | GET | `/users/me/saved` | yes | — |
+| POST | `/reports` `{target_type,target_id,reason,details?}` | yes | — |
 | GET | `/products/:id/comments` | anonymous | — |
 | POST | `/products/:id/comments` | yes | `social.engage` |
 | PATCH | `/comments/:id` | yes | author or `moderation.review` |
@@ -24,7 +25,8 @@ summaries, and vendor-owner notifications.
 | PUT/DELETE | `/products|stores/:id/reviews/:reviewId` | yes | author only |
 | GET | `/products|stores/:id/engagement` | anonymous | — |
 
-Rate limits: engagement writes 60/min/IP, review writes 20/min/IP.
+Rate limits: engagement writes 60/min/IP, review writes 20/min/IP, report
+submissions 10/min/IP.
 
 ## Rules enforced
 
@@ -43,11 +45,20 @@ Rate limits: engagement writes 60/min/IP, review writes 20/min/IP.
   is `null` + `rating_visible:false` until `social.min_reviews_for_rating`
   (platform_config, default **3**) visible reviews exist.
 - **FR-SOC-010**: rate limits + DB uniqueness (above).
+- **Report intake**: authenticated users can report a non-deleted comment,
+  product review, or store review through `POST /reports`; self-reports are
+  rejected, the intake is append-only audited as `social_content.reported`,
+  and the row is left `open` for Wave K's moderation queue. The client exposes
+  accessible report dialogs for comments and reviews.
+- **BR-0019**: a reciprocal review pattern between vendor owners emits the
+  flag-only `SOCIAL_ABUSE_SIGNAL` event. It never blocks, hides, or otherwise
+  adjudicates a review; Wave K owns follow-up.
 - **No verified purchase**: review payloads carry no `is_verified_purchase`
   flag — WhatsApp contact is not proof of purchase and no approved
   verification method exists.
-- **`post` target type**: schema-reserved; returns 400 `TARGET_UNSUPPORTED`
-  until a post entity exists.
+- **`post` target type**: live for likes/saves — `findPublicPost` applies
+  the same published + active store/vendor gate as the posts module feed.
+  Post comments are served by the posts module (`GET/POST /posts/:id/comments`).
 - **Notifications** (minimal, deduped per recipient+target+UTC day via
   `notifications.dedupe_key`): `store.followed`, `product.review_created`,
   `store.review_created`, `product.comment_created` → vendor owner

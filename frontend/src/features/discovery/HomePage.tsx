@@ -1,236 +1,275 @@
 /**
- * Home page (T11): `/`.
- * Live data only: category chips from GET /categories, "New arrivals" from
- * GET /collections/new, and a popularity rail from GET /collections/trending
- * labelled honestly — the API discloses `rule`; when trending is still the
- * placeholder alias we say so instead of faking engagement ranking.
+ * Home (`/`) — the storefront of the whole marketplace. Discovery only:
+ * no carts, checkout or delivery (BR-013).
+ *
+ * Sections, top to bottom:
+ * 1. Greeting + search (mobile; tablet/desktop search lives in the top bar)
+ *    and category shortcuts.
+ * 2. Spotlight — the top trending finds in an editorial mosaic.
+ * 3. Trending now (engagement-ranked collection).
+ * 4. From stores you follow (signed-in, when following).
+ * 5. Reels row.
+ * 6. Popular stores.
+ * 7. Recently viewed (on-device history).
+ * 8. Shop by category.
+ * 9. New arrivals — paginated grid (stops after a few pages and hands off to
+ *    Explore so the page never becomes an endless scroll).
+ * 10. Open-a-store invitation (non-vendors).
  */
 
-import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
-import { Card } from '../../components/Cards.tsx'
-import { EmptyState, ProductGridSkeleton } from '../../components/Feedback.tsx'
+import { useState, type FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
 import { Icon } from '../../components/icons.tsx'
-import { SectionHeader } from '../../components/Navigation.tsx'
-import { listCategories, listCollection } from '../api.ts'
-import type { CategoryNode, Collection, ProductListItem } from '../types.ts'
-import { localizedName } from '../types.ts'
-import { ErrorBlock, ProductGrid } from '../catalogue/components.tsx'
+import { Avatar, EmptyBlock, ErrorBlock, ProductGridSkeleton, SectionHead } from '../../components/ui.tsx'
+import { useAuth } from '../../app/auth-context.ts'
+import { useVendor } from '../../app/vendor-context.ts'
+import { qk } from '../../app/query.ts'
+import { useInfiniteFeed } from '../../app/use-infinite-feed.ts'
+import { InfiniteSentinel } from '../../app/infinite.tsx'
+import {
+  listCategories,
+  listCollection,
+  listFollowingProducts,
+  listProducts,
+  listReels,
+  listStores,
+} from '../api.ts'
+import { formatPrice, localizedName, type Post, type ProductListItem } from '../types.ts'
+import { ProductGrid } from './ProductCard.tsx'
+import { StoreCard } from './StoreCard.tsx'
+import { readRecentlyViewed } from './recent.ts'
 
-const COPY = {
-  heroEyebrow: 'Made in Cameroon',
-  heroTitle: 'Discover goods from local vendors near you',
-  heroBody:
-    'Simbiz connects Cameroonian shoppers with nearby stores and makers. Browse real products, chat with vendors on WhatsApp, and support local trade.',
-  heroCta: 'Start exploring',
-  heroVendorCta: 'Sell on Simbiz',
-  categoriesTitle: 'Browse categories',
-  categoriesSubtitle: 'Find goods by what you love',
-  newTitle: 'New arrivals',
-  newSubtitle: 'The latest products from local vendors',
-  trendingTitle: 'Popular right now',
-  trendingHonestSubtitle: 'We are still measuring real popularity — showing recent listings for now.',
-  trendingRealSubtitle: 'What shoppers are engaging with',
-  viewAll: 'View all',
-  howTitle: 'How Simbiz works',
-  how1Title: 'Discover',
-  how1Text: 'Browse products and stores from vendors across Cameroon.',
-  how2Title: 'Chat on WhatsApp',
-  how2Text: 'Questions about size, stock, or price? Message the vendor directly — Simbiz never processes your payment.',
-  how3Title: 'Buy locally',
-  how3Text: 'Agree on pickup or delivery with the vendor. Transactions happen directly between you two.',
-  vendorCtaTitle: 'Have a store or make products?',
-  vendorCtaBody:
-    'Join Simbiz to reach customers in your city. Create a vendor account, list your products, and get contacted on WhatsApp.',
-  vendorCtaButton: 'Become a vendor',
-  loadError: 'Some sections could not be loaded.',
-} as const
+const NEW_ARRIVALS_MAX_PAGES = 4
 
-function flattenCategories(nodes: CategoryNode[]): CategoryNode[] {
-  const out: CategoryNode[] = []
-  const walk = (list: CategoryNode[]) => {
-    for (const node of list) {
-      out.push(node)
-      if (node.children.length > 0) walk(node.children)
-    }
-  }
-  walk(nodes)
-  return out
+function greeting(): string {
+  const hour = new Date().getHours()
+  if (hour < 12) return 'Good morning'
+  if (hour < 17) return 'Good afternoon'
+  return 'Good evening'
 }
 
-function ProductRail({
-  title,
-  subtitle,
-  action,
-  state,
-  items,
-  error,
-  onRetry,
-}: {
-  title: string
-  subtitle?: string
-  action?: React.ReactNode
-  state: 'loading' | 'error' | 'empty' | 'ready'
-  items: ProductListItem[]
-  error?: unknown
-  onRetry?: () => void
-}) {
+function MobileSearch() {
+  const navigate = useNavigate()
+  const [value, setValue] = useState('')
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    const q = value.trim()
+    navigate(q === '' ? '/search' : `/search?q=${encodeURIComponent(q)}`)
+  }
   return (
-    <section aria-label={title}>
-      <SectionHeader title={title} subtitle={subtitle} action={action} />
-      {state === 'loading' ? <ProductGridSkeleton count={4} /> : null}
-      {state === 'error' ? <ErrorBlock error={error} onRetry={onRetry ?? (() => {})} /> : null}
-      {state === 'empty' ? (
-        <EmptyState
-          icon="package"
-          title="Nothing here yet"
-          description="Products will appear here once vendors start listing."
-        />
-      ) : null}
-      {state === 'ready' ? <ProductGrid items={items} /> : null}
+    <form role="search" className="search-field home-search" onSubmit={submit}>
+      <Icon name="search" size={18} />
+      <input
+        type="search"
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        placeholder="Search products and stores"
+        aria-label="Search products and stores"
+      />
+      <button type="button" className="search-field__action" aria-label="Filters" onClick={() => navigate('/explore?filters=1')}>
+        <Icon name="sliders" size={18} />
+      </button>
+    </form>
+  )
+}
+
+function Spotlight({ items }: { items: ProductListItem[] }) {
+  const [lead, ...rest] = items
+  if (lead === undefined) return null
+  return (
+    <section className="spotlight" aria-labelledby="spotlight-title">
+      <div className="spotlight__copy">
+        <span className="eyebrow">Trending this week</span>
+        <h2 id="spotlight-title">What local shoppers are loving right now</h2>
+        <p>Ranked by recent likes, saves and conversations — with fresh listings mixed in so new stores get seen.</p>
+        <div className="spotlight__actions">
+          <Link to="/explore?sort=trending" className="btn btn--primary btn--md">Explore trending</Link>
+          <Link to="/reels" className="btn btn--secondary btn--md"><Icon name="play" size={16} /> Watch reels</Link>
+        </div>
+      </div>
+      <div className="spotlight__mosaic">
+        {[lead, ...rest.slice(0, 2)].map((item, index) => (
+          <Link key={item.id} to={`/product/${item.slug}`} className={`spotlight__tile${index === 0 ? ' spotlight__tile--lead' : ''}`}>
+            {item.image_url ? <img src={item.image_url} alt="" loading={index === 0 ? 'eager' : 'lazy'} /> : <span className="pcard__placeholder"><Icon name="image" size={28} /></span>}
+            <span className="spotlight__caption">
+              <strong>{item.name}</strong>
+              <span>{formatPrice(item.price)}</span>
+            </span>
+          </Link>
+        ))}
+      </div>
     </section>
   )
 }
 
+function ReelThumb({ reel }: { reel: Post }) {
+  const media = reel.media[0]
+  return (
+    <Link to={`/reels?start=${reel.id}`} className="reel-thumb" aria-label={`Watch reel from ${reel.store.name ?? 'a store'}`}>
+      {media?.kind === 'video' ? (
+        <video src={media.secure_url} muted playsInline preload="metadata" />
+      ) : media ? (
+        <img src={media.secure_url} alt="" loading="lazy" />
+      ) : null}
+      <span className="reel-thumb__shade" />
+      <span className="reel-thumb__play"><Icon name={media?.kind === 'video' ? 'play' : 'image'} size={16} /></span>
+      <span className="reel-thumb__store">
+        <Avatar name={reel.store.name} src={reel.store.logo_url} size={22} />
+        <span>{reel.store.name}</span>
+      </span>
+    </Link>
+  )
+}
+
 export function HomePage() {
-  const [categories, setCategories] = useState<CategoryNode[] | null>(null)
-  const [categoriesError, setCategoriesError] = useState<unknown>(null)
-  const [fresh, setFresh] = useState<Collection | null>(null)
-  const [freshState, setFreshState] = useState<'loading' | 'error' | 'ready'>('loading')
-  const [trending, setTrending] = useState<Collection | null>(null)
-  const [trendingState, setTrendingState] = useState<'loading' | 'error' | 'ready'>('loading')
-  const [reloadKey, setReloadKey] = useState(0)
+  const { status, user } = useAuth()
+  const vendor = useVendor()
+  const signedIn = status === 'authenticated'
+  const [recent] = useState(readRecentlyViewed)
 
-  useEffect(() => {
-    let cancelled = false
-    setCategories(null)
-    setCategoriesError(null)
-    listCategories()
-      .then((data) => { if (!cancelled) setCategories(data.items) })
-      .catch((err: unknown) => { if (!cancelled) setCategoriesError(err) })
-    return () => { cancelled = true }
-  }, [reloadKey])
+  const categories = useQuery({ queryKey: qk.categories, queryFn: listCategories, staleTime: 10 * 60_000 })
+  const trending = useQuery({ queryKey: qk.collection('trending'), queryFn: () => listCollection('trending', 12) })
+  const reels = useQuery({ queryKey: [...qk.reels, 'home'], queryFn: () => listReels(1, 12) })
+  const stores = useQuery({ queryKey: qk.stores('popular'), queryFn: () => listStores('popular', 1, 12) })
+  const following = useQuery({
+    queryKey: [...qk.followingProducts, 'home'],
+    queryFn: () => listFollowingProducts(1, 12),
+    enabled: signedIn,
+  })
+  const arrivals = useInfiniteFeed<ProductListItem>({
+    queryKey: [...qk.products({ sort: 'newest' }), 'home'],
+    fetchPage: (page) => listProducts({ sort: 'newest', page, limit: 12 }),
+    maxPages: NEW_ARRIVALS_MAX_PAGES,
+  })
 
-  useEffect(() => {
-    let cancelled = false
-    setFreshState('loading')
-    listCollection('new', 8)
-      .then((data) => { if (!cancelled) { setFresh(data); setFreshState('ready') } })
-      .catch(() => { if (!cancelled) setFreshState('error') })
-    return () => { cancelled = true }
-  }, [reloadKey])
-
-  useEffect(() => {
-    let cancelled = false
-    setTrendingState('loading')
-    listCollection('trending', 8)
-      .then((data) => { if (!cancelled) { setTrending(data); setTrendingState('ready') } })
-      .catch(() => { if (!cancelled) setTrendingState('error') })
-    return () => { cancelled = true }
-  }, [reloadKey])
-
-  const retry = () => setReloadKey((k) => k + 1)
-  const flatCategories = categories ? flattenCategories(categories).slice(0, 12) : []
-  const trendingIsPlaceholder = trending?.rule === 'placeholder_same_as_new_pending_engagement_signals'
+  const topCategories = (categories.data?.items ?? []).filter((category) => category.is_active)
+  const trendingItems = trending.data?.items ?? []
+  const firstName = signedIn ? user?.display_name.split(/\s+/)[0] : null
+  const arrivalsCapped = !arrivals.hasNextPage && (arrivals.data?.pages.length ?? 0) >= NEW_ARRIVALS_MAX_PAGES
 
   return (
-    <div className="page stack" style={{ gap: '2rem' }}>
-      <section className="hero" aria-labelledby="home-hero-title">
-        <span className="hero__eyebrow">
-          <Icon name="map-pin" size={14} /> {COPY.heroEyebrow}
-        </span>
-        <h1 id="home-hero-title">{COPY.heroTitle}</h1>
-        <p>{COPY.heroBody}</p>
-        <div className="hero__actions">
-          <Link to="/explore" className="btn btn--lg" style={{ background: '#fff', color: 'var(--color-primary-strong)' }}>
-            {COPY.heroCta}
-          </Link>
-          <Link to="/vendor/onboarding" className="btn btn--secondary btn--lg">
-            {COPY.heroVendorCta}
-          </Link>
+    <div className="home">
+      <header className="home-hello">
+        <div>
+          <p className="text-muted text-sm">{greeting()}{firstName ? `, ${firstName}` : ''}</p>
+          <h1>Discover local stores</h1>
         </div>
-      </section>
+      </header>
+      <MobileSearch />
 
-      <section aria-labelledby="categories-title">
-        <SectionHeader title={COPY.categoriesTitle} subtitle={COPY.categoriesSubtitle} />
-        {categoriesError ? (
-          <ErrorBlock error={categoriesError} onRetry={retry} />
-        ) : categories === null ? (
-          <ProductGridSkeleton count={2} />
-        ) : flatCategories.length === 0 ? (
-          <EmptyState icon="grid" title="No categories yet" description="Categories appear once the catalogue is seeded." />
+      {topCategories.length > 0 ? (
+        <nav className="pill-row home-categories" aria-label="Shop by category">
+          <Link to="/explore" className="pill active">For you</Link>
+          {topCategories.map((category) => (
+            <Link key={category.id} to={`/category/${category.slug}`} className="pill">
+              {localizedName(category.names, category.slug)}
+            </Link>
+          ))}
+        </nav>
+      ) : null}
+
+      {trending.isPending ? (
+        <div className="spotlight spotlight--loading shimmer" aria-hidden="true" />
+      ) : trendingItems.length > 0 ? (
+        <Spotlight items={trendingItems} />
+      ) : null}
+
+      <section className="section" aria-labelledby="trending-title">
+        <SectionHead id="trending-title" title="Trending now" subtitle="Popular with shoppers this week" to="/explore?sort=trending" />
+        {trending.isPending ? (
+          <ProductGridSkeleton count={4} />
+        ) : trending.isError ? (
+          <ErrorBlock message="Trending products could not be loaded." onRetry={() => void trending.refetch()} />
+        ) : trendingItems.length === 0 ? (
+          <EmptyBlock icon="trending" title="Nothing trending yet" body="As stores list products and shoppers engage, the most loved finds appear here." />
         ) : (
-          <div className="row row--wrap" role="list">
-            {flatCategories.map((cat) => (
-              <Link
-                key={cat.id}
-                to={`/category/${cat.slug}`}
-                role="listitem"
-                className="chip"
-                style={{ textDecoration: 'none' }}
-              >
-                {localizedName(cat.names, cat.slug)}
-              </Link>
-            ))}
-          </div>
+          <ProductGrid items={trendingItems.slice(3).length >= 4 ? trendingItems.slice(3) : trendingItems} layout="rail" />
         )}
       </section>
 
-      <ProductRail
-        title={COPY.newTitle}
-        subtitle={COPY.newSubtitle}
-        action={<Link to="/explore?sort=newest" className="section-header__action">{COPY.viewAll}</Link>}
-        state={freshState === 'ready' && fresh && fresh.items.length > 0 ? 'ready' : freshState === 'ready' ? 'empty' : freshState}
-        items={fresh?.items ?? []}
-        error={freshState === 'error' ? new Error(COPY.loadError) : undefined}
-        onRetry={retry}
-      />
+      {signedIn && (following.data?.items.length ?? 0) > 0 ? (
+        <section className="section" aria-labelledby="following-title">
+          <SectionHead id="following-title" title="From stores you follow" subtitle="Their newest listings" to="/updates" linkLabel="Open updates" />
+          <ProductGrid items={following.data?.items ?? []} layout="rail" />
+        </section>
+      ) : null}
 
-      <ProductRail
-        title={COPY.trendingTitle}
-        subtitle={trendingIsPlaceholder ? COPY.trendingHonestSubtitle : COPY.trendingRealSubtitle}
-        state={trendingState === 'ready' && trending && trending.items.length > 0 ? 'ready' : trendingState === 'ready' ? 'empty' : trendingState}
-        items={trending?.items ?? []}
-        error={trendingState === 'error' ? new Error(COPY.loadError) : undefined}
-        onRetry={retry}
-      />
-
-      <section aria-labelledby="how-title">
-        <SectionHeader title={COPY.howTitle} />
-        <div className="grid grid--3">
-          {[
-            { icon: 'compass' as const, title: COPY.how1Title, text: COPY.how1Text },
-            { icon: 'chat' as const, title: COPY.how2Title, text: COPY.how2Text },
-            { icon: 'map-pin' as const, title: COPY.how3Title, text: COPY.how3Text },
-          ].map((step) => (
-            <Card key={step.title}>
-              <div className="card__body stack" style={{ gap: '0.5rem' }}>
-                <span className="badge badge--primary" style={{ width: 'fit-content' }}>
-                  <Icon name={step.icon} size={14} />
-                </span>
-                <h3 className="card__title" style={{ marginTop: '0.25rem' }}>{step.title}</h3>
-                <p className="card__subtitle" style={{ lineHeight: 1.6 }}>{step.text}</p>
-              </div>
-            </Card>
-          ))}
-        </div>
-      </section>
-
-      <section aria-labelledby="vendor-cta-title">
-        <Card>
-          <div className="card__body row row--wrap row--between" style={{ gap: '1rem' }}>
-            <div style={{ maxWidth: '34rem' }}>
-              <h3 id="vendor-cta-title">{COPY.vendorCtaTitle}</h3>
-              <p className="card__subtitle" style={{ marginTop: '0.375rem', lineHeight: 1.6 }}>
-                {COPY.vendorCtaBody}
-              </p>
-            </div>
-            <Link to="/vendor/onboarding" className="btn btn--primary btn--lg">
-              {COPY.vendorCtaButton}
-            </Link>
+      {(reels.data?.items.length ?? 0) > 0 ? (
+        <section className="section" aria-labelledby="reels-title">
+          <SectionHead id="reels-title" title="Reels" subtitle="Short videos and photos from local stores" to="/reels" linkLabel="Watch all" />
+          <div className="rail rail--reels">
+            {reels.data?.items.map((reel) => <ReelThumb key={reel.id} reel={reel} />)}
           </div>
-        </Card>
+        </section>
+      ) : null}
+
+      {(stores.data?.items.length ?? 0) > 0 ? (
+        <section className="section" aria-labelledby="stores-title">
+          <SectionHead id="stores-title" title="Popular stores" subtitle="Most followed on Simbiz" to="/explore?tab=stores" />
+          <div className="rail rail--stores">
+            {stores.data?.items.map((store) => <StoreCard key={store.slug} store={store} />)}
+          </div>
+        </section>
+      ) : null}
+
+      {recent.length > 0 ? (
+        <section className="section" aria-labelledby="recent-title">
+          <SectionHead id="recent-title" title="Recently viewed" subtitle="Saved on this device only" />
+          <ProductGrid items={recent.slice(0, 12)} layout="rail" />
+        </section>
+      ) : null}
+
+      {topCategories.length > 0 ? (
+        <section className="section" aria-labelledby="categories-title">
+          <SectionHead id="categories-title" title="Shop by category" to="/explore" linkLabel="Browse all" />
+          <div className="category-tiles">
+            {topCategories.slice(0, 8).map((category) => (
+              <Link key={category.id} to={`/category/${category.slug}`} className="category-tile">
+                <span className="category-tile__icon"><Icon name="tag" size={18} /></span>
+                <span className="category-tile__name">{localizedName(category.names, category.slug)}</span>
+                <span className="category-tile__count">{category.children.length > 0 ? `${category.children.length} sub-categories` : 'Browse'}</span>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
+
+      <section className="section" aria-labelledby="arrivals-title">
+        <SectionHead id="arrivals-title" title="New arrivals" subtitle="Just listed by local stores" to="/explore?sort=newest" />
+        {arrivals.isPending ? (
+          <ProductGridSkeleton count={8} />
+        ) : arrivals.isError ? (
+          <ErrorBlock message="New arrivals could not be loaded." onRetry={() => void arrivals.refetch()} />
+        ) : arrivals.items.length === 0 ? (
+          <EmptyBlock title="No products yet" body="Products appear here as soon as stores publish them." />
+        ) : (
+          <>
+            <ProductGrid items={arrivals.items} />
+            <InfiniteSentinel
+              hasNextPage={arrivals.hasNextPage}
+              isFetchingNextPage={arrivals.isFetchingNextPage}
+              fetchNextPage={arrivals.fetchNextPage}
+            />
+            {arrivalsCapped ? (
+              <div className="load-more">
+                <Link to="/explore?sort=newest" className="btn btn--secondary btn--md">Keep browsing in Explore</Link>
+              </div>
+            ) : null}
+          </>
+        )}
       </section>
+
+      {!vendor.isVendor ? (
+        <section className="section invite" aria-labelledby="invite-title">
+          <div>
+            <span className="eyebrow">For sellers</span>
+            <h2 id="invite-title">Have products to sell?</h2>
+            <p>Open a free store, list your products and reach shoppers who follow you. Customers contact you directly — no fees on sales.</p>
+          </div>
+          <Link to="/vendor/onboarding" className="btn btn--primary btn--md">Open your store</Link>
+        </section>
+      ) : null}
     </div>
   )
 }

@@ -1,9 +1,11 @@
 import { Router } from 'express'
+import { requireAuth, type AuthzService } from '../../platform/authz/authz.ts'
 import { createRateLimiter } from '../../platform/http/rate-limit.ts'
 import type { DiscoveryController } from './discovery.controller.ts'
 
 export interface DiscoveryRouterDeps {
   controller: DiscoveryController
+  authz: AuthzService
 }
 
 /**
@@ -14,6 +16,8 @@ export interface DiscoveryRouterDeps {
  * - GET /stores/:slug/products — public store catalogue (same visibility gate
  *   as GET /stores/:slug, which remains in the vendor module)
  * - GET /collections/new|trending — documented collection rails
+ * - GET /stores?sort=popular|new — public store directory
+ * - GET /users/me/feed/products (auth) — newest products from followed stores
  *
  * Route-order note: this router is mounted AFTER the vendor router. The vendor
  * module's `/stores/:slug/products` placeholder was removed in T7 so this
@@ -21,7 +25,7 @@ export interface DiscoveryRouterDeps {
  * vendor module and does not collide.
  */
 export function createDiscoveryRouter(deps: DiscoveryRouterDeps) {
-  const { controller } = deps
+  const { controller, authz } = deps
   const router = Router()
   const searchLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 30 })
 
@@ -30,6 +34,8 @@ export function createDiscoveryRouter(deps: DiscoveryRouterDeps) {
   router.get('/search', searchLimiter('discovery-search'), controller.search)
   router.get('/stores/:slug/products', controller.listStoreProducts)
   router.get('/collections/:kind', controller.listCollection)
+  router.get('/stores', controller.listStores)
+  router.get('/users/me/feed/products', requireAuth(authz), controller.listFollowingProducts)
 
   return router
 }

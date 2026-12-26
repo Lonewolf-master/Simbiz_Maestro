@@ -1,5 +1,9 @@
 import type { Pool, PoolClient } from 'pg'
 import type { AttributeDefinition } from './attributes.ts'
+import {
+  notifyStoreFollowers as notifyPlatformFollowers,
+  type FollowerNotificationInput,
+} from '../../platform/notifications.ts'
 
 /**
  * Data access for the catalogue module (T6). Owns `categories`,
@@ -308,6 +312,8 @@ function mapVariantRow(row: Record<string, unknown>): ProductVariantRecord {
 export interface CatalogueRepository {
   // Categories & attribute definitions
   listActiveCategoryTree(): Promise<CategoryRecord[]>
+  /** All categories regardless of is_active — admin taxonomy views only. */
+  listAllCategories(): Promise<CategoryRecord[]>
   findCategoryById(id: string): Promise<CategoryRecord | null>
   findCategoryBySlug(slug: string): Promise<CategoryRecord | null>
   listChildCategories(parentId: string | null): Promise<CategoryRecord[]>
@@ -377,10 +383,14 @@ export interface CatalogueRepository {
   findProductById(id: string): Promise<ProductRecord | null>
   productSlugExists(slug: string, excludeId?: string): Promise<boolean>
   listProductsByStore(storeId: string, options: { status?: ProductStatus | undefined; page: number; limit: number }): Promise<{ items: ProductRecord[]; total: number }>
+  /** Primary (else first) image per product for studio thumbnails, any moderation state. */
+  productThumbnails(productIds: string[]): Promise<Map<string, { url: string | null; status: string }>>
   listVariantsByProduct(productId: string): Promise<ProductVariantRecord[]>
   updateProduct(id: string, fields: UpdateProductFields): Promise<void>
   softDeleteProduct(id: string): Promise<void>
   setProductStatus(id: string, status: ProductStatus): Promise<void>
+  /** Fans a notification out to a store's followers (platform helper). */
+  notifyStoreFollowers(input: FollowerNotificationInput): Promise<number>
   countVendorProducts(vendorId: string): Promise<number>
   countVendorPublishedProducts(vendorId: string): Promise<number>
   resolveListingLimit(vendorId: string): Promise<number | null>
@@ -427,10 +437,22 @@ export function createCatalogueRepository(pool: Pick<Pool, 'query' | 'connect'>)
   }
 
   return {
+    notifyStoreFollowers(input) {
+      return notifyPlatformFollowers(pool, input)
+    },
+
     async listActiveCategoryTree() {
       const result = await pool.query<Record<string, unknown>>(
         `SELECT ${CATEGORY_COLUMNS} FROM categories
          WHERE is_active
+         ORDER BY parent_id NULLS FIRST, sort_order ASC, slug ASC`,
+      )
+      return result.rows.map(mapCategoryRow)
+    },
+
+    async listAllCategories() {
+      const result = await pool.query<Record<string, unknown>>(
+        `SELECT ${CATEGORY_COLUMNS} FROM categories
          ORDER BY parent_id NULLS FIRST, sort_order ASC, slug ASC`,
       )
       return result.rows.map(mapCategoryRow)
@@ -775,6 +797,21 @@ export function createCatalogueRepository(pool: Pick<Pool, 'query' | 'connect'>)
         [slug, excludeId ?? null],
       )
       return result.rows[0]?.exists === true
+    },
+
+    async productThumbnails(productIds) {
+      const map = new Map<string, { url: string | null; status: string }>()
+      if (productIds.length === 0) return map
+      const result = await pool.query<{ product_id: string; secure_url: string | null; status: string }>(
+        `SELECT DISTINCT ON (pm.product_id) pm.product_id, m.secure_url, m.status
+           FROM product_media pm
+           JOIN media_assets m ON m.id = pm.media_id AND m.deleted_at IS NULL AND m.kind = 'image'
+          WHERE pm.product_id = ANY($1::uuid[])
+          ORDER BY pm.product_id, pm.is_primary DESC, pm.sort_order ASC, pm.created_at ASC`,
+        [productIds],
+      )
+      for (const row of result.rows) map.set(row.product_id, { url: row.secure_url, status: row.status })
+      return map
     },
 
     async listProductsByStore(storeId, options) {

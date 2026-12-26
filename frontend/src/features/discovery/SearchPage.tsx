@@ -8,9 +8,7 @@
 
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { SearchInput } from '../../components/FormControls.tsx'
 import { EmptyState, ProductGridSkeleton } from '../../components/Feedback.tsx'
-import { SectionHeader } from '../../components/Navigation.tsx'
 import { Icon } from '../../components/icons.tsx'
 import { searchAll } from '../api.ts'
 import type { SearchAllResult } from '../types.ts'
@@ -18,16 +16,17 @@ import { ErrorBlock, ProductGrid, StoreGrid } from '../catalogue/components.tsx'
 
 const COPY = {
   title: 'Search',
-  placeholder: 'Search Cameroon goods…',
+  placeholder: 'Search products, stores or keywords',
   recentTitle: 'Recent searches',
   clearRecent: 'Clear',
   productsTitle: 'Products',
   storesTitle: 'Stores',
   noResultsTitle: 'No results for',
   noResultsDescription: 'Try a different spelling, a category name, or browse the explore page.',
-  browseExplore: 'Browse explore',
+  browseExplore: 'Browse Explore',
+  seeAllProducts: 'See all in Explore',
   promptTitle: 'Search Simbiz',
-  promptDescription: 'Find products and stores from vendors across Cameroon.',
+  promptDescription: 'Find products and stores from local vendors. Try a product name, a brand or a store.',
   searching: 'Searching…',
 } as const
 
@@ -65,40 +64,45 @@ export function SearchPage() {
   const urlQuery = params.get('q') ?? ''
   const [input, setInput] = useState(urlQuery)
   const debounced = useDebounced(input.trim(), 400)
-  const [result, setResult] = useState<SearchAllResult | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState<unknown>(null)
   const [recent, setRecent] = useState<string[]>(loadRecent)
-  const [searchedTerm, setSearchedTerm] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
+  // Tagged-state pattern: the result carries the query+reload key it belongs
+  // to, so stale results are derived-away instead of reset in the effect
+  // (react-hooks/set-state-in-effect).
+  const [searchState, setSearchState] = useState<{
+    key: string
+    data?: SearchAllResult
+    error?: unknown
+  } | null>(null)
 
-  // Keep the input in sync when navigating with ?q= (e.g. from a shared link).
-  useEffect(() => {
+  // Keep the input in sync when navigating with ?q= (e.g. from a shared
+  // link). Adjust-state-during-render is the React-endorsed alternative to
+  // syncing inside an effect.
+  const [prevUrlQuery, setPrevUrlQuery] = useState(urlQuery)
+  if (prevUrlQuery !== urlQuery) {
+    setPrevUrlQuery(urlQuery)
     setInput(urlQuery)
-  }, [urlQuery])
+  }
 
+  const searchKey = `${debounced}#${reloadKey}`
   useEffect(() => {
-    if (debounced === '') {
-      setResult(null)
-      setError(null)
-      setLoading(false)
-      return
-    }
+    if (debounced === '') return
     let cancelled = false
-    setLoading(true)
-    setError(null)
     searchAll(debounced, 1, 20)
       .then((data) => {
         if (cancelled) return
-        setResult(data)
-        setSearchedTerm(debounced)
+        setSearchState({ key: searchKey, data })
         saveRecent(debounced)
         setRecent(loadRecent())
       })
-      .catch((err: unknown) => { if (!cancelled) setError(err) })
-      .finally(() => { if (!cancelled) setLoading(false) })
+      .catch((err: unknown) => { if (!cancelled) setSearchState({ key: searchKey, error: err }) })
     return () => { cancelled = true }
-  }, [debounced, reloadKey])
+  }, [debounced, searchKey])
+
+  const current = searchState !== null && searchState.key === searchKey ? searchState : null
+  const result = debounced === '' ? null : current?.data ?? null
+  const loading = debounced !== '' && current === null
+  const error = debounced === '' || current === null || !('error' in current) ? null : current.error
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -118,57 +122,59 @@ export function SearchPage() {
   const showPrompt = debounced === ''
 
   return (
-    <div className="page stack" style={{ gap: '1.5rem' }}>
-      <header className="row" style={{ gap: '0.75rem' }}>
-        <Link to="/explore" className="icon-btn" aria-label="Back to explore" style={{ textDecoration: 'none', color: 'inherit' }}>
-          <Icon name="chevron-left" size={22} />
-        </Link>
-        <h1 style={{ fontSize: 'var(--text-xl)' }}>{COPY.title}</h1>
+    <div className="search-page">
+      <header className="page-head">
+        <div>
+          <h1>{COPY.title}</h1>
+        </div>
       </header>
 
-      <form role="search" onSubmit={submit} className="stack" style={{ gap: '1rem' }}>
-        <SearchInput
+      <form role="search" onSubmit={submit} className="search-field search-page__field">
+        <Icon name="search" size={18} />
+        <input
+          type="search"
           autoFocus
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          onClear={() => { setInput(''); setParams({}); }}
           placeholder={COPY.placeholder}
+          aria-label={COPY.placeholder}
+          enterKeyHint="search"
         />
+        {input !== '' ? (
+          <button type="button" className="search-field__action" onClick={() => { setInput(''); setParams({}) }} aria-label="Clear search">
+            <Icon name="x" size={16} />
+          </button>
+        ) : null}
       </form>
 
       {showPrompt ? (
-        <div className="stack" style={{ gap: '1.5rem' }}>
-          <EmptyState icon="search" title={COPY.promptTitle} description={COPY.promptDescription} />
+        <>
           {recent.length > 0 ? (
-            <section aria-label={COPY.recentTitle}>
-              <SectionHeader
-                title={COPY.recentTitle}
-                action={
-                  <button type="button" className="btn btn--ghost btn--sm" onClick={clearRecent}>
-                    {COPY.clearRecent}
-                  </button>
-                }
-              />
-              <div className="row row--wrap" style={{ gap: '0.5rem' }}>
-                {recent.map((term) => (
-                  <button
-                    key={term}
-                    type="button"
-                    className="chip"
-                    onClick={() => { setInput(term); setParams({ q: term }) }}
-                  >
-                    {term}
-                  </button>
-                ))}
+            <section className="section" aria-labelledby="recent-searches">
+              <div className="section-head">
+                <div><h2 id="recent-searches">{COPY.recentTitle}</h2></div>
+                <button type="button" className="section-link text-btn" onClick={clearRecent}>{COPY.clearRecent}</button>
               </div>
+              <ul className="settings-list">
+                {recent.map((term) => (
+                  <li key={term}>
+                    <button type="button" className="settings-row" onClick={() => { setInput(term); setParams({ q: term }) }}>
+                      <span className="settings-row__icon"><Icon name="clock" size={18} /></span>
+                      <span className="settings-row__text"><strong>{term}</strong></span>
+                      <Icon name="arrow-right" size={16} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </section>
-          ) : null}
-        </div>
+          ) : (
+            <EmptyState icon="search" title={COPY.promptTitle} description={COPY.promptDescription} />
+          )}
+        </>
       ) : null}
 
       {!showPrompt && loading ? (
-        <div className="stack" style={{ gap: '1.5rem' }}>
-          <p className="muted small" role="status">{COPY.searching}</p>
+        <div role="status" aria-label={COPY.searching}>
           <ProductGridSkeleton count={6} />
         </div>
       ) : null}
@@ -178,27 +184,40 @@ export function SearchPage() {
       {!showPrompt && !loading && !error && result && !hasResults ? (
         <EmptyState
           icon="search"
-          title={`${COPY.noResultsTitle} “${searchedTerm}”`}
+          title={`${COPY.noResultsTitle} “${debounced}”`}
           description={COPY.noResultsDescription}
-          action={<Link to="/explore" className="btn btn--primary btn--md">{COPY.browseExplore}</Link>}
+          action={<Link to="/explore" className="btn btn--secondary btn--md">{COPY.browseExplore}</Link>}
         />
       ) : null}
 
       {!showPrompt && !loading && !error && result && hasResults ? (
-        <div className="stack" style={{ gap: '2rem' }}>
+        <>
+          {result.stores.items.length > 0 ? (
+            <section className="section" aria-labelledby="search-stores">
+              <div className="section-head">
+                <div>
+                  <h2 id="search-stores">{COPY.storesTitle}</h2>
+                  <p>{result.stores.total} found</p>
+                </div>
+              </div>
+              <StoreGrid items={result.stores.items.slice(0, 4)} />
+            </section>
+          ) : null}
           {result.products.items.length > 0 ? (
-            <section aria-label={COPY.productsTitle}>
-              <SectionHeader title={COPY.productsTitle} subtitle={`${result.products.total} found`} />
+            <section className="section" aria-labelledby="search-products">
+              <div className="section-head">
+                <div>
+                  <h2 id="search-products">{COPY.productsTitle}</h2>
+                  <p aria-live="polite">{result.products.total} found</p>
+                </div>
+                <Link to={`/explore?q=${encodeURIComponent(debounced)}`} className="section-link">
+                  {COPY.seeAllProducts} <Icon name="chevron-right" size={16} />
+                </Link>
+              </div>
               <ProductGrid items={result.products.items} />
             </section>
           ) : null}
-          {result.stores.items.length > 0 ? (
-            <section aria-label={COPY.storesTitle}>
-              <SectionHeader title={COPY.storesTitle} subtitle={`${result.stores.total} found`} />
-              <StoreGrid items={result.stores.items} />
-            </section>
-          ) : null}
-        </div>
+        </>
       ) : null}
     </div>
   )

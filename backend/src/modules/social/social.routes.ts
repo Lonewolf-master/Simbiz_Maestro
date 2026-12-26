@@ -14,7 +14,8 @@ export interface SocialRouterDeps {
  * - Follows: PUT/DELETE /stores/:id/follow, GET /users/me/following
  * - Likes:   POST/DELETE /likes {target_type,target_id}
  * - Saves:   PUT/DELETE /saves {target_type,target_id[,folder]}, GET /users/me/saved
- * - Comments: GET/POST /products/:id/comments, PATCH/DELETE /comments/:id
+ * - Comments: GET/POST /products/:id/comments, PATCH/DELETE /comments/:id,
+ *   GET/POST /comments/:id/replies
  * - Reviews: GET/POST /products|stores/:id/reviews,
  *            PUT/DELETE /products|stores/:id/reviews/:reviewId
  * - Engagement: GET /products|stores/:id/engagement (public counts)
@@ -31,6 +32,7 @@ export function createSocialRouter(deps: SocialRouterDeps) {
 
   const engageLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 60 })
   const reviewLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 20 })
+  const reportLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 10 })
 
   const engageGuard = (handler: typeof controller.followStore) => [
     authGuard,
@@ -49,6 +51,7 @@ export function createSocialRouter(deps: SocialRouterDeps) {
   router.put('/stores/:id/follow', ...engageGuard(controller.followStore))
   router.delete('/stores/:id/follow', ...engageGuard(controller.unfollowStore))
   router.get('/users/me/following', authGuard, controller.listFollowing)
+  router.get('/users/me/engagement-state', authGuard, controller.engagementState)
 
   // Likes / saves (DELETE accepts a JSON body — fetch clients send one).
   router.post('/likes', ...engageGuard(controller.like))
@@ -57,10 +60,16 @@ export function createSocialRouter(deps: SocialRouterDeps) {
   router.delete('/saves', ...engageGuard(controller.unsave))
   router.get('/users/me/saved', authGuard, controller.listSaved)
 
+  // Reports against social content (TP-0805; Wave K owns the queue).
+  router.post('/reports', authGuard, reportLimiter('social-report'), controller.reportContent)
+
   // Comments on public products (moderation status visible by default;
   // reports/moderation actions are Wave K).
   router.get('/products/:id/comments', controller.listComments)
   router.post('/products/:id/comments', ...engageGuard(controller.createComment))
+  // One-level reply threads (0018): replies join the top-level comment.
+  router.get('/comments/:id/replies', controller.listReplies)
+  router.post('/comments/:id/replies', ...engageGuard(controller.createReply))
   router.patch('/comments/:id', authGuard, engageLimiter('social-engage'), controller.updateComment)
   router.delete('/comments/:id', authGuard, engageLimiter('social-engage'), controller.deleteComment)
 

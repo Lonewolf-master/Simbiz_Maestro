@@ -21,7 +21,7 @@ import type { Pool } from 'pg'
  * only. Query text, user identity, IP, and session data are never stored.
  */
 
-export type ProductSort = 'newest' | 'price_asc' | 'price_desc' | 'popular_placeholder'
+export type ProductSort = 'newest' | 'price_asc' | 'price_desc' | 'popular' | 'popular_placeholder'
 export type SearchType = 'products' | 'stores' | 'all'
 export type CollectionKind = 'new' | 'trending'
 
@@ -35,6 +35,12 @@ export interface PublicProductFilters {
   currency?: string | undefined
   availability?: string | undefined
   q?: string | undefined
+  /** Attribute-equality filters: attr key → allowed scalar values (OR within
+   * a key, AND across keys). Keys are pre-validated as filterable definitions
+   * by the controller; values are compared as text via jsonb `->>`. */
+  attributes?: Record<string, string[]> | undefined
+  /** Only products of stores this user follows (Updates community feed). */
+  followedBy?: string | undefined
   sort: ProductSort
   page: number
   limit: number
@@ -63,6 +69,9 @@ export interface PublicProductRow {
   store_logo_url: string | null
   image_url: string | null
   image_kind: string | null
+  /** Public engagement counters (likes, visible comments). */
+  like_count: number
+  comment_count: number
 }
 
 export interface PublicVariantRow {
@@ -109,6 +118,10 @@ export interface PublicStoreSummaryRow {
   area: string | null
   country: string | null
   logo_url: string | null
+  // DEC-0007: separate business-verification / training-certification
+  // statuses for trust badges (TP-0804).
+  verification_status: string
+  certification_status: string
 }
 
 export interface PublicStoreSearchRow {
@@ -171,14 +184,21 @@ const PRODUCT_SELECT = `
          cat.slug AS category_slug, cat.names AS category_names,
          s.slug AS store_slug, s.name AS store_name,
          logo.secure_url AS store_logo_url,
-         img.image_url, img.image_kind
+         img.image_url, img.image_kind,
+         (SELECT count(*) FROM likes lk
+           WHERE lk.target_type = 'product' AND lk.target_id = p.id AND lk.deleted_at IS NULL) AS like_count,
+         (SELECT count(*) FROM comments cm
+           WHERE cm.target_type = 'product' AND cm.target_id = p.id
+             AND cm.deleted_at IS NULL AND cm.status = 'visible') AS comment_count
   ${PRODUCT_FROM}
 `
 
 /** ORDER BY for the public product list. When a text query is present the
  * default `newest` sort degrades to relevance (ts_rank) + recency — explicit
- * price sorts still win. `popular_placeholder` intentionally aliases `newest`
- * until engagement metrics exist (TODO-0051 — see module README). */
+ * price sorts still win. `popular` ranks by all-time engagement
+ * (likes + 2×saves + 2×comments, same weights as the trending collection),
+ * then recency. `popular_placeholder` is kept as a backward-compatible alias
+ * of `popular`. */
 function orderClause(sort: ProductSort, qPlaceholder: string | null): string {
   if (qPlaceholder !== null && sort !== 'price_asc' && sort !== 'price_desc') {
     return `ORDER BY ts_rank(
@@ -194,8 +214,16 @@ function orderClause(sort: ProductSort, qPlaceholder: string | null): string {
       return 'ORDER BY p.price_minor_units ASC, p.created_at DESC, p.id ASC'
     case 'price_desc':
       return 'ORDER BY p.price_minor_units DESC, p.created_at DESC, p.id ASC'
-    case 'newest':
+    case 'popular':
     case 'popular_placeholder':
+      return `ORDER BY (
+                (SELECT count(*) FROM likes l WHERE l.target_type = 'product' AND l.target_id = p.id AND l.deleted_at IS NULL)
+                + 2 * (SELECT count(*) FROM saves sv WHERE sv.target_type = 'product' AND sv.target_id = p.id AND sv.deleted_at IS NULL)
+                + 2 * (SELECT count(*) FROM comments c WHERE c.target_type = 'product' AND c.target_id = p.id
+                         AND c.deleted_at IS NULL AND c.status = 'visible')
+              ) DESC,
+              p.published_at DESC NULLS LAST, p.created_at DESC, p.id ASC`
+    case 'newest':
     default:
       return 'ORDER BY p.published_at DESC NULLS LAST, p.created_at DESC, p.id ASC'
   }
@@ -223,6 +251,8 @@ function mapProductRow(row: Record<string, unknown>): PublicProductRow {
     store_logo_url: (row.store_logo_url as string | null) ?? null,
     image_url: (row.image_url as string | null) ?? null,
     image_kind: (row.image_kind as string | null) ?? null,
+    like_count: Number(row.like_count ?? 0),
+    comment_count: Number(row.comment_count ?? 0),
   }
 }
 
@@ -279,6 +309,8 @@ function mapStoreSummaryRow(row: Record<string, unknown>): PublicStoreSummaryRow
     area: (row.area as string | null) ?? null,
     country: (row.country as string | null) ?? null,
     logo_url: (row.logo_url as string | null) ?? null,
+    verification_status: row.verification_status as string,
+    certification_status: row.certification_status as string,
   }
 }
 
@@ -305,6 +337,12 @@ function mapStoreGateRow(row: Record<string, unknown>): PublicStoreGateRow {
   }
 }
 
+export interface PublicStoreListRow extends PublicStoreSearchRow {
+  follower_count: number
+  city: string | null
+  area: string | null
+}
+
 export interface DiscoveryRepository {
   /** Public product browse. Returns an empty page (never an error) when the
    * category/store slug does not resolve to a public entity. */
@@ -321,12 +359,18 @@ export interface DiscoveryRepository {
   findPublicStoreBySlug(slug: string): Promise<PublicStoreGateRow | null>
   searchProducts(q: string, page: number, limit: number): Promise<{ items: PublicProductRow[]; total: number }>
   searchStores(q: string, page: number, limit: number): Promise<{ items: PublicStoreSearchRow[]; total: number }>
-  /** Collection rails. `trending` currently aliases the `new` ordering — a
-   * documented placeholder pending engagement signals (TODO-0051). */
+  /** Collection rails. `new` = published_at desc; `trending` = 14-day
+   * engagement score (likes + 2×saves + 2×comments) blended with freshness,
+   * falling back to recency when there is no engagement. */
   listCollectionProducts(kind: CollectionKind, limit: number): Promise<PublicProductRow[]>
+  /** Public store directory (main stores; sub-stores behind feature.substores). */
+  listPublicStores(options: { sort: 'popular' | 'new'; page: number; limit: number }): Promise<{ items: PublicStoreListRow[]; total: number }>
   /** Resolves a category slug to its id when it is publicly listable
    * (active, physical-goods, not services). Used for metrics bucketing. */
   findPublicCategoryIdBySlug(slug: string): Promise<string | null>
+  /** Distinct attribute keys flagged is_filterable anywhere in the taxonomy —
+   * the allow-list for public `attr[...]` product filters (TP-0603). */
+  listAllFilterableAttributeKeys(): Promise<string[]>
   getConfigValue(key: string): Promise<unknown>
   /** Fire-and-forget aggregate counter (date + category + counters only). */
   recordDiscoveryMetric(categoryId: string | null, noResult: boolean): Promise<void>
@@ -349,6 +393,11 @@ export function createDiscoveryRepository(pool: Pick<Pool, 'query'>): DiscoveryR
       clauses.push(`s.id = ${push(filters.storeId)}`)
     } else if (filters.storeSlug !== undefined) {
       clauses.push(`s.slug = ${push(filters.storeSlug)}`)
+    }
+
+    if (filters.followedBy !== undefined) {
+      clauses.push(`EXISTS (SELECT 1 FROM follows f
+        WHERE f.store_id = s.id AND f.user_id = ${push(filters.followedBy)} AND f.deleted_at IS NULL)`)
     }
 
     if (filters.categorySlug !== undefined) {
@@ -394,9 +443,30 @@ export function createDiscoveryRepository(pool: Pick<Pool, 'query'>): DiscoveryR
           @@ plainto_tsquery('simple', ${placeholder})
         OR p.name % ${placeholder}
       )`)
+      // Note: q placeholder must be returned for ORDER BY; attribute clauses
+      // are appended before this point so they never disturb it.
       return placeholder
     }
     return null
+  }
+
+  /** Appends attribute-equality clauses. Runs before the `q` clause so the
+   * returned text-query placeholder stays last in the params list. */
+  function buildAttributeFilters(
+    attributes: Record<string, string[]>,
+    clauses: string[],
+    params: unknown[],
+  ): void {
+    const push = (value: unknown) => {
+      params.push(value)
+      return `$${params.length}`
+    }
+    for (const [key, values] of Object.entries(attributes)) {
+      if (values.length === 0) continue
+      const keyPlaceholder = push(key)
+      const valuePlaceholders = values.map((v) => push(v)).join(', ')
+      clauses.push(`(p.attributes ->> ${keyPlaceholder}) IN (${valuePlaceholders})`)
+    }
   }
 
   async function runProductQuery(
@@ -405,6 +475,9 @@ export function createDiscoveryRepository(pool: Pick<Pool, 'query'>): DiscoveryR
     const clauses: string[] = []
     const params: unknown[] = []
     const qPlaceholder = buildProductFilters(filters, clauses, params)
+    if (filters.attributes !== undefined) {
+      buildAttributeFilters(filters.attributes, clauses, params)
+    }
     const where = clauses.length === 0 ? '' : `AND ${clauses.join('\n    AND ')}`
     const order = orderClause(filters.sort, qPlaceholder)
 
@@ -528,8 +601,10 @@ export function createDiscoveryRepository(pool: Pick<Pool, 'query'>): DiscoveryR
     async findPublicStoreSummary(storeId) {
       const result = await pool.query<Record<string, unknown>>(
         `SELECT s.slug, s.name, s.whatsapp_e164, s.city, s.area, s.country,
-                logo.secure_url AS logo_url
+                logo.secure_url AS logo_url,
+                v.verification_status, v.certification_status
          FROM stores s
+         JOIN vendors v ON v.id = s.vendor_id AND v.deleted_at IS NULL
          LEFT JOIN media_assets logo
            ON logo.id = s.logo_media_id
           AND logo.status = 'approved'
@@ -623,19 +698,71 @@ export function createDiscoveryRepository(pool: Pick<Pool, 'query'>): DiscoveryR
     },
 
     async listCollectionProducts(kind, limit) {
-      // 'trending' is an honest placeholder: identical to 'new' until
-      // engagement signals (likes, saves, inquiries) exist — TODO-0051.
-      // `popular_placeholder` sort aliases the same ordering for the same reason.
+      if (kind === 'new') {
+        const result = await pool.query<Record<string, unknown>>(
+          `${PRODUCT_SELECT}
+           ORDER BY p.published_at DESC NULLS LAST, p.created_at DESC, p.id ASC
+           LIMIT $1`,
+          [limit],
+        )
+        return result.rows.map(mapProductRow)
+      }
+      // Trending (FR-DISC-006/010): recent engagement blended with freshness
+      // so newer vendors still surface; ties fall back to recency.
       const result = await pool.query<Record<string, unknown>>(
         `${PRODUCT_SELECT}
-         ORDER BY p.published_at DESC NULLS LAST, p.created_at DESC, p.id ASC
+         ORDER BY (
+           (SELECT count(*) FROM likes l WHERE l.target_type = 'product' AND l.target_id = p.id
+              AND l.deleted_at IS NULL AND l.created_at > now() - interval '14 days')
+           + 2 * (SELECT count(*) FROM saves sv WHERE sv.target_type = 'product' AND sv.target_id = p.id
+              AND sv.deleted_at IS NULL AND sv.created_at > now() - interval '14 days')
+           + 2 * (SELECT count(*) FROM comments c WHERE c.target_type = 'product' AND c.target_id = p.id
+              AND c.deleted_at IS NULL AND c.status = 'visible' AND c.created_at > now() - interval '14 days')
+         ) / (1 + extract(epoch FROM (now() - COALESCE(p.published_at, p.created_at))) / 604800.0) DESC,
+         p.published_at DESC NULLS LAST, p.created_at DESC, p.id ASC
          LIMIT $1`,
         [limit],
-        // kind is accepted for API clarity; both collections share the
-        // placeholder ranking documented in the module README.
       )
-      void kind
       return result.rows.map(mapProductRow)
+    },
+
+    async listPublicStores(options) {
+      const substoresEnabled = await pool.query<{ value: unknown }>(
+        `SELECT value FROM platform_config WHERE key = 'feature.substores' LIMIT 1`,
+      )
+      const substores = substoresEnabled.rows[0]?.value === true
+      const from = `
+        FROM stores s
+        JOIN vendors v ON v.id = s.vendor_id AND v.deleted_at IS NULL AND v.status = 'active'
+        LEFT JOIN media_assets logo
+          ON logo.id = s.logo_media_id AND logo.status = 'approved' AND logo.deleted_at IS NULL
+        WHERE s.deleted_at IS NULL AND s.status = 'active'
+          AND (s.is_main OR $1::boolean)`
+      const countResult = await pool.query<{ count: string }>(`SELECT count(*)::text AS count ${from}`, [substores])
+      const order = options.sort === 'popular'
+        ? 'ORDER BY follower_count DESC, published_product_count DESC, s.created_at DESC, s.id ASC'
+        : 'ORDER BY s.created_at DESC, s.id ASC'
+      const itemsResult = await pool.query<Record<string, unknown>>(
+        `SELECT s.id, s.slug, s.name, s.description, s.is_main, s.created_at, s.city, s.area,
+                logo.secure_url AS logo_url,
+                (SELECT count(*) FROM products p
+                  WHERE p.store_id = s.id AND p.status = 'published' AND p.deleted_at IS NULL) AS published_product_count,
+                (SELECT count(*) FROM follows f
+                  WHERE f.store_id = s.id AND f.deleted_at IS NULL) AS follower_count
+         ${from}
+         ${order}
+         LIMIT $2 OFFSET $3`,
+        [substores, options.limit, (options.page - 1) * options.limit],
+      )
+      return {
+        items: itemsResult.rows.map((row) => ({
+          ...mapStoreSearchRow(row),
+          follower_count: Number(row.follower_count ?? 0),
+          city: (row.city as string | null) ?? null,
+          area: (row.area as string | null) ?? null,
+        })),
+        total: Number(countResult.rows[0]?.count ?? 0),
+      }
     },
 
     async findPublicCategoryIdBySlug(slug) {
@@ -646,6 +773,13 @@ export function createDiscoveryRepository(pool: Pick<Pool, 'query'>): DiscoveryR
         [slug],
       )
       return result.rows[0]?.id ?? null
+    },
+
+    async listAllFilterableAttributeKeys() {
+      const result = await pool.query<{ key: string }>(
+        `SELECT DISTINCT key FROM category_attribute_definitions WHERE is_filterable`,
+      )
+      return result.rows.map((row) => row.key)
     },
 
     async getConfigValue(key) {

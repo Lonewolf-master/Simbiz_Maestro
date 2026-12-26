@@ -55,7 +55,7 @@ target types keep caller-supplied UUIDs.
 | `USER_VIEWED_PRODUCT` | discovery `GET /products/:slugOrId` |
 | `USER_VIEWED_STORE` | vendor `GET /stores/:slug` |
 | `USER_SEARCHED_PRODUCT`, `SEARCH_RETURNED_NO_RESULTS` | discovery `/search` and `GET /products?q=` (properties: `result_count`, `search_type` — never query text) |
-| `USER_FOLLOWED_STORE`, `USER_LIKED_PRODUCT`, `USER_SAVED_PRODUCT`, `USER_COMMENTED`, `USER_SUBMITTED_REVIEW` | social creates (created-only, not idempotent replays) |
+| `USER_FOLLOWED_STORE`, `USER_LIKED_PRODUCT`, `USER_LIKED_POST`, `USER_SAVED_PRODUCT`, `USER_SAVED_POST`, `USER_COMMENTED`, `USER_SUBMITTED_REVIEW` | social creates (created-only, not idempotent replays); post targets resolve tenant via `posts → stores → vendors` |
 | `USER_CLICKED_WHATSAPP` | contact `POST /contact/click` (created clicks only; `channel: 'whatsapp'` — a click is never an inquiry or sale, DEC-0005) |
 | `VENDOR_CREATED_PRODUCT`, `VENDOR_PUBLISHED_PRODUCT`, `VENDOR_UPDATED_AVAILABILITY` | catalogue product create/publish/availability |
 | `VENDOR_CONFIRMED_SALE` | contact inquiry transition → `confirmed_sale` (vendor-attested, not verified) |

@@ -174,6 +174,39 @@ This document tracks decisions that have been identified but not yet approved. E
 
 ---
 
+### ODP-0011: Social Sign-In (Google)
+- **Date Identified**: 2026-12-26
+- **Title**: Whether to offer "Continue with Google" sign-in
+- **Status**: Open
+- **Context**: The earlier auth screens showed a "Continue with Google" button that only dispatched a browser event: no OAuth flow, provider configuration or account-linking rules exist. No SRS requirement or approved decision covers social sign-in. Under AGENTS.md rule 3, the button was removed on 2026-12-26 instead of being left as a non-working control.
+- **Options**:
+  1. **Email/phone + password only** (current): no new provider dependency.
+  2. **Add Google OAuth**: needs a provider set-up, account-linking rules for an existing email or phone, privacy notice updates and tests.
+- **Recommendation**: Keep option 1 for the pilot; reconsider when identity requirements are next reviewed.
+- **Authority Required**: Product Owner
+- **Impact**: `frontend/src/features/auth/AuthPages.tsx`, identity module, `03-interfaces/integrations.md`
+- **Deadline**: Before public launch
+- **Traceability**: UI brief (auth palette reference, §1); identity requirements; AGENTS.md §3
+
+---
+
+### ODP-0012: Media Moderation Operating Mode for the Pilot
+- **Date Identified**: 2026-12-26
+- **Title**: How uploaded media gets approved before it appears publicly
+- **Status**: Open
+- **Context**: Uploads (product photos, logos, avatars, post media) are stored `pending`. Only `approved` media can be linked publicly. The moderation API exists (`GET /admin/media`, `PATCH /admin/media/:id`, permission `media.moderate`), but there is **no admin screen** for it yet. `MEDIA_AUTO_APPROVE=true` bypasses the gate and is documented as dev/test only. As things stand, vendors see "awaiting review" on every new upload until a moderator acts through the API.
+- **Options**:
+  1. **Build a moderation queue screen** (pre-moderation, current rule).
+  2. **Auto-approve with post-moderation** for verified vendors during the pilot.
+  3. **Auto-approve in non-production only** (current documented rule), and accept the delay in production.
+- **Recommendation**: Option 1 before the pilot. Use option 3 for local demos.
+- **Authority Required**: Product Owner + Trust & Safety
+- **Impact**: media module, Studio product/branding uploads, composers, `06-operations/configuration.md`
+- **Deadline**: Before pilot vendor onboarding
+- **Traceability**: DEC-0016; moderation requirements (FR-0019); UI brief §1 (product image upload)
+
+---
+
 ## Decision Status Summary
 
 This table lists unresolved decisions only. Approved decisions have been moved to the [decision log](../00-governance/decision-log.md) as DEC-0017 (currency), DEC-0018 (retention), and DEC-0019 (capacity/SLA).
@@ -187,6 +220,8 @@ This table lists unresolved decisions only. Approved decisions have been moved t
 | ODP-0006 | Maps/Geolocation Service | Open | Before location-based discovery |
 | ODP-0009 | AI Provider Selection | Open | Before AI studio development |
 | ODP-0010 | Search Service Implementation | Open | Before discovery feed |
+| ODP-0011 | Social Sign-In (Google) | Open | Before public launch |
+| ODP-0012 | Media Moderation Operating Mode | Open | Before pilot onboarding |
 
 ---
 

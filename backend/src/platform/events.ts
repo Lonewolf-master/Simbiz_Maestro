@@ -62,8 +62,10 @@ export const EVENT_REGISTRY: Readonly<Record<string, EventRegistryEntry>> = {
   SEARCH_RETURNED_NO_RESULTS: { version: 1, description: 'Search produced no results; query trends may be aggregated.', emitted: true },
   USER_FOLLOWED_STORE: { version: 1, description: 'Authenticated user followed a store.', emitted: true },
   USER_LIKED_PRODUCT: { version: 1, description: 'Authenticated user liked a product.', emitted: true },
+  USER_LIKED_POST: { version: 1, description: 'Authenticated user liked a post.', emitted: true },
   USER_COMMENTED: { version: 1, description: 'User submitted an eligible comment.', emitted: true },
   USER_SAVED_PRODUCT: { version: 1, description: 'User saved a product.', emitted: true },
+  USER_SAVED_POST: { version: 1, description: 'User saved a post.', emitted: true },
   USER_SUBMITTED_REVIEW: { version: 1, description: 'User submitted a store/product review.', emitted: true },
   USER_CLICKED_WHATSAPP: { version: 1, description: 'User clicked a WhatsApp contact link; not a confirmed inquiry or sale.', emitted: true },
   VENDOR_CREATED_PRODUCT: { version: 1, description: 'Vendor created a product record.', emitted: true },
@@ -75,6 +77,7 @@ export const EVENT_REGISTRY: Readonly<Record<string, EventRegistryEntry>> = {
   AI_GENERATION_REQUESTED: { version: 1, description: 'Vendor requested AI content generation.', emitted: false },
   AI_GENERATION_COMPLETED: { version: 1, description: 'AI generation job completed.', emitted: false },
   MODERATION_ACTION_TAKEN: { version: 1, description: 'Moderator took an action.', emitted: false },
+  SOCIAL_ABUSE_SIGNAL: { version: 1, description: 'Anti-abuse heuristic fired (e.g. review reciprocity, BR-0019); a flag for moderation review, not a confirmed violation.', emitted: true },
 } as const
 
 export const EVENT_NAMES: readonly string[] = Object.keys(EVENT_REGISTRY)
@@ -242,6 +245,19 @@ async function resolveTargetTenant(
     const row = result.rows[0]
     return row === undefined ? { store_id: null, vendor_id: null } : { store_id: row.store_id, vendor_id: row.vendor_id }
   }
+  if (targetType === 'post') {
+    const result = await pool.query<{ store_id: string; vendor_id: string }>(
+      `SELECT s.id AS store_id, v.id AS vendor_id
+       FROM posts p
+       JOIN stores s ON s.id = p.store_id AND s.deleted_at IS NULL
+       JOIN vendors v ON v.id = s.vendor_id AND v.deleted_at IS NULL
+       WHERE p.id = $1 AND p.deleted_at IS NULL
+       LIMIT 1`,
+      [targetId],
+    )
+    const row = result.rows[0]
+    return row === undefined ? { store_id: null, vendor_id: null } : { store_id: row.store_id, vendor_id: row.vendor_id }
+  }
   return null
 }
 
@@ -331,7 +347,7 @@ export async function insertEvent(
   if (resolved !== null) {
     storeId = resolved.store_id
     vendorId = resolved.vendor_id
-  } else if (targetType === 'product' || targetType === 'store') {
+  } else if (targetType === 'product' || targetType === 'store' || targetType === 'post') {
     // Target supplied but unresolvable/deleted: do not trust client tenant ids.
     storeId = null
     vendorId = null

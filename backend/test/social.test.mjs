@@ -68,7 +68,7 @@ async function onboard(token, overrides = {}) {
   return api('POST', '/api/v1/vendor/onboarding', {
     token,
     body: {
-      business_name: `T8 Biz ${seq}`,
+      business_name: `T8 Biz ${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 8)}`,
       business_description: 'Test vendor business',
       consents: { terms_accepted: true },
       ...overrides,
@@ -91,7 +91,7 @@ async function setMinReviews(value) {
 /** Creates an active vendor + active store + one published product via SQL. */
 async function seedPublicProduct() {
   const { user: vendorUser, tokens: vendorTokens } = await registerAndLogin()
-  const created = await onboard(vendorTokens.access_token, { business_name: `T8 Store ${seq}` })
+  const created = await onboard(vendorTokens.access_token, { business_name: `T8 Store ${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 8)}` })
   assert.equal(created.status, 201, JSON.stringify(created.body))
   await setVendorStatus(created.body.vendor.id, 'active')
   const storeId = created.body.main_store.id
@@ -168,6 +168,20 @@ function dbTest(name, fn) {
   })
 }
 
+async function eventually(assertion, attempts = 20) {
+  let lastError
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    try {
+      await assertion()
+      return
+    } catch (error) {
+      lastError = error
+      await new Promise((resolve) => setTimeout(resolve, 25))
+    }
+  }
+  throw lastError
+}
+
 dbTest('follow toggle: auth required, uniqueness, public-store gate, notification', async () => {
   const seed = await seedPublicProduct()
   const { tokens } = await registerAndLogin()
@@ -240,13 +254,12 @@ dbTest('like/save toggle + uniqueness + auth; saved list private', async () => {
   assert.equal(likeDup.status, 200)
   assert.equal(likeDup.body.like_count, 1)
 
-  // 'post' target type is reserved/unsupported.
+  // 'post' target type is live (posts module); a non-post UUID is a 404.
   const postLike = await api('POST', '/api/v1/likes', {
     token: tokenA.access_token,
     body: { target_type: 'post', target_id: seed.productId },
   })
-  assert.equal(postLike.status, 400)
-  assert.equal(postLike.body.error.code, 'TARGET_UNSUPPORTED')
+  assert.equal(postLike.status, 404)
 
   const save = await api('PUT', '/api/v1/saves', {
     token: tokenA.access_token,
@@ -260,6 +273,12 @@ dbTest('like/save toggle + uniqueness + auth; saved list private', async () => {
   assert.equal(saved.body.items.length, 1)
   assert.equal(saved.body.items[0].product.slug, seed.productSlug)
   assert.equal(saved.body.items[0].folder, 'favorites')
+  // Card fields for the Saved screen (price, availability, primary image).
+  assert.equal(typeof saved.body.items[0].product.price_minor_units, 'number')
+  assert.equal(typeof saved.body.items[0].product.currency, 'string')
+  assert.equal(typeof saved.body.items[0].product.availability, 'string')
+  assert.ok('image_url' in saved.body.items[0].product)
+  assert.equal(typeof saved.body.items[0].product.listed, 'boolean')
 
   // Private: user B sees an empty list.
   const savedB = await api('GET', '/api/v1/users/me/saved', { token: tokenB.access_token })
@@ -308,6 +327,17 @@ dbTest('comments: CRUD, visibility default, author/moderator rules', async () =>
   assert.equal(list.body.items.length, 1)
   assert.equal(list.body.items[0].body, 'Great product!')
 
+  // Replies (0018) join the thread and stay out of the top-level list.
+  const reply = await api('POST', `/api/v1/comments/${commentId}/replies`, {
+    token: other.access_token,
+    body: { body: 'Agreed!' },
+  })
+  assert.equal(reply.status, 201, JSON.stringify(reply.body))
+  assert.equal(reply.body.parent_id, commentId)
+  const threaded = await api('GET', `/api/v1/products/${seed.productId}/comments`)
+  assert.equal(threaded.body.items.length, 1)
+  assert.equal(threaded.body.items[0].reply_count, 1)
+
   // Author edits body.
   const edited = await api('PATCH', `/api/v1/comments/${commentId}`, {
     token: author.access_token,
@@ -349,6 +379,9 @@ dbTest('comments: CRUD, visibility default, author/moderator rules', async () =>
   assert.equal(del.body.deleted, true)
   const after = await api('GET', `/api/v1/products/${seed.productId}/comments`)
   assert.equal(after.body.items.length, 0)
+  // Deleting the comment removed its reply too.
+  assert.equal((await api('GET', `/api/v1/comments/${commentId}/replies`)).status, 404)
+  assert.equal((await api('GET', `/api/v1/products/${seed.productId}/engagement`)).body.comment_count, 0)
 
   // Comment notification to vendor owner.
   const notif = await pool.query(
@@ -481,6 +514,111 @@ dbTest('reviews: product vs store separation, self-review block, threshold aggre
     [seed.vendorUser.id],
   )
   assert.ok(notif.rows[0].c >= 2, 'expected review notifications')
+})
+
+dbTest('social reports validate targets, audit intake, and rate-limit submissions', async () => {
+  const seed = await seedPublicProduct()
+  const { tokens: author } = await registerAndLogin()
+  const { tokens: reporter } = await registerAndLogin()
+
+  const comment = await api('POST', `/api/v1/products/${seed.productId}/comments`, {
+    token: author.access_token,
+    body: { body: 'Reportable comment' },
+  })
+  assert.equal(comment.status, 201, JSON.stringify(comment.body))
+
+  assert.equal((await api('POST', '/api/v1/reports', {
+    body: { target_type: 'comment', target_id: comment.body.id, reason: 'spam' },
+  })).status, 401)
+  assert.equal((await api('POST', '/api/v1/reports', {
+    token: reporter.access_token,
+    body: { target_type: 'product', target_id: comment.body.id, reason: 'spam' },
+  })).status, 400)
+  assert.equal((await api('POST', '/api/v1/reports', {
+    token: reporter.access_token,
+    body: { target_type: 'comment', target_id: '00000000-0000-0000-0000-000000000000', reason: 'spam' },
+  })).status, 404)
+  assert.equal((await api('POST', '/api/v1/reports', {
+    token: author.access_token,
+    body: { target_type: 'comment', target_id: comment.body.id, reason: 'spam' },
+  })).status, 400)
+
+  const reportedComment = await api('POST', '/api/v1/reports', {
+    token: reporter.access_token,
+    body: { target_type: 'comment', target_id: comment.body.id, reason: 'spam', details: 'Repeated promotion' },
+  })
+  assert.equal(reportedComment.status, 201, JSON.stringify(reportedComment.body))
+  assert.equal(reportedComment.body.target_type, 'comment')
+  const reportRow = await pool.query('SELECT target_type, reason FROM reports WHERE id = $1', [reportedComment.body.id])
+  assert.deepEqual(reportRow.rows[0], { target_type: 'comment', reason: 'spam' })
+  const auditRow = await pool.query('SELECT action, target_type, target_id FROM audit_log WHERE metadata ->> \'report_id\' = $1', [reportedComment.body.id])
+  assert.deepEqual(auditRow.rows[0], { action: 'social_content.reported', target_type: 'comment', target_id: comment.body.id })
+
+  const productReview = await api('POST', `/api/v1/products/${seed.productId}/reviews`, {
+    token: author.access_token,
+    body: { rating: 4 },
+  })
+  const storeReview = await api('POST', `/api/v1/stores/${seed.storeId}/reviews`, {
+    token: author.access_token,
+    body: { rating: 4 },
+  })
+  assert.equal(productReview.status, 201, JSON.stringify(productReview.body))
+  assert.equal(storeReview.status, 201, JSON.stringify(storeReview.body))
+  for (const [targetType, targetId] of [
+    ['product_review', productReview.body.id],
+    ['store_review', storeReview.body.id],
+  ]) {
+    const result = await api('POST', '/api/v1/reports', {
+      token: reporter.access_token,
+      body: { target_type: targetType, target_id: targetId, reason: 'misleading' },
+    })
+    assert.equal(result.status, 201, JSON.stringify(result.body))
+  }
+
+  // The limiter permits ten authenticated report attempts per IP/minute.
+  for (let index = 0; index < 4; index += 1) {
+    const result = await api('POST', '/api/v1/reports', {
+      token: reporter.access_token,
+      body: { target_type: 'comment', target_id: comment.body.id, reason: 'spam' },
+    })
+    assert.equal(result.status, 201, JSON.stringify(result.body))
+  }
+  const limited = await api('POST', '/api/v1/reports', {
+    token: reporter.access_token,
+    body: { target_type: 'comment', target_id: comment.body.id, reason: 'spam' },
+  })
+  assert.equal(limited.status, 429)
+})
+
+dbTest('reciprocal vendor reviews emit a flag-only social abuse signal', async () => {
+  const vendorA = await seedPublicProduct()
+  const vendorB = await seedPublicProduct()
+
+  const firstReview = await api('POST', `/api/v1/products/${vendorA.productId}/reviews`, {
+    token: vendorB.vendorTokens.access_token,
+    body: { rating: 4 },
+  })
+  assert.equal(firstReview.status, 201, JSON.stringify(firstReview.body))
+
+  const reciprocalReview = await api('POST', `/api/v1/products/${vendorB.productId}/reviews`, {
+    token: vendorA.vendorTokens.access_token,
+    body: { rating: 5 },
+  })
+  assert.equal(reciprocalReview.status, 201, JSON.stringify(reciprocalReview.body))
+  await eventually(async () => {
+    const event = await pool.query(
+      `SELECT event_name, actor_user_id, target_type, target_id, properties
+       FROM events WHERE event_name = 'SOCIAL_ABUSE_SIGNAL' AND target_id = $1`,
+      [reciprocalReview.body.id],
+    )
+    assert.deepEqual(event.rows[0], {
+      event_name: 'SOCIAL_ABUSE_SIGNAL',
+      actor_user_id: vendorA.vendorUser.id,
+      target_type: 'product_review',
+      target_id: reciprocalReview.body.id,
+      properties: { signal: 'review_reciprocity' },
+    })
+  })
 })
 
 dbTest('engagement endpoint shape + hidden product 404', async () => {
