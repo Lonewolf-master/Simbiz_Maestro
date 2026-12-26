@@ -501,12 +501,15 @@ export function requestMediaUploadTicket(input: {
   content_type: string
   bytes: number
   kind?: 'image' | 'video'
+  /** Video length measured in the browser; lets the API refuse a long video before upload. */
+  duration_sec?: number | null
 }): Promise<MediaUploadTicket> {
   return apiPost('/media/upload-url', {
     kind: input.kind ?? 'image',
     filename: input.filename,
     content_type: input.content_type,
     bytes: input.bytes,
+    ...(input.duration_sec !== undefined && input.duration_sec !== null ? { duration_sec: input.duration_sec } : {}),
     rights_confirmed: true,
   })
 }
@@ -537,25 +540,68 @@ export async function uploadProductImage(file: File, storeId: string): Promise<M
   return uploadMediaFile(file, storeId)
 }
 
+export interface UploadMediaOptions {
+  /** Video length measured in the browser, if known. */
+  durationSec?: number | null
+  /** Upload progress from 0 to 1 while the file is sent to the provider. */
+  onProgress?: (fraction: number) => void
+}
+
+/**
+ * Sends the file straight to the provider with the signed ticket fields.
+ * XMLHttpRequest rather than fetch, because only XHR reports upload progress.
+ * Cloudinary answers errors as `{ error: { message } }`; that text is shown.
+ */
+function postToProvider(url: string, params: Record<string, string>, file: File, onProgress?: (fraction: number) => void): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const form = new FormData()
+    for (const [key, value] of Object.entries(params)) form.append(key, value)
+    form.append('file', file)
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', url)
+    xhr.responseType = 'json'
+    if (onProgress) {
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total)
+      }
+    }
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress?.(1)
+        resolve()
+        return
+      }
+      const body = xhr.response as { error?: { message?: unknown } } | null
+      const detail = typeof body?.error?.message === 'string' ? body.error.message : `status ${xhr.status}`
+      reject(new Error(`Upload failed: ${detail}.`))
+    }
+    xhr.onerror = () => reject(new Error('Upload failed: check your connection and try again.'))
+    xhr.onabort = () => reject(new Error('Upload cancelled.'))
+    xhr.send(form)
+  })
+}
+
 /**
  * Uploads one media file (image or video) through the signed provider flow:
  * ticket → (cloudinary only) binary POST to upload_url → confirm → media row.
  * Returns the confirmed asset. The mock provider skips the binary step
  * (upload_url is null) exactly as its contract specifies.
  */
-export async function uploadMediaFile(file: File, storeId: string, kind: 'image' | 'video' = 'image'): Promise<MediaAsset> {
+export async function uploadMediaFile(
+  file: File,
+  storeId: string,
+  kind: 'image' | 'video' = 'image',
+  options: UploadMediaOptions = {},
+): Promise<MediaAsset> {
   const ticket = await requestMediaUploadTicket({
     filename: file.name,
     content_type: file.type,
     bytes: file.size,
     kind,
+    duration_sec: kind === 'video' ? options.durationSec ?? null : null,
   })
   if (ticket.upload_url !== null) {
-    const form = new FormData()
-    for (const [key, value] of Object.entries(ticket.params)) form.append(key, value)
-    form.append('file', file)
-    const response = await fetch(ticket.upload_url, { method: 'POST', body: form })
-    if (!response.ok) throw new Error(`Media upload failed (${response.status}).`)
+    await postToProvider(ticket.upload_url, ticket.params, file, options.onProgress)
   }
   const confirmed = await confirmMediaUpload(ticket.public_id, storeId, kind)
   return confirmed.media

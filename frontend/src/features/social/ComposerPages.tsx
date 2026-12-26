@@ -304,7 +304,7 @@ export function StatusComposerPage() {
             <>
               {item.kind === 'video' ? <video src={item.preview} className="status-canvas__media" autoPlay muted loop playsInline /> : <img src={item.preview} alt="" className="status-canvas__media" />}
               <div className={`status-canvas__badge status-canvas__badge--${item.state}`} role="status">
-                {item.state === 'uploading' ? 'Uploading…' : item.state === 'approved' ? 'Ready to share' : item.state === 'pending' ? 'Awaiting moderation — can’t be shared yet' : item.error ?? 'Upload failed'}
+                {item.state === 'uploading' ? (item.progress !== undefined && item.progress > 0 && item.progress < 1 ? `Uploading ${Math.round(item.progress * 100)}%` : 'Uploading…') : item.state === 'approved' ? 'Ready to share' : item.state === 'pending' ? 'Awaiting moderation — can’t be shared yet' : item.error ?? 'Upload failed'}
               </div>
             </>
           ) : (

@@ -579,6 +579,8 @@ export interface MediaUploadTicket {
   kind: 'image' | 'video'
   content_type: string
   max_bytes: number
+  /** Longest accepted video in seconds (video tickets only). */
+  max_duration_sec?: number
 }
 
 /** Converts a major-unit decimal string/number to API minor units. */

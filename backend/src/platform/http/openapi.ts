@@ -251,12 +251,12 @@ const bodies: Record<string, Schema> = {
 
   'POST /media/upload-url': obj({
     kind: { type: 'string', enum: ['image', 'video'] },
-    content_type: str,
+    content_type: { type: 'string', description: 'image/jpeg, image/png, image/webp, image/gif; video/mp4, video/webm, video/quicktime.' },
     filename: str,
-    bytes: int,
-    rights_confirmed: bool,
-    store_id: uuid,
-  }, ['kind', 'content_type']),
+    bytes: { type: 'integer', description: 'File size. Images up to MEDIA_MAX_UPLOAD_BYTES (10 MB default); videos up to 100 MB.' },
+    duration_sec: { type: 'number', description: 'Optional video length measured by the client. Over the limit returns 400 VIDEO_TOO_LONG before any upload; confirm re-checks the length the provider measured.' },
+    rights_confirmed: { type: 'boolean', description: 'Must be true: the uploader holds the rights to the media.' },
+  }, ['kind', 'content_type', 'filename', 'bytes', 'rights_confirmed']),
   'POST /media/confirm': obj({
     public_id: str,
     kind: { type: 'string', enum: ['image', 'video'] },
@@ -310,6 +310,8 @@ const descriptions: Record<string, string> = {
   'POST /vendor/onboarding': 'Creates an active vendor account and its main store. The store starts as pending until a super admin approves it (DEC-0034).',
   'POST /vendor/stores': 'Creates a store in pending status; a super admin must approve it before it can be used.',
   'PATCH /vendor/stores/{id}': 'Updates the store profile and visibility. Vendors cannot change status (403 STORE_STATUS_ADMIN_ONLY); visibility can change only while the store is active (409 STORE_NOT_ACTIVE).',
+  'POST /media/upload-url': 'Issues a signed upload ticket. With Cloudinary the client POSTs the file with `params` to `upload_url` (the signature also fixes the allowed formats); with the mock provider `upload_url` is null and no upload happens. Video tickets carry `max_duration_sec` (30 by default, MEDIA_MAX_VIDEO_SECONDS). 400 VIDEO_TOO_LONG when a declared duration_sec is over the limit (DEC-0037).',
+  'POST /media/confirm': 'Registers an uploaded asset after verifying it with the provider (Cloudinary signed `explicit` call, which also measures video length). Only public ids issued by this API are accepted (404 UPLOAD_NOT_FOUND otherwise). A video longer than the limit is deleted from the provider and refused with 400 VIDEO_TOO_LONG; a Cloudinary video whose length cannot be read is refused with 400 VIDEO_DURATION_UNKNOWN. The asset is stored pending, or approved when MEDIA_AUTO_APPROVE=true (development only).',
   'DELETE /vendor/stores/{id}': 'Soft-deletes the store and its products once confirm_name matches the store name. Posts and statuses disappear with it. Cannot be undone from the app.',
   'GET /vendor/analytics/insights': 'Studio dashboard data: a zero-filled daily series (store visits, product views, WhatsApp chats, likes, saves, comments, reviews, inquiries, new and lost followers, follower total), totals for this and the previous window, the views → chats → inquiries → confirmed sales funnel, the ratings distribution and catalogue health. Tenant-scoped; requires analytics.own_view.',
   'PUT /stores/{id}/follow': 'Follow a public store. The owner of the store cannot follow it (403 FOLLOW_NOT_ALLOWED).',

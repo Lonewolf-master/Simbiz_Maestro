@@ -2,6 +2,29 @@
 
 This is an append-only work log for implementation and delivery-document changes. It helps a later agent resume without assuming that uncommitted work was merged. The canonical task list is [`implementation-todo.md`](implementation-todo.md); current setup instructions and required reading order are in [`README.md`](README.md).
 
+## 2026-12-26 — Cloudinary upload pipeline connected; 30-second video limit
+
+Follows the product owner's request to connect Cloudinary for testing (DEC-0037, FR-0182, FR-0183, NFR-0078).
+
+- **Root cause.** No upload had ever been confirmed against Cloudinary. The server checked uploads through the Admin
+  API with an upload-style signature, which the Admin API rejects (401), so every confirm failed. It now uses the
+  signed Upload API `explicit` call, which also reports the measured video length and has no hourly limit.
+- **Video length.** Post and status videos are at most 30 seconds (`MEDIA_MAX_VIDEO_SECONDS`). The composer refuses a
+  longer video before uploading when the browser can read its length; the API checks Cloudinary's measured length at
+  confirm and deletes a rejected file from Cloudinary. Migration `0021` stores lengths to the millisecond (the
+  integer column refused Cloudinary's fractional values).
+- **Hardening.** Tickets sign the allowed formats, so Cloudinary refuses other files; only ids from the API's own
+  folder can be confirmed.
+- **Frontend.** Upload progress, Cloudinary's error text on failure, and the limits stated in the drop zone. Fixed the
+  composer uploading every file twice in development (the upload started inside a React state updater).
+- **Testing setup.** `MEDIA_AUTO_APPROVE=true` in the local `.env` so uploads can be published without a moderation
+  screen (ODP-0012 stays **Open**). Production-readiness items are listed in DEC-0037 as **Deferred**.
+- **Verification:** backend `npm test` 104/104 (8 new offline Cloudinary tests, 1 new integration test); typecheck,
+  lint and module-boundary check pass; frontend typecheck and lint pass. Against the real account: image and 4.9 s
+  video confirmed; 32.9 s video refused and deleted; PNG sent as a video refused by Cloudinary. In the app: a post with
+  a photo and a video published, a video status shared and played, a product photo uploaded, a 33 s MP4 refused in
+  the browser before upload. Test data and test files were removed afterwards.
+
 ## 2026-12-26 — "SiMBBiZ" spelling and a wordmark-only logo
 
 Follows the product owner's ninth review (DEC-0036, NFR-0076, NFR-0077).

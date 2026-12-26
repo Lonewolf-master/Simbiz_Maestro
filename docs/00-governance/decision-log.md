@@ -607,6 +607,29 @@ This log records all approved product and architectural decisions for the Local 
 - **Affected Code**: `frontend/src/components/Wordmark.tsx`, `frontend/public/brand/simbbiz-wordmark.svg`, `frontend/src/styles/app.css`; `frontend/src/app/AppShell.tsx`; `frontend/src/features/auth/AuthPages.tsx`; `frontend/src/features/vendor/StudioLayout.tsx`; `frontend/src/components/Navigation.tsx`; `frontend/index.html`; `frontend/vite.config.ts`; user-facing text across `frontend/src/features/`; `backend/src/modules/contact/contact.controller.ts`; `backend/src/app.ts`; `backend/src/platform/http/openapi.ts`; project docs
 - **Traceability**: NFR-0076; NFR-0077; DEC-0026; DEC-0035
 
+### DEC-0037: Cloudinary Upload Pipeline Connected; 30-Second Video Limit
+- **Date**: 2026-12-26
+- **Title**: Connect the signed Cloudinary upload flow for testing so images and videos persist, and limit post and status videos to 30 seconds
+- **Status**: Confirmed (connect for testing; 30-second limit). **Proposed**: the implementation choices marked below. **Deferred**: the production-readiness items listed below. **Open**: ODP-0012 (moderation operating mode) is unchanged
+- **Context**: The product owner asked for the Cloudinary pipeline to be connected with the credentials in `backend/.env`, for testing, so that image and video uploads persist and every operation that depends on an upload works. Post and status videos are limited to 30 seconds for now. The PO noted that more is needed before production. Investigation found that no upload had ever been confirmed against Cloudinary: the server verified uploads through the Admin API using an upload-style signature, which the Admin API rejects (401; it needs HTTP Basic auth). In addition, `media_assets.duration_sec` was an integer column, so the fractional durations Cloudinary reports could not be stored.
+- **Decision**:
+  1. **Verification** uses Cloudinary's signed Upload API `explicit` call (`type=upload`; `media_metadata=true` for video). It is signed like an upload, returns 404 for a missing asset, reports the measured video duration, and is not subject to the Admin API's hourly limit. **Proposed** (implementation choice).
+  2. **30-second limit** for videos (posts and statuses; products take no video). The composer reads the video's length in the browser and refuses a longer file before uploading. The API refuses a declared length over the limit at `upload-url` and, authoritatively, refuses at `confirm` when Cloudinary's measured length is over the limit; the rejected file is deleted from Cloudinary. Setting `MEDIA_MAX_VIDEO_SECONDS` (default 30). **Proposed**: 0.5 s tolerance, so a clip a phone shows as 0:30 (often 30.0–30.4 s) is accepted.
+  3. **Hardening, Proposed**: upload tickets sign `allowed_formats` (images jpg/png/webp/gif, videos mp4/webm/mov), so Cloudinary itself refuses other files; `confirm` accepts only public ids under the API's own folder (`simbiz/`); a Cloudinary video whose length cannot be read is refused.
+  4. **Storage**: migration `0021` changes `media_assets.duration_sec` to `numeric(8,3)` (exact lengths, needed at the limit).
+  5. **Frontend**: uploads show progress; Cloudinary's error text is shown when an upload fails; the drop zone states the limits. The composer upload queue started each upload inside a React state updater, which React runs twice in development (StrictMode), so every picked file was uploaded and registered twice; uploads now start outside the updater.
+  6. **Moderation for testing**: `MEDIA_AUTO_APPROVE=true` is set in the local development `.env` so uploads can be attached and published while there is no moderation screen. This does not decide ODP-0012, which remains **Open**; production keeps the flag unset.
+- **Deferred to production readiness** (not part of this change):
+  - Moderation screen or post-moderation policy (ODP-0012); `MEDIA_AUTO_APPROVE` off.
+  - Delivery transformations: `f_auto,q_auto` and sized thumbnails for images; MP4/H.264 delivery or eager transcoding for MOV/HEVC phone videos, which not every browser plays; video posters.
+  - Cleanup of orphaned uploads (files uploaded but never confirmed, and tickets that expire unused), for example a scheduled job or upload webhooks.
+  - Binding each ticket to its uploader (e.g. a signed tag or context checked at confirm) and per-user upload quotas.
+  - Credential rotation and secret storage outside `.env`; monitoring of Cloudinary plan limits (file size, transformations, bandwidth).
+  - Removing leftover development rows whose `res.cloudinary.com` URLs point to no file (written by older test runs before tests had their own database).
+- **Authority**: Product Owner (request, 2026-12-26); Proposed items by the implementing agent, pending approval
+- **Affected Code**: `backend/src/modules/media/media.provider.ts`, `media.controller.ts`, `index.ts`; `backend/src/platform/config/config.ts`; `backend/src/platform/http/openapi.ts`; `backend/db/migrations/0021_media_duration_precision.{up,down}.sql`; `backend/test/media-cloudinary.test.mjs`, `backend/test/media.test.mjs`; `frontend/src/features/api.ts`, `frontend/src/features/types.ts`; `frontend/src/features/social/use-media-uploads.ts`, `MediaPickers.tsx`, `ComposerPages.tsx`; `backend/.env.example`
+- **Traceability**: FR-0182; FR-0183; NFR-0078; DEC-0016; ODP-0012; SRS FR-MEDIA-005
+
 ---
 
 ## Decision Index
@@ -649,6 +672,7 @@ This log records all approved product and architectural decisions for the Local 
 | DEC-0034 | Store Approval by Super Admin, Vendor Draft/Publish Only, Owner Deletion | Confirmed (defaults Proposed, deletion 2FA Open) | 2026-12-26 |
 | DEC-0035 | Fox Bright Theme, Owner-Only Controls Removed, Studio Insights Dashboard | Confirmed (naming, defaults and sample shares Proposed; source tracking Deferred) | 2026-12-26 |
 | DEC-0036 | Brand Spelling "SiMBBiZ" and a Wordmark-Only Logo | Confirmed (Righteous as the match and unchanged identifiers Proposed) | 2026-12-26 |
+| DEC-0037 | Cloudinary Upload Pipeline Connected; 30-Second Video Limit | Confirmed (implementation choices Proposed; production items Deferred; ODP-0012 Open) | 2026-12-26 |
 
 ---
 

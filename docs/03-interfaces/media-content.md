@@ -747,24 +747,35 @@ WHERE r.media_id IS NULL
 ### 11.1 Implemented flow
 
 1. `POST /api/v1/media/upload-url` (authenticated, 30/min **per user**) —
-   body `{kind:'image', filename, content_type, bytes, rights_confirmed:true}`.
-   `rights_confirmed` is mandatory (SRS FR-MEDIA-005); `kind` accepts only
-   `'image'` (video deferred); `content_type` limited to
-   `image/jpeg|png|webp|gif`; `bytes` capped by `MEDIA_MAX_UPLOAD_BYTES`
-   (default 10 MiB). Returns `{provider, public_id, upload_url, params,
-   expires_at}` where `params` are the Cloudinary signed-upload fields
-   (`timestamp`, `public_id`, `api_key`, `signature`, `cloud_name`).
+   body `{kind, filename, content_type, bytes, duration_sec?, rights_confirmed:true}`.
+   `rights_confirmed` is mandatory (SRS FR-MEDIA-005). `kind` is `'image'`
+   (`image/jpeg|png|webp|gif`, up to `MEDIA_MAX_UPLOAD_BYTES`, default 10 MiB)
+   or `'video'` (`video/mp4|webm|quicktime`, up to 100 MiB, at most
+   `MEDIA_MAX_VIDEO_SECONDS`, default 30 s; DEC-0037). An optional
+   client-measured `duration_sec` over the limit fails here with
+   `400 VIDEO_TOO_LONG` before any upload. Returns `{provider, public_id,
+   upload_url, params, expires_at, max_bytes, max_duration_sec?}` where
+   `params` are the Cloudinary signed-upload fields (`allowed_formats`,
+   `timestamp`, `public_id`, `api_key`, `signature`, `cloud_name`); the signed
+   `allowed_formats` makes Cloudinary refuse any other file type.
    **The API secret is never sent to clients.**
 2. Client POSTs the binary **directly to Cloudinary**
-   (`https://api.cloudinary.com/v1_1/{cloud}/image/upload`) as
+   (`https://api.cloudinary.com/v1_1/{cloud}/{image|video}/upload`) as
    `multipart/form-data` with `file` + the returned `params`. No binary ever
    touches this API or PostgreSQL.
-3. `POST /api/v1/media/confirm` — body `{public_id, store_id?}`. The server
-   verifies the asset exists via the Cloudinary Admin API (signed GET on
-   `resources/image/upload`), then inserts `media_assets` with
+3. `POST /api/v1/media/confirm` — body `{public_id, kind?, store_id?}`. Only
+   public ids under the provider's own folder (`simbiz/`, or `mock/`) are
+   accepted. The server verifies the asset with Cloudinary's signed Upload API
+   `explicit` call (`type=upload`, plus `media_metadata=true` for video), which
+   returns 404 for a missing asset and reports the measured video duration
+   (DEC-0037). A video over the limit (0.5 s tolerance) is deleted from
+   Cloudinary and refused with `400 VIDEO_TOO_LONG`; a Cloudinary video with
+   no readable length is refused with `400 VIDEO_DURATION_UNKNOWN`. The
+   server then inserts `media_assets` with
    `status='pending'` (or `'approved'` when `MEDIA_AUTO_APPROVE=true`, a
    dev/test flag — production default is moderation-gated),
-   `rights_attested=true`, and provider `secure_url`/dimensions/size.
+   `rights_attested=true`, and provider `secure_url`/dimensions/size/duration
+   (`duration_sec numeric(8,3)`, migration `0021`).
    Duplicate `public_id` → `409 MEDIA_ALREADY_REGISTERED`.
 4. Moderation: `GET /api/v1/admin/media?status=pending` and
    `PATCH /api/v1/admin/media/:id` `{action:'approve'|'reject', reason?}`
@@ -785,7 +796,11 @@ WHERE r.media_id IS NULL
   `CloudinaryProvider`: zero-dependency signed uploads using `node:crypto`
   SHA-1 (`SHA1(sorted key=value params + api_secret)` — Cloudinary's
   documented signature scheme). The `cloudinary` npm SDK was deliberately not
-  added; signed params + Admin API lookup + destroy cover the flow.
+  added; signed upload params, the signed `explicit` lookup and destroy cover
+  the flow. (Until DEC-0037 the lookup used the Admin API with an upload-style
+  signature, which the Admin API rejects with 401, so no upload could be
+  confirmed. The Admin API also has an hourly rate limit that `explicit` does
+  not.)
 - Credentials absent → `MockMediaProvider` (**non-production only**;
   `NODE_ENV=production` refuses it). The mock issues tickets and fabricates
   metadata in memory — no binaries, no network. Its rows are labeled
