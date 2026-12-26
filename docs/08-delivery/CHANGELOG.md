@@ -2,6 +2,19 @@
 
 This is an append-only work log for implementation and delivery-document changes. It helps a later agent resume without assuming that uncommitted work was merged. The canonical task list is [`implementation-todo.md`](implementation-todo.md); current setup instructions and required reading order are in [`README.md`](README.md).
 
+## 2026-12-26 — Guest access and borderless desktop auth
+
+Follows the product owner's third review and the SRS rule that accounts are optional (AC-0011 anonymous browsing,
+AC-0014 social actions need an account). Traceability: FR-0173 and NFR-0068 in `docs/00-governance/traceability.md`.
+
+- **Guests:** the app opens on Home. Signed-out visitors see a **Sign in** button in place of the profile avatar,
+  a Sign in tab in the bottom bar, and a short sign-in prompt in the desktop sidebar. The member-only items
+  (Notifications, Saved, Profile, Vendor studio) appear only after sign-in. Member-only actions (like, follow,
+  save, comment, create) still lead to sign-in.
+- **Continue as guest** on sign in and sign up returns to the public page the visitor came from, or Home.
+- **Auth on desktop:** the form card's border, background and shadow are removed; the content sits centred.
+- Copy: the sign-in subtitle no longer says "chat with vendors" (business-only, DEC-0024).
+
 ## 2026-12-26 — Second review: store page on phones, 20% panel, comment replies
 
 Follows the product owner's second review. The traceability rows are FR-0170 (updated), NFR-0067 and FR-0172 under

@@ -8,7 +8,7 @@
  */
 
 import { useEffect, useState, type FormEvent } from 'react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Icon, type IconName } from '../components/icons.tsx'
 import { OfflineBanner } from '../components/Feedback.tsx'
@@ -216,7 +216,6 @@ export function AppShell() {
   const unread = useUnreadCount()
   const [createOpen, setCreateOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
-  const navigate = useNavigate()
 
   useEffect(() => {
     window.scrollTo({ top: 0 })
@@ -233,30 +232,35 @@ export function AppShell() {
   const immersive = IMMERSIVE_PREFIXES.some((prefix) => path.startsWith(prefix))
   const studio = path.startsWith(STUDIO_PREFIX) && path !== '/vendor/onboarding'
 
+  // Accounts are optional (AC-0011): guests browse freely and only see
+  // member-only destinations once signed in.
+  const guest = status === 'anonymous'
+  const member = status === 'authenticated'
+  const signInState = { from: `${path}${location.search}` }
+
   const primary: NavItem[] = [
     { to: '/', label: 'Home', icon: 'home', end: true },
     { to: '/explore', label: 'Explore', icon: 'compass' },
     { to: '/reels', label: 'Reels', icon: 'play' },
     { to: '/updates', label: 'Updates', icon: 'circle-dashed' },
-    { to: '/notifications', label: 'Notifications', icon: 'bell', badge: unread },
+    ...(member ? [{ to: '/notifications', label: 'Notifications', icon: 'bell' as IconName, badge: unread }] : []),
   ]
   const secondary: NavItem[] = [
     { to: '/saved', label: 'Saved', icon: 'bookmark' },
     { to: '/account', label: 'Profile', icon: 'user' },
   ]
 
-  const openAvatar = () => {
-    if (status !== 'authenticated') {
-      navigate('/auth/sign-in', { state: { from: path } })
-      return
-    }
-    setMenuOpen(true)
-  }
-
-  const avatar = (
-    <button type="button" className="avatar-btn" aria-label="Account menu" aria-haspopup="dialog" onClick={openAvatar}>
-      <Avatar name={status === 'authenticated' ? user?.display_name : null} src={user?.avatar_url ?? null} size={34} />
+  // While the session restores, hold the slot so the header does not jump.
+  const account = member ? (
+    <button type="button" className="avatar-btn" aria-label="Account menu" aria-haspopup="dialog" onClick={() => setMenuOpen(true)}>
+      <Avatar name={user?.display_name} src={user?.avatar_url ?? null} size={34} />
     </button>
+  ) : guest ? (
+    <Link to="/auth/sign-in" state={signInState} className="btn btn--secondary btn--sm shell-top__sign-in">
+      Sign in
+    </Link>
+  ) : (
+    <span className="shell-top__account-slot" aria-hidden="true" />
   )
 
   if (studio) {
@@ -289,6 +293,16 @@ export function AppShell() {
           <span>Create</span>
         </button>
         <div className="side-nav__divider" />
+        {guest ? (
+          <div className="side-nav__guest">
+            <p>Sign in to follow stores, save products and join the conversation.</p>
+            <Link to="/auth/sign-in" state={signInState} className="btn btn--secondary btn--md btn--block" title="Sign in">
+              <Icon name="user" size={18} /><span className="side-nav__label">Sign in</span>
+            </Link>
+            <Link to="/auth/sign-up" state={signInState} className="side-nav__guest-link">Create an account</Link>
+          </div>
+        ) : null}
+        {member ? (
         <nav className="side-nav__group" aria-label="Your space">
           <span className="side-nav__caption">You</span>
           {secondary.map((item) => (
@@ -304,6 +318,7 @@ export function AppShell() {
             </NavLink>
           ) : null}
         </nav>
+        ) : null}
       </aside>
 
       <div className="shell-body">
@@ -316,11 +331,13 @@ export function AppShell() {
             <NavLink to="/search" className="top-icon top-icon--mobile" aria-label="Search">
               <Icon name="search" size={21} />
             </NavLink>
-            <NavLink to="/notifications" className={({ isActive }) => `top-icon${isActive ? ' active' : ''}`} aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}>
-              <Icon name="bell" size={21} />
-              {unread > 0 ? <span className="count-badge" aria-hidden="true">{unread > 99 ? '99+' : unread}</span> : null}
-            </NavLink>
-            {avatar}
+            {member ? (
+              <NavLink to="/notifications" className={({ isActive }) => `top-icon${isActive ? ' active' : ''}`} aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}>
+                <Icon name="bell" size={21} />
+                {unread > 0 ? <span className="count-badge" aria-hidden="true">{unread > 99 ? '99+' : unread}</span> : null}
+              </NavLink>
+            ) : null}
+            {account}
           </div>
         </header>
         <main id="main" className="shell-main" tabIndex={-1}>
@@ -343,9 +360,15 @@ export function AppShell() {
         <NavLink to="/updates" className={({ isActive }) => `bottom-bar__item${isActive ? ' active' : ''}`}>
           <Icon name="circle-dashed" size={22} /><span>Updates</span>
         </NavLink>
-        <NavLink to="/account" className={({ isActive }) => `bottom-bar__item${isActive ? ' active' : ''}`}>
-          <Icon name="user" size={22} /><span>Profile</span>
-        </NavLink>
+        {guest ? (
+          <NavLink to="/auth/sign-in" state={signInState} className="bottom-bar__item">
+            <Icon name="user" size={22} /><span>Sign in</span>
+          </NavLink>
+        ) : (
+          <NavLink to="/account" className={({ isActive }) => `bottom-bar__item${isActive ? ' active' : ''}`}>
+            <Icon name="user" size={22} /><span>Profile</span>
+          </NavLink>
+        )}
       </nav>
 
       <CreateSheet open={createOpen} onClose={() => setCreateOpen(false)} />

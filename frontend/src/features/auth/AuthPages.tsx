@@ -16,7 +16,7 @@ import { useAuth } from '../../app/auth-context.ts'
 
 const COPY = {
   signInTitle: 'Welcome back',
-  signInSubtitle: 'Sign in to save products and chat with vendors.',
+  signInSubtitle: 'Sign in to save products, follow stores and join the conversation.',
   identifierLabel: 'Email or phone',
   identifierPlaceholder: 'you@example.com or +237 6XX XX XX XX',
   passwordLabel: 'Password',
@@ -62,9 +62,12 @@ const COPY = {
   resetSuccessBody: 'Your password has been changed. Sign in with your new password.',
   resetMissingToken: 'This reset link is missing its token. Request a new one.',
   genericError: 'Something went wrong. Please try again.',
+  continueAsGuest: 'Continue as guest',
+  guestNote: 'Browse, search and contact stores without an account.',
+  or: 'or',
 } as const
 
-function AuthScreen({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
+function AuthScreen({ title, subtitle, children, guest = false }: { title: string; subtitle: string; children: ReactNode; guest?: boolean }) {
   return (
     <main className="auth-page">
       <div className="auth-content" role="region" aria-label={title}>
@@ -75,8 +78,34 @@ function AuthScreen({ title, subtitle, children }: { title: string; subtitle: st
         <h1>{title}</h1>
         <p className="auth-sub">{subtitle}</p>
         {children}
+        {guest ? <GuestOption /> : null}
       </div>
     </main>
+  )
+}
+
+/**
+ * Accounts are optional (AC-0011: anonymous browsing; AC-0014: only social
+ * actions need an account). Guests return to the page they came from when it
+ * is public, otherwise to Home.
+ */
+const MEMBER_ONLY_PREFIXES = ['/account', '/saved', '/notifications', '/create', '/vendor', '/admin']
+
+function GuestOption() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const state = location.state as { from?: string } | null
+  const query = new URLSearchParams(location.search).get('from')
+  const from = isSafePath(state?.from) ? state.from : isSafePath(query) ? query : null
+  const target = from !== null && !MEMBER_ONLY_PREFIXES.some((prefix) => from.startsWith(prefix)) ? from : '/'
+  return (
+    <div className="auth-guest">
+      <div className="auth-divider" role="separator"><span>{COPY.or}</span></div>
+      <Button variant="secondary" size="lg" block onClick={() => navigate(target, { replace: true })}>
+        {COPY.continueAsGuest}
+      </Button>
+      <p className="auth-guest__note">{COPY.guestNote}</p>
+    </div>
   )
 }
 
@@ -146,7 +175,7 @@ export function SignInPage() {
   }
 
   return (
-    <AuthScreen title={COPY.signInTitle} subtitle={COPY.signInSubtitle}>
+    <AuthScreen title={COPY.signInTitle} subtitle={COPY.signInSubtitle} guest>
       <form className="stack" style={{ gap: '1rem' }} onSubmit={submit}>
         <Input
           label={COPY.identifierLabel}
@@ -221,7 +250,7 @@ export function SignUpPage() {
   }
 
   return (
-    <AuthScreen title={COPY.signUpTitle} subtitle={COPY.signUpSubtitle}>
+    <AuthScreen title={COPY.signUpTitle} subtitle={COPY.signUpSubtitle} guest>
       <form className="stack" style={{ gap: '1rem' }} onSubmit={submit}>
         <Input
           label={COPY.displayNameLabel}

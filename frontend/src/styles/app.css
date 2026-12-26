@@ -327,6 +327,24 @@
   .shell-main { padding: 0 var(--space-8) var(--space-12); }
 }
 
+/* Guests: a sign-in prompt replaces the member-only "You" section. */
+.side-nav__guest { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-2); }
+.side-nav__guest p { color: var(--color-text-muted); font-size: var(--text-xs); line-height: 1.5; }
+.side-nav__guest .btn { gap: var(--space-2); }
+.side-nav__guest-link { color: var(--color-text-muted); font-size: var(--text-xs); font-weight: var(--weight-semibold); text-align: center; }
+.side-nav__guest-link:hover { color: var(--color-text); }
+.shell-top__sign-in { margin-left: var(--space-1); padding-inline: var(--space-4); }
+.shell-top__account-slot { display: inline-block; width: 34px; height: 34px; }
+@media (min-width: 768px) and (max-width: 1199px) {
+  /* Icon rail: the guest prompt collapses to the sign-in icon button. */
+  .side-nav__guest p,
+  .side-nav__guest-link { display: none; }
+  .side-nav__guest .btn { width: 48px; height: 48px; margin: 0 auto; padding: 0; border-radius: 16px; }
+}
+@media (min-width: 1200px) {
+  .side-nav__guest { padding: var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-md); }
+}
+
 /* Full-bleed viewers (reels, statuses) hide all chrome */
 .shell--immersive { display: block; }
 .shell--immersive .shell-nav,
@@ -3300,15 +3318,17 @@ button.settings-row { width: 100%; border: 0; background: none; color: inherit; 
 }
 .password-toggle:hover { background: var(--color-surface-hover); color: var(--color-text); }
 .password-toggle:focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 1px; }
+.auth-guest { display: flex; flex-direction: column; gap: var(--space-3); }
+.auth-divider { display: flex; align-items: center; gap: var(--space-3); color: var(--color-text-faint); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.08em; }
+.auth-divider::before,
+.auth-divider::after { content: ""; flex: 1; height: 1px; background: var(--color-border); }
+.auth-guest__note { color: var(--color-text-muted); font-size: var(--text-xs); text-align: center; }
 @media (min-width: 768px) {
-  .auth-page { place-items: center; }
-  .auth-content {
-    padding: var(--space-8);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius-xl);
-    background: var(--color-surface);
-    box-shadow: var(--shadow-lg);
-  }
+  /* Desktop: no card. The form sits centred on the page, borderless. */
+  .auth-page { place-items: center; padding-block: var(--space-10); }
+  .auth-content { width: min(100%, 24rem); gap: var(--space-5); }
+  .auth-content h1 { font-size: var(--text-3xl, 2rem); }
+  .auth-content .auth-sub { margin-top: calc(var(--space-4) * -1); font-size: var(--text-md); }
 }
 
 /* ==========================================================================
