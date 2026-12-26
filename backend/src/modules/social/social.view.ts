@@ -53,6 +53,8 @@ export function commentView(row: CommentRow) {
     target_id: row.target_id,
     body: row.body,
     status: row.status,
+    parent_id: row.parent_id,
+    reply_count: row.reply_count,
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
   }

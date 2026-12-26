@@ -87,6 +87,8 @@ export function postCommentView(row: PostCommentRow) {
     author: { user_id: row.user_id, display_name: row.author_name },
     body: row.body,
     status: row.status,
+    parent_id: null,
+    reply_count: row.reply_count,
     created_at: row.created_at.toISOString(),
     updated_at: row.updated_at.toISOString(),
   }

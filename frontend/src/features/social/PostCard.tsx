@@ -6,20 +6,16 @@
  * viewer's like/save state is batched once per feed via `useEngagementState`.
  */
 
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon } from '../../components/icons.tsx'
 import { Avatar } from '../../components/ui.tsx'
 import { compactNumber, timeAgo } from '../../components/format.ts'
 import { Drawer } from '../../components/Modal.tsx'
 import { useToast } from '../../components/toast-context.ts'
-import { useAuth } from '../../app/auth-context.ts'
-import { useInfiniteFeed } from '../../app/use-infinite-feed.ts'
-import { InfiniteSentinel } from '../../app/infinite.tsx'
-import { queryClient } from '../../app/query.ts'
-import { ApiError } from '../../app/api.ts'
 import { createPostComment, listPostComments } from '../api.ts'
-import type { Post, PostComment } from '../types.ts'
+import type { Post } from '../types.ts'
+import { CommentThread } from './CommentThread.tsx'
 import { useEngagementState, useEngagementToggle } from './engagement.ts'
 import { sharePost, useRequireAuth } from './post-actions.ts'
 
@@ -147,7 +143,7 @@ export function PostCard({ post, state }: { post: Post; state: Engagement }) {
         postId={post.id}
         open={commentsOpen}
         onClose={() => setCommentsOpen(false)}
-        onPosted={() => setCommentDelta((value) => value + 1)}
+        onCountChange={(delta) => setCommentDelta((value) => value + delta)}
       />
     </article>
   )
@@ -179,87 +175,28 @@ export function PostFeedSkeleton({ count = 3 }: { count?: number }) {
   )
 }
 
-/** Comments live in a sheet so feeds stay scannable; paginated. */
+/** Comments live in a side panel / sheet so feeds stay scannable; threaded. */
 export function PostCommentsSheet({
   postId,
   open,
   onClose,
-  onPosted,
+  onCountChange,
 }: {
   postId: string
   open: boolean
   onClose: () => void
-  onPosted?: () => void
+  onCountChange?: (delta: number) => void
 }) {
-  const { status } = useAuth()
-  const { toast } = useToast()
-  const requireAuth = useRequireAuth()
-  const [draft, setDraft] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [posted, setPosted] = useState<PostComment[]>([])
-  const queryKey = ['posts', postId, 'comments'] as const
-  const comments = useInfiniteFeed<PostComment>({
-    queryKey,
-    fetchPage: (page) => listPostComments(postId, page, 20),
-    enabled: open,
-  })
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault()
-    const body = draft.trim()
-    if (body === '' || busy || !requireAuth()) return
-    setBusy(true)
-    try {
-      const { comment } = await createPostComment(postId, body)
-      setPosted((list) => [...list, comment])
-      setDraft('')
-      onPosted?.()
-      void queryClient.invalidateQueries({ queryKey })
-    } catch (error) {
-      toast(error instanceof ApiError ? error.message : 'Could not post your comment.', 'error')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const known = new Set(comments.items.map((comment) => comment.id))
-  const all = [...comments.items, ...posted.filter((comment) => !known.has(comment.id))]
-
   return (
-    <Drawer open={open} onClose={onClose} title="Comments" side="responsive" className="comments-sheet">
-      <div className="comments">
-        {comments.isPending ? (
-          <p className="text-muted text-sm">Loading comments…</p>
-        ) : all.length === 0 ? (
-          <p className="text-muted text-sm comments__empty">No comments yet. Ask the store a question or share what you think.</p>
-        ) : (
-          <ul className="comments__list">
-            {all.map((comment) => (
-              <li key={comment.id} className="comment">
-                <Avatar name={comment.author.display_name} size={32} />
-                <div className="comment__main">
-                  <p className="comment__meta"><strong>{comment.author.display_name ?? 'Shopper'}</strong> <span>{timeAgo(comment.created_at)}</span></p>
-                  <p className="comment__body">{comment.body}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-        <InfiniteSentinel hasNextPage={comments.hasNextPage} isFetchingNextPage={comments.isFetchingNextPage} fetchNextPage={comments.fetchNextPage} label="Older comments" />
-      </div>
-      <form className="comment-form" onSubmit={submit}>
-        <input
-          className="field__control"
-          value={draft}
-          maxLength={1000}
-          onChange={(event) => setDraft(event.target.value)}
-          placeholder={status === 'authenticated' ? 'Add a comment…' : 'Sign in to comment'}
-          aria-label="Add a comment"
-        />
-        <button type="submit" className="btn btn--primary btn--md" disabled={busy || draft.trim() === ''} aria-label="Post comment">
-          <Icon name="send" size={16} />
-        </button>
-      </form>
+    <Drawer open={open} onClose={onClose} title="Comments" side="responsive" className="thread-drawer">
+      <CommentThread
+        queryKey={['posts', postId, 'comments']}
+        fetchPage={(page) => listPostComments(postId, page, 20)}
+        createComment={async (body) => (await createPostComment(postId, body)).comment}
+        enabled={open}
+        emptyText="No comments yet. Ask the store a question or share what you think."
+        onCountChange={onCountChange}
+      />
     </Drawer>
   )
 }

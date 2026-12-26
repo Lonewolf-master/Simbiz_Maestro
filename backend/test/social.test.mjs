@@ -327,6 +327,17 @@ dbTest('comments: CRUD, visibility default, author/moderator rules', async () =>
   assert.equal(list.body.items.length, 1)
   assert.equal(list.body.items[0].body, 'Great product!')
 
+  // Replies (0018) join the thread and stay out of the top-level list.
+  const reply = await api('POST', `/api/v1/comments/${commentId}/replies`, {
+    token: other.access_token,
+    body: { body: 'Agreed!' },
+  })
+  assert.equal(reply.status, 201, JSON.stringify(reply.body))
+  assert.equal(reply.body.parent_id, commentId)
+  const threaded = await api('GET', `/api/v1/products/${seed.productId}/comments`)
+  assert.equal(threaded.body.items.length, 1)
+  assert.equal(threaded.body.items[0].reply_count, 1)
+
   // Author edits body.
   const edited = await api('PATCH', `/api/v1/comments/${commentId}`, {
     token: author.access_token,
@@ -368,6 +379,9 @@ dbTest('comments: CRUD, visibility default, author/moderator rules', async () =>
   assert.equal(del.body.deleted, true)
   const after = await api('GET', `/api/v1/products/${seed.productId}/comments`)
   assert.equal(after.body.items.length, 0)
+  // Deleting the comment removed its reply too.
+  assert.equal((await api('GET', `/api/v1/comments/${commentId}/replies`)).status, 404)
+  assert.equal((await api('GET', `/api/v1/products/${seed.productId}/engagement`)).body.comment_count, 0)
 
   // Comment notification to vendor owner.
   const notif = await pool.query(

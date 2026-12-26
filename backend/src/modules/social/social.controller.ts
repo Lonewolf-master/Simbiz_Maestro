@@ -119,6 +119,30 @@ export function createSocialController(deps: SocialControllerDeps) {
   }
 
   /**
+   * Resolves the thread a reply joins: the visible top-level comment for
+   * `id` (a reply resolves to its own parent), plus the public target it
+   * sits on. Null when any part is missing or not public — callers answer
+   * 404 so nothing leaks about hidden content.
+   */
+  async function resolveThread(id: string) {
+    const comment = await repository.findComment(id)
+    if (comment === null || comment.status !== 'visible') return null
+    const root = comment.parent_id === null ? comment : await repository.findComment(comment.parent_id)
+    if (root === null || root.status !== 'visible') return null
+    if (root.target_type === 'product') {
+      const product = await repository.findPublicProduct(root.target_id)
+      if (product === null) return null
+      return { comment, root, storeId: product.store_id, link: `/product/${product.slug}` }
+    }
+    if (root.target_type === 'post') {
+      const post = await repository.findPublicPost(root.target_id)
+      if (post === null) return null
+      return { comment, root, storeId: post.store_id, link: '/updates' }
+    }
+    return null
+  }
+
+  /**
    * BR-0019 reciprocity flag (TP-0805): when the reviewer is themselves a
    * vendor owner and the reviewed store's vendor owner has previously
    * reviewed the reviewer's catalogue, emit SOCIAL_ABUSE_SIGNAL for the
@@ -510,6 +534,83 @@ export function createSocialController(deps: SocialControllerDeps) {
         dedupeSeed: `product_comment:${product.id}`,
       })
       response.status(201).json(created === null ? { id: commentId } : commentView(created))
+    },
+
+    async listReplies(request: Request, response: Response) {
+      const commentId = String(request.params.id ?? '')
+      if (!isValidUuid(commentId)) {
+        sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
+        return
+      }
+      const thread = await resolveThread(commentId)
+      if (thread === null) {
+        sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
+        return
+      }
+      const paging = parsePageParams(request)
+      if (paging === null) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'page/limit are invalid.', request.requestId)
+        return
+      }
+      const { items, total } = await repository.listReplies(thread.root.id, paging.page, paging.limit)
+      response.status(200).json({
+        items: items.map(commentView),
+        pagination: pageInfo(paging.page, paging.limit, total),
+      })
+    },
+
+    async createReply(request: Request, response: Response) {
+      const auth = request.auth
+      if (auth === undefined) {
+        sendApiError(response, 401, 'UNAUTHORIZED', 'Authentication is required.', request.requestId)
+        return
+      }
+      const commentId = String(request.params.id ?? '')
+      if (!isValidUuid(commentId)) {
+        sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
+        return
+      }
+      const thread = await resolveThread(commentId)
+      if (thread === null) {
+        sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
+        return
+      }
+      const text = boundedString(bodyOf(request).body, COMMENT_BODY_MAX_LENGTH)
+      if (text === null) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', `body must be a non-empty string up to ${COMMENT_BODY_MAX_LENGTH} characters.`, request.requestId)
+        return
+      }
+      const { root, comment } = thread
+      const replyId = await repository.createComment(auth.userId, root.target_type, root.target_id, text, root.id)
+      track(auth.userId, {
+        event_name: 'USER_COMMENTED',
+        target_type: root.target_type,
+        target_id: root.target_id,
+      })
+      // Tell the people being answered: the thread starter and, when replying
+      // to a reply, that reply's author. Never the replier themselves.
+      const recipients = new Set([root.user_id, comment.user_id])
+      recipients.delete(auth.userId)
+      const excerpt = text.length > 140 ? `${text.slice(0, 139)}…` : text
+      for (const userId of recipients) {
+        await repository.insertNotification({
+          userId,
+          type: 'comment.reply_created',
+          title: { en: 'New reply to your comment', fr: 'Nouvelle réponse à votre commentaire' },
+          body: { en: excerpt, fr: excerpt },
+          link: thread.link,
+          dedupeSeed: `comment_reply:${root.id}:${auth.userId}`,
+        })
+      }
+      await notifyVendorOwner(thread.storeId, auth.userId, {
+        type: root.target_type === 'product' ? 'product.comment_created' : 'post_comment',
+        title: { en: 'New comment', fr: 'Nouveau commentaire' },
+        body: { en: excerpt, fr: excerpt },
+        link: thread.link,
+        dedupeSeed: `${root.target_type}_comment:${root.target_id}`,
+      })
+      const created = await repository.findComment(replyId)
+      response.status(201).json(created === null ? { id: replyId } : commentView(created))
     },
 
     async updateComment(request: Request, response: Response) {

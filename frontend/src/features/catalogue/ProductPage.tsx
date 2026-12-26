@@ -435,6 +435,7 @@ export function ProductPage() {
             <CommentsSection
               productId={product.id}
               commentCount={engagement?.comment_count ?? null}
+              onChanged={refreshEngagement}
               initialOpen={(location.state as { openComments?: boolean } | null)?.openComments === true}
             />
             <ReviewsSection target="product" targetId={product.id} />

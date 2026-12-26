@@ -80,7 +80,7 @@ export function StorePage() {
 
   if (storeQuery.isPending) {
     return (
-      <div className="page store-page">
+      <div className="store-page">
         <div className="store-hero store-hero--loading shimmer" aria-hidden="true" />
         <ProductGridSkeleton count={8} />
       </div>
@@ -89,7 +89,7 @@ export function StorePage() {
   if (storeQuery.isError) {
     const notFound = storeQuery.error instanceof ApiError && storeQuery.error.status === 404
     return (
-      <div className="page store-page">
+      <div className="store-page">
         {notFound ? (
           <EmptyBlock
             icon="store"
@@ -163,7 +163,7 @@ function Storefront({ store }: { store: PublicStore }) {
   const logo = <Avatar name={store.name} src={store.branding.logo_url} size={88} ring={ring} className="store-hero__logo" />
 
   return (
-    <div className="page store-page">
+    <div className="store-page">
       <section className="store-hero" aria-labelledby="store-name">
         <div className="store-hero__cover">
           {store.branding.banner_url ? <img src={store.branding.banner_url} alt="" /> : null}

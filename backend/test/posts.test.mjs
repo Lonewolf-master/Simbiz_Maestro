@@ -316,6 +316,77 @@ dbTest('post comments: auth required, create, vendor-owner notification', async 
   assert.ok(notif.rows[0].c >= 1, 'expected post_comment notification for vendor owner')
 })
 
+dbTest('comment replies: one-level threads on posts, notifications, cascade delete', async () => {
+  const { token: vendorToken, storeId } = await seedActiveStore()
+  const imageId = await insertMediaAsset({ storeId, kind: 'image' })
+  const created = await api('POST', `/api/v1/vendor/stores/${storeId}/posts`, {
+    token: vendorToken,
+    body: { body: `T16 replies ${seq}`, media_ids: [imageId] },
+  })
+  assert.equal(created.status, 201)
+  const postId = created.body.post.id
+  const { user: authorUser, tokens: author } = await registerAndLogin()
+  const { tokens: replier } = await registerAndLogin()
+
+  const root = await api('POST', `/api/v1/posts/${postId}/comments`, {
+    token: author.access_token,
+    body: { body: 'Does it come in blue?' },
+  })
+  assert.equal(root.status, 201, JSON.stringify(root.body))
+  const rootId = root.body.comment.id
+
+  // Replying needs an account.
+  assert.equal((await api('POST', `/api/v1/comments/${rootId}/replies`, { body: { body: 'hi' } })).status, 401)
+
+  const reply = await api('POST', `/api/v1/comments/${rootId}/replies`, {
+    token: replier.access_token,
+    body: { body: 'Yes, I bought the blue one.' },
+  })
+  assert.equal(reply.status, 201, JSON.stringify(reply.body))
+  assert.equal(reply.body.parent_id, rootId)
+  assert.equal(reply.body.target_type, 'post')
+
+  // A reply to a reply joins the same top-level thread.
+  const nested = await api('POST', `/api/v1/comments/${reply.body.id}/replies`, {
+    token: author.access_token,
+    body: { body: 'Thanks!' },
+  })
+  assert.equal(nested.status, 201, JSON.stringify(nested.body))
+  assert.equal(nested.body.parent_id, rootId)
+
+  // Validation and unknown parents.
+  assert.equal((await api('POST', `/api/v1/comments/${rootId}/replies`, {
+    token: replier.access_token,
+    body: { body: '  ' },
+  })).status, 400)
+  assert.equal((await api('POST', '/api/v1/comments/00000000-0000-4000-8000-000000000000/replies', {
+    token: replier.access_token,
+    body: { body: 'hello' },
+  })).status, 404)
+
+  // The post list holds top-level comments only, with a reply count.
+  const list = await api('GET', `/api/v1/posts/${postId}/comments`)
+  assert.equal(list.body.items.length, 1)
+  assert.equal(list.body.items[0].reply_count, 2)
+
+  const replies = await api('GET', `/api/v1/comments/${rootId}/replies`)
+  assert.equal(replies.status, 200)
+  assert.deepEqual(replies.body.items.map((item) => item.body), ['Yes, I bought the blue one.', 'Thanks!'])
+  assert.equal(replies.body.pagination.total, 2)
+
+  // The thread starter is told about the reply.
+  const notif = await pool.query(
+    `SELECT count(*)::int AS c FROM notifications WHERE user_id = $1 AND type = 'comment.reply_created'`,
+    [authorUser.id],
+  )
+  assert.ok(notif.rows[0].c >= 1, 'expected comment.reply_created notification')
+
+  // Deleting the top-level comment removes its thread.
+  assert.equal((await api('DELETE', `/api/v1/comments/${rootId}`, { token: author.access_token })).status, 200)
+  assert.equal((await api('GET', `/api/v1/comments/${rootId}/replies`)).status, 404)
+  assert.equal((await api('GET', `/api/v1/posts/${postId}/comments`)).body.items.length, 0)
+})
+
 dbTest('post engagement: like/save target_type=post via social endpoints', async () => {
   const { token, storeId } = await seedActiveStore()
   const { tokens: fanTokens } = await registerAndLogin()

@@ -88,6 +88,10 @@ export interface CommentRow {
   target_id: string
   body: string
   status: CommentStatus
+  /** Top-level comment this reply belongs to; null for top-level comments. */
+  parent_id: string | null
+  /** Visible replies under a top-level comment; 0 for replies. */
+  reply_count: number
   created_at: Date
   updated_at: Date
 }
@@ -144,10 +148,19 @@ function mapCommentRow(row: Record<string, unknown>): CommentRow {
     target_id: row.target_id as string,
     body: row.body as string,
     status: row.status as CommentStatus,
+    parent_id: (row.parent_id as string | null) ?? null,
+    reply_count: Number(row.reply_count ?? 0),
     created_at: row.created_at as Date,
     updated_at: row.updated_at as Date,
   }
 }
+
+/** Visible, non-deleted replies under comment `c`. */
+const REPLY_COUNT_SQL = `(SELECT count(*) FROM comments r
+  WHERE r.parent_id = c.id AND r.status = 'visible' AND r.deleted_at IS NULL)::int AS reply_count`
+
+const COMMENT_SELECT = `c.id, c.user_id, c.target_type, c.target_id, c.body, c.status, c.parent_id,
+  c.created_at, c.updated_at, u.display_name AS author_name, ${REPLY_COUNT_SQL}`
 
 function mapReviewRow(row: Record<string, unknown>): ReviewRow {
   return {
@@ -191,7 +204,9 @@ export interface SocialRepository {
   saveCount(targetType: string, targetId: string): Promise<number>
 
   listComments(targetType: string, targetId: string, page: number, limit: number): Promise<{ items: CommentRow[]; total: number }>
-  createComment(userId: string, targetType: string, targetId: string, body: string): Promise<string>
+  createComment(userId: string, targetType: string, targetId: string, body: string, parentId?: string | null): Promise<string>
+  /** Visible replies of a top-level comment, oldest first. */
+  listReplies(parentId: string, page: number, limit: number): Promise<{ items: CommentRow[]; total: number }>
   findComment(id: string): Promise<CommentRow | null>
   updateCommentBody(id: string, body: string): Promise<void>
   setCommentStatus(id: string, status: CommentStatus): Promise<void>
@@ -573,7 +588,8 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
     },
 
     async listComments(targetType, targetId, page, limit) {
-      const where = `WHERE c.target_type = $1 AND c.target_id = $2
+      // Top-level comments only; replies are read per thread (0018).
+      const where = `WHERE c.target_type = $1 AND c.target_id = $2 AND c.parent_id IS NULL
                      AND c.status = 'visible' AND c.deleted_at IS NULL`
       const params: unknown[] = [targetType, targetId]
       const countResult = await pool.query<{ count: string }>(
@@ -583,8 +599,7 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
       const total = Number(countResult.rows[0]?.count ?? 0)
       params.push(limit, (page - 1) * limit)
       const itemsResult = await pool.query<Record<string, unknown>>(
-        `SELECT c.id, c.user_id, c.target_type, c.target_id, c.body, c.status,
-                c.created_at, c.updated_at, u.display_name AS author_name
+        `SELECT ${COMMENT_SELECT}
          FROM comments c
          LEFT JOIN users u ON u.id = c.user_id AND u.deleted_at IS NULL
          ${where}
@@ -595,12 +610,30 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
       return { total, items: itemsResult.rows.map(mapCommentRow) }
     },
 
-    async createComment(userId, targetType, targetId, body) {
+    async listReplies(parentId, page, limit) {
+      const where = `WHERE c.parent_id = $1 AND c.status = 'visible' AND c.deleted_at IS NULL`
+      const countResult = await pool.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM comments c ${where}`,
+        [parentId],
+      )
+      const itemsResult = await pool.query<Record<string, unknown>>(
+        `SELECT ${COMMENT_SELECT}
+         FROM comments c
+         LEFT JOIN users u ON u.id = c.user_id AND u.deleted_at IS NULL
+         ${where}
+         ORDER BY c.created_at ASC, c.id ASC
+         LIMIT $2 OFFSET $3`,
+        [parentId, limit, (page - 1) * limit],
+      )
+      return { total: Number(countResult.rows[0]?.count ?? 0), items: itemsResult.rows.map(mapCommentRow) }
+    },
+
+    async createComment(userId, targetType, targetId, body, parentId = null) {
       const result = await pool.query<{ id: string }>(
-        `INSERT INTO comments (user_id, target_type, target_id, body)
-         VALUES ($1, $2, $3, $4)
+        `INSERT INTO comments (user_id, target_type, target_id, body, parent_id)
+         VALUES ($1, $2, $3, $4, $5)
          RETURNING id`,
-        [userId, targetType, targetId, body],
+        [userId, targetType, targetId, body, parentId],
       )
       const id = result.rows[0]?.id
       if (id === undefined) throw new Error('comment insert returned no id')
@@ -609,8 +642,7 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
 
     async findComment(id) {
       const result = await pool.query<Record<string, unknown>>(
-        `SELECT c.id, c.user_id, c.target_type, c.target_id, c.body, c.status,
-                c.created_at, c.updated_at, u.display_name AS author_name
+        `SELECT ${COMMENT_SELECT}
          FROM comments c
          LEFT JOIN users u ON u.id = c.user_id AND u.deleted_at IS NULL
          WHERE c.id = $1 AND c.deleted_at IS NULL
@@ -637,7 +669,9 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
 
     async softDeleteComment(id) {
       await pool.query(
-        `UPDATE comments SET deleted_at = now() WHERE id = $1 AND deleted_at IS NULL`,
+        // Deleting a top-level comment removes its thread too (0018).
+        `UPDATE comments SET deleted_at = now()
+         WHERE (id = $1 OR parent_id = $1) AND deleted_at IS NULL`,
         [id],
       )
     },

@@ -14,7 +14,8 @@ export interface SocialRouterDeps {
  * - Follows: PUT/DELETE /stores/:id/follow, GET /users/me/following
  * - Likes:   POST/DELETE /likes {target_type,target_id}
  * - Saves:   PUT/DELETE /saves {target_type,target_id[,folder]}, GET /users/me/saved
- * - Comments: GET/POST /products/:id/comments, PATCH/DELETE /comments/:id
+ * - Comments: GET/POST /products/:id/comments, PATCH/DELETE /comments/:id,
+ *   GET/POST /comments/:id/replies
  * - Reviews: GET/POST /products|stores/:id/reviews,
  *            PUT/DELETE /products|stores/:id/reviews/:reviewId
  * - Engagement: GET /products|stores/:id/engagement (public counts)
@@ -66,6 +67,9 @@ export function createSocialRouter(deps: SocialRouterDeps) {
   // reports/moderation actions are Wave K).
   router.get('/products/:id/comments', controller.listComments)
   router.post('/products/:id/comments', ...engageGuard(controller.createComment))
+  // One-level reply threads (0018): replies join the top-level comment.
+  router.get('/comments/:id/replies', controller.listReplies)
+  router.post('/comments/:id/replies', ...engageGuard(controller.createReply))
   router.patch('/comments/:id', authGuard, engageLimiter('social-engage'), controller.updateComment)
   router.delete('/comments/:id', authGuard, engageLimiter('social-engage'), controller.deleteComment)
 

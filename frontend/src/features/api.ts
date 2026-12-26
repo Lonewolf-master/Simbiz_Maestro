@@ -245,6 +245,16 @@ export function deleteProductComment(commentId: string): Promise<{ deleted: bool
   return apiDelete(`/comments/${encodeURIComponent(commentId)}`)
 }
 
+/** Replies of a comment's thread, oldest first (product and post comments). */
+export function listCommentReplies(commentId: string, page = 1, limit = 20): Promise<SocialCommentsPage> {
+  return apiGet(`/comments/${encodeURIComponent(commentId)}/replies${qs({ page, limit })}`)
+}
+
+/** Replies to any comment; replies to a reply join the same top-level thread. */
+export function createCommentReply(commentId: string, body: string): Promise<SocialComment> {
+  return apiPost(`/comments/${encodeURIComponent(commentId)}/replies`, { body })
+}
+
 export interface ReviewInput {
   rating: number
   title?: string | null

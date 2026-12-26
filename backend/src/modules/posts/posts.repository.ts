@@ -69,6 +69,8 @@ export interface PostCommentRow {
   author_name: string | null
   body: string
   status: string
+  /** Visible replies under this top-level comment (0018). */
+  reply_count: number
   created_at: Date
   updated_at: Date
 }
@@ -523,11 +525,15 @@ export function createPostsRepository(pool: Pick<Pool, 'query' | 'connect'>): Po
     },
 
     async listComments(postId, page, limit) {
-      const where = `WHERE c.target_type = 'post' AND c.target_id = $1
+      // Top-level comments only; replies are read per thread via
+      // GET /comments/:id/replies (social module, 0018).
+      const where = `WHERE c.target_type = 'post' AND c.target_id = $1 AND c.parent_id IS NULL
         AND c.deleted_at IS NULL AND c.status = 'visible'`
       const result = await pool.query<Record<string, unknown>>(
         `SELECT c.id, c.user_id, u.display_name AS author_name, c.body, c.status,
-                c.created_at, c.updated_at
+                c.created_at, c.updated_at,
+                (SELECT count(*) FROM comments r WHERE r.parent_id = c.id
+                   AND r.status = 'visible' AND r.deleted_at IS NULL)::int AS reply_count
          FROM comments c
          LEFT JOIN users u ON u.id = c.user_id
          ${where}
@@ -546,6 +552,7 @@ export function createPostsRepository(pool: Pick<Pool, 'query' | 'connect'>): Po
           author_name: (row.author_name as string | null) ?? null,
           body: row.body as string,
           status: row.status as string,
+          reply_count: Number(row.reply_count ?? 0),
           created_at: row.created_at as Date,
           updated_at: row.updated_at as Date,
         })),

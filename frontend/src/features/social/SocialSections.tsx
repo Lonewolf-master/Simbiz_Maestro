@@ -11,7 +11,7 @@
  * and rely on idempotent POST/DELETE for correctness.
  */
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Avatar } from '../../components/ui.tsx'
 import { Button } from '../../components/Button.tsx'
@@ -24,23 +24,22 @@ import { useToast } from '../../components/toast-context.ts'
 import { ApiError } from '../../app/api.ts'
 import { useAuth } from '../../app/auth-context.ts'
 import { useEngagementState, useEngagementToggle } from './engagement.ts'
+import { CommentThread } from './CommentThread.tsx'
 import {
   createProductComment,
   createProductReview,
   createStoreReview,
-  deleteProductComment,
   deleteProductReview,
   deleteStoreReview,
   listProductComments,
   listProductReviews,
   listStoreReviews,
-  updateProductComment,
   updateProductReview,
   updateStoreReview,
   reportSocialContent,
   type SocialReportTargetType,
 } from '../api.ts'
-import type { SocialComment, SocialReview, SocialReviewsPage } from '../types.ts'
+import type { SocialReview, SocialReviewsPage } from '../types.ts'
 
 const COPY = {
   like: 'Like',
@@ -103,15 +102,6 @@ function signInPath(from: string): string {
   return `/auth/sign-in?from=${encodeURIComponent(from)}`
 }
 
-/** Shared TikTok-style half-sheet for product conversation and reviews. */
-function EngagementSheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
-  return (
-    <Drawer open={open} onClose={onClose} title={title} side="responsive" className="engagement-drawer">
-      <section className="engagement-sheet" aria-label={title}>{children}</section>
-    </Drawer>
-  )
-}
-
 function ReportContentButton({ targetType, targetId }: { targetType: SocialReportTargetType; targetId: string }) {
   const navigate = useNavigate()
   const { status } = useAuth()
@@ -147,7 +137,7 @@ function ReportContentButton({ targetType, targetId }: { targetType: SocialRepor
 
   return (
     <>
-      <Button variant="ghost" size="sm" onClick={show}>{COPY.report}</Button>
+      <button type="button" onClick={show}>{COPY.report}</button>
       <Modal
         open={open}
         onClose={() => { if (!busy) setOpen(false) }}
@@ -251,157 +241,41 @@ export function FollowButton({
 
 /* ---------- Comments ---------- */
 
-interface CommentDraft {
-  id: string | null
-  body: string
-}
-
 export function CommentsSection({
   productId,
   commentCount = null,
   initialOpen = false,
+  onChanged,
 }: {
   productId: string
   commentCount?: number | null
   initialOpen?: boolean
+  /** Called after comments or replies change, e.g. to refresh counts. */
+  onChanged?: () => void
 }) {
-  const navigate = useNavigate()
-  const { toast } = useToast()
-  const { status, user } = useAuth()
-  const [items, setItems] = useState<SocialComment[] | null>(null)
-  const [hasNext, setHasNext] = useState(false)
-  const [page, setPage] = useState(1)
-  const [error, setError] = useState<unknown>(null)
-  const [draft, setDraft] = useState<CommentDraft | null>(null)
-  const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState(initialOpen)
-
-  const load = useCallback(
-    (targetPage: number, append: boolean) => {
-      return listProductComments(productId, { page: targetPage, limit: 10 })
-        .then((data) => {
-          setItems((prev) => (append && prev ? [...prev, ...data.items] : data.items))
-          setHasNext(data.pagination.has_next)
-          setPage(targetPage)
-          setError(null)
-        })
-        .catch((err: unknown) => setError(err))
-    },
-    [productId],
-  )
-
-  useEffect(() => {
-    if (!open) return
-    let cancelled = false
-    listProductComments(productId, { page: 1, limit: 10 })
-      .then((data) => {
-        if (cancelled) return
-        setItems(data.items)
-        setHasNext(data.pagination.has_next)
-        setPage(1)
-        setError(null)
-      })
-      .catch((err: unknown) => { if (!cancelled) setError(err) })
-    return () => { cancelled = true }
-  }, [productId, open])
-
-  const reload = useCallback(() => { void load(1, false) }, [load])
-
-  const submit = async () => {
-    if (!draft || draft.body.trim() === '' || busy) return
-    if (status === 'anonymous') {
-      navigate(signInPath(window.location.pathname))
-      return
-    }
-    setBusy(true)
-    try {
-      if (draft.id === null) {
-        await createProductComment(productId, draft.body.trim())
-        toast('Comment posted.', 'success')
-      } else {
-        await updateProductComment(draft.id, draft.body.trim())
-        toast('Comment updated.', 'success')
-      }
-      setDraft(null)
-      reload()
-    } catch (err) {
-      toast(err instanceof ApiError ? err.message : COPY.commentFailed, 'error')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const remove = async (comment: SocialComment) => {
-    if (busy) return
-    setBusy(true)
-    try {
-      await deleteProductComment(comment.id)
-      toast(COPY.commentDeleted, 'info')
-      reload()
-    } catch (err) {
-      toast(err instanceof ApiError ? err.message : COPY.commentFailed, 'error')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const isOwn = (comment: SocialComment) => user !== null && comment.author.user_id === user.id
+  const [delta, setDelta] = useState(0)
+  const shown = commentCount === null ? null : Math.max(0, commentCount + delta)
 
   return (
     <section aria-label={COPY.commentsTitle} className="comments-entry">
       <button type="button" className="engage-btn" onClick={() => setOpen(true)}>
         <Icon name="chat" size={17} />
-        <span>{COPY.commentsTitle}</span>{commentCount !== null ? <span className="engage-btn__count nums">{commentCount}</span> : null}
+        <span>{COPY.commentsTitle}</span>{shown !== null ? <span className="engage-btn__count nums">{shown}</span> : null}
       </button>
-      <EngagementSheet open={open} onClose={() => { if (!busy) setOpen(false) }} title={COPY.commentsTitle}>
-        <div className="comments-sheet">
-          {items === null && error === null ? <LoadingBlock label={COPY.loading} /> : null}
-          {error !== null ? <p className="comments-sheet__message" role="alert">{error instanceof ApiError ? error.message : COPY.commentFailed}</p> : null}
-          {items !== null && items.length === 0 ? <p className="comments-sheet__message">No comments yet. Start the conversation.</p> : null}
-          {items !== null && items.length > 0 ? (
-            <ul className="comments-sheet__list">
-              {items.map((comment) => (
-                <li key={comment.id} className="comments-sheet__item">
-                  <div className="comments-sheet__header">
-                    <Avatar name={comment.author.display_name || COPY.anonymous} size={32} />
-                    <div className="comments-sheet__meta">
-                      <span>{comment.author.display_name || COPY.anonymous}</span>
-                      <time>{formatDate(comment.created_at)}</time>
-                    </div>
-                  </div>
-                  <p>{comment.body}</p>
-                  {isOwn(comment) && comment.status !== 'removed' ? (
-                    <div className="comments-sheet__actions">
-                      <button type="button" onClick={() => setDraft({ id: comment.id, body: comment.body })}>{COPY.commentEdit}</button>
-                      <button type="button" onClick={() => void remove(comment)} disabled={busy}>{COPY.commentDelete}</button>
-                    </div>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          {hasNext ? <button type="button" className="comments-sheet__more" onClick={() => void load(page + 1, true)}>{COPY.loadMore}</button> : null}
-          {status === 'anonymous' ? (
-            <Link to={signInPath(window.location.pathname)} className="comments-sheet__sign-in">{COPY.signInToEngage}</Link>
-          ) : (
-            <div className="comments-sheet__composer">
-              <Textarea
-                label={draft?.id ? COPY.commentEdit : COPY.commentPlaceholder}
-                rows={2}
-                value={draft?.body ?? ''}
-                placeholder={COPY.commentPlaceholder}
-                onChange={(e) => setDraft({ id: draft?.id ?? null, body: e.target.value })}
-              />
-              <div>
-                {draft?.id ? <button type="button" onClick={() => setDraft(null)} disabled={busy}>{COPY.commentCancel}</button> : null}
-                <button type="button" className="comments-sheet__post" onClick={submit} disabled={(draft?.body ?? '').trim() === '' || busy}>
-                  {busy ? COPY.loading : draft?.id ? COPY.commentSave : COPY.commentPost}
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-      </EngagementSheet>
+      <Drawer open={open} onClose={() => setOpen(false)} title={COPY.commentsTitle} side="responsive" className="thread-drawer">
+        <CommentThread
+          queryKey={['comments', 'product', productId]}
+          fetchPage={(page) => listProductComments(productId, { page, limit: 15 })}
+          createComment={(body) => createProductComment(productId, body)}
+          enabled={open}
+          emptyText="No comments yet. Ask a question or share what you think."
+          onCountChange={(change) => {
+            if (onChanged !== undefined) onChanged()
+            else setDelta((value) => value + change)
+          }}
+        />
+      </Drawer>
     </section>
   )
 }
@@ -530,150 +404,157 @@ export function ReviewsSection({
   const isOwn = (review: SocialReview) => user !== null && review.author.user_id === user.id
   const aggregate = data?.aggregate ?? null
 
-  const body = (
-    <div className="review-sheet">
-      <div className="row row--wrap" style={{ gap: '0.5rem', justifyContent: 'flex-end' }}>
-        <Select
-          value={String(minRating)}
-          onChange={(e) => setMinRating(Number(e.target.value))}
-          aria-label={COPY.filterLabel}
-          style={{ width: 'auto' }}
-        >
-          {RATING_FILTERS.map((r) => (
-            <option key={r} value={r}>
-              {r === 0 ? COPY.allRatings : `${r}★ ${COPY.starsLabel(r)}`}
-            </option>
-          ))}
-        </Select>
-      </div>
-
+  const toolbar = (
+    <div className="review-toolbar">
       {aggregate !== null && aggregate.rating_visible && aggregate.review_count > 0 ? (
-        <div className="review-sheet__summary">
-          <RatingStars value={aggregate.review_average ?? 0} size={20} label={COPY.ratingCount(aggregate.review_average ?? 0, aggregate.review_count)} />
+        <div className="review-toolbar__summary">
+          <RatingStars value={aggregate.review_average ?? 0} size={16} label={COPY.ratingCount(aggregate.review_average ?? 0, aggregate.review_count)} />
           <span>{COPY.ratingCount(aggregate.review_average ?? 0, aggregate.review_count)}</span>
         </div>
-      ) : null}
-
-      {status === 'anonymous' ? (
-        <p className="small muted">
-          <Link to={signInPath(window.location.pathname)}>{COPY.reviewSignIn}</Link>
-        </p>
-      ) : draft === null ? (
-        <div>
-          <Button variant="secondary" size="sm" onClick={() => setDraft({ id: null, rating: 0, title: '', body: '' })}>
-            {COPY.writeReview}
-          </Button>
-        </div>
       ) : (
-        <div className="review-sheet__composer stack" style={{ gap: '0.75rem' }}>
-            <div>
-              <span className="small" style={{ fontWeight: 600, display: 'block', marginBottom: '0.25rem' }}>
-                {draft.id === null ? COPY.writeReview : COPY.editReview}
-              </span>
-              <RatingStars
-                value={draft.rating}
-                size={22}
-                onChange={(value) => setDraft({ ...draft, rating: value })}
-                label={COPY.filterLabel}
-              />
-            </div>
-            <Input
-              label={COPY.reviewTitleLabel}
-              placeholder={COPY.reviewTitlePlaceholder}
-              value={draft.title}
-              onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-            />
-            <Textarea
-              label={COPY.reviewBodyLabel}
-              placeholder={COPY.reviewBodyPlaceholder}
-              rows={3}
-              value={draft.body}
-              onChange={(e) => setDraft({ ...draft, body: e.target.value })}
-            />
-            <div className="row" style={{ gap: '0.5rem', justifyContent: 'flex-end' }}>
-              <Button variant="ghost" size="sm" onClick={() => setDraft(null)} disabled={busy}>{COPY.commentCancel}</Button>
-              <Button size="sm" onClick={submit} loading={busy} disabled={draft.rating === 0}>
-                {draft.id === null ? COPY.reviewSubmit : COPY.reviewUpdate}
-              </Button>
-            </div>
-        </div>
+        <span className="review-toolbar__summary review-toolbar__summary--muted">
+          {aggregate !== null && aggregate.review_count > 0
+            ? `${aggregate.review_count} ${aggregate.review_count === 1 ? 'review' : 'reviews'}`
+            : 'No ratings yet'}
+        </span>
       )}
+      <select
+        className="review-toolbar__filter"
+        value={String(minRating)}
+        onChange={(e) => setMinRating(Number(e.target.value))}
+        aria-label={COPY.filterLabel}
+      >
+        {RATING_FILTERS.map((r) => (
+          <option key={r} value={r}>{r === 0 ? COPY.allRatings : `${r}★ & up`}</option>
+        ))}
+      </select>
+    </div>
+  )
 
+  const composer = status === 'anonymous' ? (
+    <Link to={signInPath(window.location.pathname)} className="thread__sign-in">{COPY.reviewSignIn}</Link>
+  ) : draft === null ? (
+    <Button variant="secondary" size="md" block onClick={() => setDraft({ id: null, rating: 0, title: '', body: '' })}>
+      <Icon name="star" size={16} /> {COPY.writeReview}
+    </Button>
+  ) : (
+    <div className="review-composer">
+      <div className="review-composer__head">
+        <span>{draft.id === null ? COPY.writeReview : COPY.editReview}</span>
+        <RatingStars
+          value={draft.rating}
+          size={22}
+          onChange={(value) => setDraft({ ...draft, rating: value })}
+          label="Your rating"
+        />
+      </div>
+      <Input
+        label={COPY.reviewTitleLabel}
+        placeholder={COPY.reviewTitlePlaceholder}
+        value={draft.title}
+        onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+      />
+      <Textarea
+        label={COPY.reviewBodyLabel}
+        placeholder={COPY.reviewBodyPlaceholder}
+        rows={3}
+        value={draft.body}
+        onChange={(e) => setDraft({ ...draft, body: e.target.value })}
+      />
+      <div className="review-composer__actions">
+        <Button variant="ghost" size="sm" onClick={() => setDraft(null)} disabled={busy}>{COPY.commentCancel}</Button>
+        <Button size="sm" onClick={submit} loading={busy} disabled={draft.rating === 0}>
+          {draft.id === null ? COPY.reviewSubmit : COPY.reviewUpdate}
+        </Button>
+      </div>
+    </div>
+  )
+
+  const list = (
+    <>
       {data === null && error === null ? <LoadingBlock label={COPY.loading} /> : null}
       {error !== null ? (
-        <p className="small" role="alert">{error instanceof ApiError ? error.message : COPY.reviewFailed}</p>
+        <p className="thread__message" role="alert">{error instanceof ApiError ? error.message : COPY.reviewFailed}</p>
       ) : null}
-      {data !== null && items.length === 0 ? <p className="comments-sheet__message">No reviews yet. Be the first to share your experience.</p> : null}
+      {data !== null && items.length === 0 ? (
+        <div className="thread__empty">
+          <Icon name="star" size={22} />
+          <p>{minRating > 0 ? 'No reviews match this filter.' : 'No reviews yet. Be the first to share your experience.'}</p>
+        </div>
+      ) : null}
 
       {items.length > 0 ? (
-        <ul className="stack" style={{ gap: '0.75rem', listStyle: 'none', padding: 0, margin: 0 }}>
+        <ul className="review-list">
           {items.map((review) => (
-            <li key={review.id} className="review-sheet__item">
-                <div className="stack" style={{ gap: '0.375rem' }}>
-                  <div className="row row--wrap row--between" style={{ gap: '0.5rem' }}>
-                    <div className="row" style={{ gap: '0.5rem', alignItems: 'center' }}>
-                      <Avatar name={review.author.display_name || COPY.anonymous} size={28} />
-                      <div>
-                        <div className="small" style={{ fontWeight: 600 }}>
-                          {review.author.display_name || COPY.anonymous}
-                        </div>
-                        <RatingStars value={review.rating} size={12} label={COPY.starsLabel(review.rating)} />
-                      </div>
-                    </div>
-                    <span className="small faint">
-                      {formatDate(review.created_at)}
-                      {review.edited_at ? ` · ${COPY.edited}` : ''}
-                    </span>
-                  </div>
-                  {review.title ? <p style={{ margin: 0, fontWeight: 600 }}>{review.title}</p> : null}
-                  {review.body ? <p style={{ margin: 0, whiteSpace: 'pre-line' }}>{review.body}</p> : null}
-                  {review.status !== 'visible' ? <span className="review-sheet__status">{review.status}</span> : null}
-                  {isOwn(review) && review.status !== 'removed' ? (
-                    <div className="row" style={{ gap: '0.5rem' }}>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setDraft({ id: review.id, rating: review.rating, title: review.title ?? '', body: review.body ?? '' })}
-                      >
-                        {COPY.editReview}
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={() => void remove(review)} disabled={busy}>
-                        {COPY.reviewDelete}
-                      </Button>
-                    </div>
-                  ) : !isOwn(review) ? (
-                    <div className="row" style={{ gap: '0.5rem' }}>
-                      <ReportContentButton
-                        targetType={target === 'product' ? 'product_review' : 'store_review'}
-                        targetId={review.id}
-                      />
-                    </div>
-                  ) : null}
+            <li key={review.id} className="review-item">
+              <div className="review-item__head">
+                <Avatar name={review.author.display_name || COPY.anonymous} size={32} />
+                <div className="review-item__who">
+                  <strong>{review.author.display_name || COPY.anonymous}</strong>
+                  <span>
+                    <RatingStars value={review.rating} size={12} label={COPY.starsLabel(review.rating)} />
+                    <time dateTime={review.created_at}>{formatDate(review.created_at)}{review.edited_at ? ` · ${COPY.edited}` : ''}</time>
+                  </span>
                 </div>
+              </div>
+              {review.title ? <p className="review-item__title">{review.title}</p> : null}
+              {review.body ? <p className="review-item__body">{review.body}</p> : null}
+              {review.status !== 'visible' ? <span className="review-sheet__status">{review.status}</span> : null}
+              <div className="tc__actions review-item__actions">
+                {isOwn(review) && review.status !== 'removed' ? (
+                  <>
+                    <button type="button" onClick={() => setDraft({ id: review.id, rating: review.rating, title: review.title ?? '', body: review.body ?? '' })}>
+                      {COPY.editReview}
+                    </button>
+                    <button type="button" onClick={() => void remove(review)} disabled={busy}>{COPY.reviewDelete}</button>
+                  </>
+                ) : !isOwn(review) ? (
+                  <ReportContentButton
+                    targetType={target === 'product' ? 'product_review' : 'store_review'}
+                    targetId={review.id}
+                  />
+                ) : null}
+              </div>
             </li>
           ))}
         </ul>
       ) : null}
 
       {hasNext ? (
-        <Button variant="secondary" size="sm" onClick={() => void fetchPage(page + 1, minRating, true)}>
-          {COPY.loadMore}
-        </Button>
+        <div className="load-more">
+          <Button variant="secondary" size="sm" onClick={() => void fetchPage(page + 1, minRating, true)}>
+            {COPY.loadMore}
+          </Button>
+        </div>
       ) : null}
-    </div>
+    </>
   )
 
   if (inline) {
-    return <section aria-label={COPY.reviewsTitle} className="reviews-inline">{body}</section>
+    // In a page (store Reviews tab) the composer leads, then the reviews.
+    return (
+      <section aria-label={COPY.reviewsTitle} className="reviews-inline review-sheet">
+        {toolbar}
+        {composer}
+        {list}
+      </section>
+    )
   }
+  // In the panel the reviews scroll on top and the composer is pinned below.
   return (
     <section aria-label={COPY.reviewsTitle} className="reviews-entry">
       <button type="button" className="engage-btn" onClick={() => setOpen(true)}>
         <Icon name="star" size={17} /> <span>Reviews</span>
       </button>
-      <EngagementSheet open={open} onClose={() => { if (!busy) setOpen(false) }} title={COPY.reviewsTitle}>
-        {body}
-      </EngagementSheet>
+      <Drawer open={open} onClose={() => { if (!busy) setOpen(false) }} title={COPY.reviewsTitle} side="responsive" className="thread-drawer">
+        <div className="thread">
+          <div className="thread__scroll review-sheet">
+            {toolbar}
+            {list}
+          </div>
+          <div className="thread__composer">{composer}</div>
+        </div>
+      </Drawer>
     </section>
   )
 }

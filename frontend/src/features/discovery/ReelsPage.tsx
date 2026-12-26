@@ -179,7 +179,7 @@ function ReelSlide({
         </div>
       </div>
 
-      <PostCommentsSheet postId={reel.id} open={commentsOpen} onClose={() => setCommentsOpen(false)} onPosted={() => setCommentDelta((value) => value + 1)} />
+      <PostCommentsSheet postId={reel.id} open={commentsOpen} onClose={() => setCommentsOpen(false)} onCountChange={(delta) => setCommentDelta((value) => value + delta)} />
     </section>
   )
 }

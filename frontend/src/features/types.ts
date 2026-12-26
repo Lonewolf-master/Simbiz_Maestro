@@ -301,6 +301,10 @@ export interface SocialComment {
   target_id: string
   body: string
   status: string
+  /** Top-level comment this reply belongs to; null for top-level comments. */
+  parent_id: string | null
+  /** Visible replies under a top-level comment. */
+  reply_count: number
   created_at: string
   updated_at: string
 }
@@ -626,6 +630,8 @@ export interface PostComment {
   author: { user_id: string; display_name: string | null }
   body: string
   status: string
+  parent_id: string | null
+  reply_count: number
   created_at: string
   updated_at: string
 }

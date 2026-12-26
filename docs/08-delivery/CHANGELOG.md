@@ -2,6 +2,26 @@
 
 This is an append-only work log for implementation and delivery-document changes. It helps a later agent resume without assuming that uncommitted work was merged. The canonical task list is [`implementation-todo.md`](implementation-todo.md); current setup instructions and required reading order are in [`README.md`](README.md).
 
+## 2026-12-26 — Second review: store page on phones, 20% panel, comment replies
+
+Follows the product owner's second review. The traceability rows are FR-0170 (updated), NFR-0067 and FR-0172 under
+"UI adjustments after review" in `docs/00-governance/traceability.md`. Two implementation choices are
+**Proposed**: a 320 px minimum panel width and one-level reply threads.
+
+- **Store page on phones:** the old `.page` padding no longer adds to the shell padding, so content uses the full
+  width. Sort and availability filters sit on one row. Follow, WhatsApp and Share sit on one row (Share is
+  icon-only). The store card and store list cards use a 10 px radius.
+- **Reviews and comments panel:** 20% of the viewport wide on tablet and desktop (at least 320 px). Comments and
+  reviews scroll on top, and the comment input or write-a-review area is pinned to the bottom. The rating summary
+  and the rating filter share one row.
+- **Comment replies (FR-0172):** migration `0018_comment_replies` adds `comments.parent_id`. New endpoints
+  `GET/POST /api/v1/comments/{id}/replies` work for product and post comments. Lists return top-level comments
+  with `reply_count`. Replying to a reply joins the same thread. The people answered get a
+  `comment.reply_created` notification. Deleting a comment removes its replies.
+- **Frontend:** a shared `CommentThread` component replaces the separate product and post comment sheets. It
+  provides Reply, Edit and Delete on each comment, "View N replies", a "Replying to …" chip, and Enter to send.
+- Tests: backend 92/92 (new replies test in `posts.test.mjs`, product reply checks in `social.test.mjs`).
+
 ## 2026-12-26 — UI adjustments after review: mobile density, side panel, centring, studio sync
 
 Follows product-owner review of the UI enhancement. DEC-0031 (Confirmed) supersedes DEC-0028: the studio now
