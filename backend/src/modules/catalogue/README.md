@@ -87,7 +87,13 @@ additionally requires `store.publish`.
   unlimited. Enforced on create (non-deleted product count across all vendor
   stores) and on `pending_review → published` (published count).
 - **Slug:** optional custom slug (2–80 lowercase/digits/dashes) or generated
-  from name with numeric dedupe; unique among non-deleted products.
+  from name with numeric dedupe (`-2` … `-50`), then a random 8-hex suffix, so
+  a generated slug never runs out; unique among non-deleted products.
+- **Unique names (DEC-0033):** a store cannot have two non-deleted products with
+  the same name, compared case-insensitively with surrounding spaces ignored.
+  Create and rename return `409 DUPLICATE_PRODUCT`; the
+  `products_store_name_unique` index (migration 0019) backs the check. Other
+  stores may use the same name.
 
 ### State machine (vendor-initiated subset; state-machines.md §3)
 

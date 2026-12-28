@@ -109,6 +109,7 @@ This document defines the data integrity rules and business logic constraints fo
 |------|-----|-------------|-------------|
 | A user cannot follow themselves | CON-0005 | [Trigger] `trg_no_self_follow` | `CHECK (follower_id != following_id)` on social_graph insert/update |
 | Prevents meaningless self-follow records | | [Trigger] | Enforced at DB level |
+| A store owner cannot follow their own store | FR-0179 | API (`PUT /stores/{id}/follow` → `403 FOLLOW_NOT_ALLOWED`) | Implemented 2026-12-26 in the social module; the web app hides the Follow button for owners. No DB trigger yet (follows reference stores, not users) |
 
 ### 3.7 Product or Store Required in Reviews
 

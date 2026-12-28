@@ -3,6 +3,7 @@ import { createPostgresReadinessRepository } from './modules/health/health.repos
 import { loadConfig } from './platform/config/config.ts'
 import { createDatabasePool } from './platform/database/pool.ts'
 import { startRetentionJob } from './platform/jobs/retention.ts'
+import { startStoreSuspensionJob } from './modules/vendor/index.ts'
 
 let config
 try {
@@ -19,6 +20,8 @@ const pool = createDatabasePool(config.databaseUrl)
 const app = createApp(createPostgresReadinessRepository(pool), { pool, config })
 // Daily retention/anonymization pass (DEC-0018); unref'd, failures logged only.
 const retentionJob = startRetentionJob(pool)
+// Store suspensions end on their own (DEC-0034); checked every minute.
+const storeSuspensionJob = startStoreSuspensionJob(pool)
 const server = app.listen(config.port, '127.0.0.1', () => {
   console.log(JSON.stringify({
     event: 'api_started',
@@ -44,6 +47,7 @@ function shutdown(signal: NodeJS.Signals) {
 
   console.log(JSON.stringify({ event: 'api_shutdown_started', signal }))
   retentionJob.stop()
+  storeSuspensionJob.stop()
   const deadline = setTimeout(() => {
     console.error(JSON.stringify({ event: 'api_shutdown_deadline_exceeded' }))
     server.closeAllConnections()

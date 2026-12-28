@@ -297,6 +297,7 @@ export function ReviewsSection({
   open: controlledOpen,
   onOpenChange,
   onChanged,
+  canWrite = true,
 }: {
   target: 'product' | 'store'
   targetId: string
@@ -308,6 +309,11 @@ export function ReviewsSection({
   onOpenChange?: (open: boolean) => void
   /** Called after a review is added, edited or deleted (refresh counts). */
   onChanged?: () => void
+  /**
+   * False for the owner of the store or product: they read their reviews but
+   * can never write one (BR-0017), so no composer is shown at all.
+   */
+  canWrite?: boolean
 }) {
   const navigate = useNavigate()
   const { toast } = useToast()
@@ -447,7 +453,7 @@ export function ReviewsSection({
     </div>
   )
 
-  const composer = status === 'anonymous' ? (
+  const composer = !canWrite ? null : status === 'anonymous' ? (
     <Link to={signInPath(window.location.pathname)} className="thread__sign-in">{COPY.reviewSignIn}</Link>
   ) : draft === null ? (
     <Button variant="secondary" size="md" block onClick={() => setDraft({ id: null, rating: 0, title: '', body: '' })}>
@@ -495,7 +501,7 @@ export function ReviewsSection({
       {data !== null && items.length === 0 ? (
         <div className="thread__empty">
           <Icon name="star" size={22} />
-          <p>{minRating > 0 ? 'No reviews match this filter.' : 'No reviews yet. Be the first to share your experience.'}</p>
+          <p>{minRating > 0 ? 'No reviews match this filter.' : canWrite ? 'No reviews yet. Be the first to share your experience.' : 'No reviews yet. Reviews from your customers will appear here.'}</p>
         </div>
       ) : null}
 
@@ -560,7 +566,7 @@ export function ReviewsSection({
             {toolbar}
             {list}
           </div>
-          <div className="thread__composer">{composer}</div>
+          {composer !== null ? <div className="thread__composer">{composer}</div> : null}
         </div>
       </Drawer>
     </section>

@@ -91,6 +91,64 @@ export interface AdminPlatformAnalytics {
   }
 }
 
+
+/** One UTC day of activity for the vendor insights dashboard. */
+export interface InsightsDay {
+  day: string
+  store_views: number
+  product_views: number
+  contact_clicks: number
+  likes: number
+  saves: number
+  comments: number
+  reviews: number
+  inquiries: number
+  new_followers: number
+  lost_followers: number
+  /** Active followers at the end of the day. */
+  followers: number
+}
+
+export interface InsightsTotals {
+  store_views: number
+  product_views: number
+  contact_clicks: number
+  likes: number
+  saves: number
+  comments: number
+  reviews: number
+  inquiries: number
+  new_followers: number
+  lost_followers: number
+}
+
+export interface VendorInsights {
+  window_days: number
+  /** Null when the figures cover every store the vendor owns. */
+  store_id: string | null
+  window_start: string
+  generated_at: string
+  series: InsightsDay[]
+  totals: InsightsTotals
+  /** The same totals for the window of equal length just before this one. */
+  previous: InsightsTotals
+  followers: { total: number; at_window_start: number }
+  funnel: { views: number; contact_clicks: number; inquiries: number; confirmed_sales: number }
+  inquiries_by_status: Record<string, number>
+  ratings: { count: number; average: number | null; distribution: Record<'1' | '2' | '3' | '4' | '5', number> }
+  catalogue: {
+    total: number
+    published: number
+    draft: number
+    pending_review: number
+    other: number
+    available: number
+    with_three_images: number
+    with_long_description: number
+    with_variants: number
+  }
+}
+
 const INQUIRY_STATUSES = ['new', 'in_discussion', 'confirmed_sale', 'not_sold', 'unknown'] as const
 
 export interface AnalyticsRepository {
@@ -100,6 +158,12 @@ export interface AnalyticsRepository {
   vendorOverview(scope: OwnedScope, windowDays: number): Promise<VendorOverview>
   vendorProductBreakdown(scope: OwnedScope, windowDays: number): Promise<VendorProductRow[]>
   vendorStoreBreakdown(scope: OwnedScope, windowDays: number): Promise<VendorStoreRow[]>
+  /**
+   * Daily series, window-over-window totals, funnel, ratings and catalogue
+   * health for the given owned stores (callers pass a subset of
+   * `ownedScope().storeIds`, never foreign ids).
+   */
+  vendorInsights(storeIds: string[], windowDays: number): Promise<VendorInsights>
 
   adminPlatformAnalytics(windowDays: number): Promise<AdminPlatformAnalytics>
 }
@@ -370,6 +434,197 @@ export function createAnalyticsRepository(pool: Pick<Pool, 'query'>): AnalyticsR
           ? null
           : Number(row.review_average),
       }))
+    },
+
+    async vendorInsights(storeIds, windowDays) {
+      // Window = the last `windowDays` UTC days including today; the
+      // comparison window is the same number of days just before it.
+      const bounds = await pool.query<{ start: string; prev_start: string; now: string }>(
+        `SELECT (date_trunc('day', now() AT TIME ZONE 'UTC') - (($1::int - 1) || ' days')::interval) AT TIME ZONE 'UTC' AS start,
+                (date_trunc('day', now() AT TIME ZONE 'UTC') - ((2 * $1::int - 1) || ' days')::interval) AT TIME ZONE 'UTC' AS prev_start,
+                now() AS now`,
+        [windowDays],
+      )
+      const bound = bounds.rows[0]!
+      const start = new Date(bound.start)
+      const prevStart = new Date(bound.prev_start)
+      const generatedAt = new Date(bound.now)
+      const params = [storeIds, prevStart.toISOString()]
+
+      const dayExpr = (column: string) => `to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`
+      const [events, clicks, follows, unfollows, reviews, inquiries, baseline, ratingRows, catalogueRows, inquiryRows] = await Promise.all([
+        pool.query<{ day: string; store_views: string; product_views: string; likes: string; saves: string; comments: string }>(
+          `SELECT ${dayExpr('occurred_at')} AS day,
+             count(*) FILTER (WHERE event_name = 'USER_VIEWED_STORE')::text AS store_views,
+             count(*) FILTER (WHERE event_name = 'USER_VIEWED_PRODUCT')::text AS product_views,
+             count(*) FILTER (WHERE event_name IN ('USER_LIKED_PRODUCT', 'USER_LIKED_POST'))::text AS likes,
+             count(*) FILTER (WHERE event_name IN ('USER_SAVED_PRODUCT', 'USER_SAVED_POST'))::text AS saves,
+             count(*) FILTER (WHERE event_name = 'USER_COMMENTED')::text AS comments
+           FROM events
+           WHERE store_id = ANY($1::uuid[]) AND occurred_at >= $2
+           GROUP BY 1`,
+          params,
+        ),
+        pool.query<{ day: string; count: string }>(
+          `SELECT ${dayExpr('created_at')} AS day, count(*)::text AS count
+           FROM contact_clicks WHERE store_id = ANY($1::uuid[]) AND created_at >= $2 GROUP BY 1`,
+          params,
+        ),
+        pool.query<{ day: string; count: string }>(
+          `SELECT ${dayExpr('created_at')} AS day, count(*)::text AS count
+           FROM follows WHERE store_id = ANY($1::uuid[]) AND created_at >= $2 GROUP BY 1`,
+          params,
+        ),
+        pool.query<{ day: string; count: string }>(
+          `SELECT ${dayExpr('deleted_at')} AS day, count(*)::text AS count
+           FROM follows WHERE store_id = ANY($1::uuid[]) AND deleted_at >= $2 GROUP BY 1`,
+          params,
+        ),
+        pool.query<{ day: string; count: string }>(
+          `SELECT ${dayExpr('created_at')} AS day, count(*)::text AS count FROM (
+             SELECT r.created_at FROM product_reviews r JOIN products p ON p.id = r.product_id
+               WHERE p.store_id = ANY($1::uuid[]) AND r.status = 'visible' AND r.deleted_at IS NULL AND r.created_at >= $2
+             UNION ALL
+             SELECT r.created_at FROM store_reviews r
+               WHERE r.store_id = ANY($1::uuid[]) AND r.status = 'visible' AND r.deleted_at IS NULL AND r.created_at >= $2
+           ) reviews GROUP BY 1`,
+          params,
+        ),
+        pool.query<{ day: string; count: string }>(
+          `SELECT ${dayExpr('created_at')} AS day, count(*)::text AS count
+           FROM inquiries WHERE store_id = ANY($1::uuid[]) AND deleted_at IS NULL AND created_at >= $2 GROUP BY 1`,
+          params,
+        ),
+        pool.query<{ count: string }>(
+          `SELECT count(*)::text AS count FROM follows
+           WHERE store_id = ANY($1::uuid[]) AND created_at < $2 AND (deleted_at IS NULL OR deleted_at >= $2)`,
+          [storeIds, start.toISOString()],
+        ),
+        pool.query<{ rating: number; count: string }>(
+          `SELECT rating, count(*)::text AS count FROM (
+             SELECT r.rating FROM product_reviews r JOIN products p ON p.id = r.product_id
+               WHERE p.store_id = ANY($1::uuid[]) AND r.status = 'visible' AND r.deleted_at IS NULL
+             UNION ALL
+             SELECT r.rating FROM store_reviews r
+               WHERE r.store_id = ANY($1::uuid[]) AND r.status = 'visible' AND r.deleted_at IS NULL
+           ) ratings GROUP BY rating`,
+          [storeIds],
+        ),
+        pool.query<Record<string, string>>(
+          `SELECT count(*)::text AS total,
+             count(*) FILTER (WHERE p.status = 'published')::text AS published,
+             count(*) FILTER (WHERE p.status = 'draft')::text AS draft,
+             count(*) FILTER (WHERE p.status = 'pending_review')::text AS pending_review,
+             count(*) FILTER (WHERE p.status = 'published' AND p.availability = 'available')::text AS available,
+             count(*) FILTER (WHERE (SELECT count(*) FROM product_media pm WHERE pm.product_id = p.id) >= 3)::text AS with_three_images,
+             count(*) FILTER (WHERE char_length(coalesce(p.description, '')) >= 100)::text AS with_long_description,
+             count(*) FILTER (WHERE EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id = p.id AND v.deleted_at IS NULL))::text AS with_variants
+           FROM products p
+           WHERE p.store_id = ANY($1::uuid[]) AND p.deleted_at IS NULL`,
+          [storeIds],
+        ),
+        pool.query<{ status: string; count: string }>(
+          `SELECT status, count(*)::text AS count FROM inquiries
+           WHERE store_id = ANY($1::uuid[]) AND deleted_at IS NULL AND created_at >= $2
+           GROUP BY status`,
+          [storeIds, start.toISOString()],
+        ),
+      ])
+
+      // Build every day from prevStart to today so gaps are explicit zeros.
+      const keys = ['store_views', 'product_views', 'contact_clicks', 'likes', 'saves', 'comments', 'reviews', 'inquiries', 'new_followers', 'lost_followers'] as const
+      type Key = typeof keys[number]
+      const byDay = new Map<string, Record<Key, number>>()
+      const dayList: string[] = []
+      for (let i = 0; i < windowDays * 2; i += 1) {
+        const day = new Date(prevStart.getTime() + i * 86_400_000).toISOString().slice(0, 10)
+        dayList.push(day)
+        byDay.set(day, Object.fromEntries(keys.map((key) => [key, 0])) as Record<Key, number>)
+      }
+      const add = (day: string, key: Key, value: string | number) => {
+        const row = byDay.get(day)
+        if (row !== undefined) row[key] += Number(value)
+      }
+      for (const row of events.rows) {
+        add(row.day, 'store_views', row.store_views)
+        add(row.day, 'product_views', row.product_views)
+        add(row.day, 'likes', row.likes)
+        add(row.day, 'saves', row.saves)
+        add(row.day, 'comments', row.comments)
+      }
+      for (const row of clicks.rows) add(row.day, 'contact_clicks', row.count)
+      for (const row of follows.rows) add(row.day, 'new_followers', row.count)
+      for (const row of unfollows.rows) add(row.day, 'lost_followers', row.count)
+      for (const row of reviews.rows) add(row.day, 'reviews', row.count)
+      for (const row of inquiries.rows) add(row.day, 'inquiries', row.count)
+
+      const emptyTotals = (): InsightsTotals => Object.fromEntries(keys.map((key) => [key, 0])) as unknown as InsightsTotals
+      const totals = emptyTotals()
+      const previous = emptyTotals()
+      const series: InsightsDay[] = []
+      const atWindowStart = Number(baseline.rows[0]?.count ?? 0)
+      let running = atWindowStart
+      dayList.forEach((day, index) => {
+        const row = byDay.get(day)!
+        const target = index < windowDays ? previous : totals
+        for (const key of keys) target[key] += row[key]
+        if (index >= windowDays) {
+          running += row.new_followers - row.lost_followers
+          series.push({ day, ...row, followers: running })
+        }
+      })
+
+      const distribution = { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 } as Record<'1' | '2' | '3' | '4' | '5', number>
+      let ratingCount = 0
+      let ratingSum = 0
+      for (const row of ratingRows.rows) {
+        const key = String(row.rating) as '1' | '2' | '3' | '4' | '5'
+        if (key in distribution) {
+          distribution[key] = Number(row.count)
+          ratingCount += Number(row.count)
+          ratingSum += Number(row.count) * Number(row.rating)
+        }
+      }
+
+      const cat = catalogueRows.rows[0] ?? {}
+      const num = (value: string | undefined) => Number(value ?? 0)
+      const catalogue = {
+        total: num(cat.total),
+        published: num(cat.published),
+        draft: num(cat.draft),
+        pending_review: num(cat.pending_review),
+        other: 0,
+        available: num(cat.available),
+        with_three_images: num(cat.with_three_images),
+        with_long_description: num(cat.with_long_description),
+        with_variants: num(cat.with_variants),
+      }
+      catalogue.other = Math.max(0, catalogue.total - catalogue.published - catalogue.draft - catalogue.pending_review)
+
+      const inquiriesByStatus = mapInquiryStatusCounts(inquiryRows.rows)
+      return {
+        window_days: windowDays,
+        store_id: null,
+        window_start: start.toISOString(),
+        generated_at: generatedAt.toISOString(),
+        series,
+        totals,
+        previous,
+        followers: { total: running, at_window_start: atWindowStart },
+        funnel: {
+          views: totals.store_views + totals.product_views,
+          contact_clicks: totals.contact_clicks,
+          inquiries: totals.inquiries,
+          confirmed_sales: inquiriesByStatus.confirmed_sale ?? 0,
+        },
+        inquiries_by_status: inquiriesByStatus,
+        ratings: {
+          count: ratingCount,
+          average: ratingCount === 0 ? null : Math.round((ratingSum / ratingCount) * 10) / 10,
+          distribution,
+        },
+        catalogue,
+      }
     },
 
     async adminPlatformAnalytics(windowDays) {

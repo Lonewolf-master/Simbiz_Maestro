@@ -1,4 +1,5 @@
 import type {
+  AdminStoreItem,
   PublicStoreRecord,
   StoreListItem,
   StoreRecord,
@@ -7,6 +8,10 @@ import type {
 
 function iso(date: Date): string {
   return date.toISOString()
+}
+
+function isoOrNull(date: Date | null): string | null {
+  return date === null ? null : date.toISOString()
 }
 
 export function vendorView(vendor: VendorRecord) {
@@ -33,6 +38,13 @@ export function storeView(store: StoreRecord | StoreListItem) {
     description: store.description,
     category_id: store.category_id,
     status: store.status,
+    visibility: store.visibility,
+    // Shown to the public only when approved (active) and published (DEC-0034).
+    is_public: store.status === 'active' && store.visibility === 'published',
+    suspended_at: isoOrNull(store.suspended_at),
+    suspended_until: isoOrNull(store.suspended_until),
+    closed_at: isoOrNull(store.closed_at),
+    status_reason: store.status_reason,
     whatsapp_e164: store.whatsapp_e164,
     phone: store.phone,
     email: store.email,
@@ -131,5 +143,25 @@ export function vendorDashboardView(input: {
       pending_products: stores.reduce((sum, s) => sum + s.pending_product_count, 0),
       followers: stores.reduce((sum, s) => sum + s.follower_count, 0),
     },
+  }
+}
+
+/** Administrator projection: the store plus its owner and counts. */
+export function adminStoreView(store: AdminStoreItem) {
+  return {
+    ...storeView(store),
+    vendor: {
+      id: store.vendor_id,
+      status: store.vendor_status,
+      business_name: store.business_name,
+    },
+    owner: {
+      id: store.owner_user_id,
+      display_name: store.owner_display_name,
+      email: store.owner_email,
+    },
+    published_product_count: store.published_product_count,
+    total_product_count: store.total_product_count,
+    follower_count: store.follower_count,
   }
 }

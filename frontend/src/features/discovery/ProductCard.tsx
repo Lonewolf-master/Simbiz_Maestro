@@ -14,6 +14,7 @@ import { Avatar, ProductGridSkeleton } from '../../components/ui.tsx'
 import { compactNumber } from '../../components/format.ts'
 import { useToast } from '../../components/toast-context.ts'
 import { useAuth } from '../../app/auth-context.ts'
+import { useIsOwnStore } from '../../app/ownership.ts'
 import { useEngagementState, useEngagementToggle } from '../social/engagement.ts'
 import { AVAILABILITY_LABELS, formatPrice, type ProductListItem } from '../types.ts'
 
@@ -28,6 +29,8 @@ export function ProductCard({ item, state }: { item: ProductListItem; state: Eng
   const [imageFailed, setImageFailed] = useState(false)
   const liked = state.likedProduct(item.id)
   const saved = state.savedProduct(item.id)
+  // Owners never save their own products, so the button is not shown.
+  const isOwner = useIsOwnStore(item.store)
   // Local delta keeps the count in step with the optimistic toggle.
   const [likeDelta, setLikeDelta] = useState(0)
   const likeCount = Math.max(0, (item.engagement?.like_count ?? 0) + likeDelta)
@@ -76,15 +79,17 @@ export function ProductCard({ item, state }: { item: ProductListItem; state: Eng
         )}
         {item.sponsored ? <span className="pcard__tag">Sponsored</span> : null}
       </Link>
-      <button
-        type="button"
-        className="pcard__save"
-        aria-pressed={saved}
-        aria-label={saved ? `Remove ${item.name} from saved` : `Save ${item.name}`}
-        onClick={onSave}
-      >
-        <Icon name="bookmark" size={17} />
-      </button>
+      {isOwner ? null : (
+        <button
+          type="button"
+          className="pcard__save"
+          aria-pressed={saved}
+          aria-label={saved ? `Remove ${item.name} from saved` : `Save ${item.name}`}
+          onClick={onSave}
+        >
+          <Icon name="bookmark" size={17} />
+        </button>
+      )}
       <div className="pcard__body">
         <Link to={href} className="pcard__title">{item.name}</Link>
         <span className="pcard__price">{formatPrice(item.price)}</span>

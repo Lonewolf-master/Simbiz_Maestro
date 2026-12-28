@@ -1,28 +1,12 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import test, { after, before } from 'node:test'
+import { resolveTestDatabaseUrl as resolveDatabaseUrl } from './support/database.mjs'
 import { createApp } from '../dist/app.js'
 import { loadConfig } from '../dist/platform/config/config.js'
 import { createDatabasePool } from '../dist/platform/database/pool.js'
 
-const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const FALLBACK_DATABASE_URL = 'postgresql://simbiz_dev:local-development-only@127.0.0.1:5433/simbiz_maestro_dev'
 const TEST_JWT_SECRET = 'social-test-jwt-secret'
-
-function resolveDatabaseUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL
-  try {
-    const content = readFileSync(path.join(backendRoot, '.env'), 'utf8')
-    const match = /^DATABASE_URL=(.+)$/m.exec(content)
-    if (match?.[1] !== undefined) return match[1].trim()
-  } catch {
-    // fall through
-  }
-  return FALLBACK_DATABASE_URL
-}
 
 let pool
 let server
@@ -211,10 +195,11 @@ dbTest('follow toggle: auth required, uniqueness, public-store gate, notificatio
   const again2 = await api('DELETE', `/api/v1/stores/${seed.storeId}/follow`, { token: tokens.access_token })
   assert.equal(again2.status, 404)
 
-  // Non-public store cannot be followed.
-  const draft = await api('PUT', `/api/v1/stores/${seed.storeId}/follow`, { token: seed.vendorTokens.access_token })
-  // (store is public here; use a random uuid for the negative case)
-  assert.equal(draft.status, 201) // vendor may follow own store — allowed, no self-block on follows
+  // The owner cannot follow their own store (FR-0179).
+  const own = await api('PUT', `/api/v1/stores/${seed.storeId}/follow`, { token: seed.vendorTokens.access_token })
+  assert.equal(own.status, 403, JSON.stringify(own.body))
+  assert.equal(own.body.error.code, 'FOLLOW_NOT_ALLOWED')
+  // Unknown or non-public stores cannot be followed.
   const random = await api('PUT', '/api/v1/stores/00000000-0000-0000-0000-000000000000/follow', { token: tokens.access_token })
   assert.equal(random.status, 404)
 

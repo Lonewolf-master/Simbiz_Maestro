@@ -384,13 +384,33 @@ export const PRODUCT_STATUS_LABELS: Record<ProductStatus, string> = {
   suspended: 'Suspended',
 }
 
-export type StoreStatus = 'draft' | 'active' | 'suspended' | 'closed'
+/** Set by platform administrators only (DEC-0034). */
+export type StoreStatus = 'pending' | 'active' | 'suspended' | 'closed'
+/** Set by the vendor: whether an active store is shown to the public. */
+export type StoreVisibility = 'draft' | 'published'
 
 export const STORE_STATUS_LABELS: Record<StoreStatus, string> = {
-  draft: 'Draft',
-  active: 'Active',
+  pending: 'Awaiting approval',
+  active: 'Approved',
   suspended: 'Suspended',
   closed: 'Closed',
+}
+
+export const STORE_VISIBILITY_LABELS: Record<StoreVisibility, string> = {
+  draft: 'Draft (hidden)',
+  published: 'Published',
+}
+
+/** One short label for a store's state as the owner sees it. */
+export function storeStateLabel(store: Pick<VendorStore, 'status' | 'visibility'>): string {
+  if (store.status === 'active') return store.visibility === 'published' ? 'Live' : 'Hidden (draft)'
+  return STORE_STATUS_LABELS[store.status] ?? store.status
+}
+
+/** CSS modifier for the status dot: live, hidden, pending, suspended or closed. */
+export function storeStateTone(store: Pick<VendorStore, 'status' | 'visibility'>): string {
+  if (store.status === 'active') return store.visibility === 'published' ? 'active' : 'hidden'
+  return store.status
 }
 
 export interface VendorProfile {
@@ -414,6 +434,14 @@ export interface VendorStore {
   description: string | null
   category_id: string | null
   status: StoreStatus
+  visibility: StoreVisibility
+  /** Approved and published: shown to the public. */
+  is_public: boolean
+  suspended_at: string | null
+  suspended_until: string | null
+  closed_at: string | null
+  /** Administrator's reason for the current suspension or closure. */
+  status_reason: string | null
   whatsapp_e164: string | null
   phone: string | null
   email: string | null
@@ -551,6 +579,8 @@ export interface MediaUploadTicket {
   kind: 'image' | 'video'
   content_type: string
   max_bytes: number
+  /** Longest accepted video in seconds (video tickets only). */
+  max_duration_sec?: number
 }
 
 /** Converts a major-unit decimal string/number to API minor units. */
@@ -691,4 +721,66 @@ export interface DeviceSession {
   created_at: string
   expires_at: string
   current: boolean
+}
+
+/* ---------- Vendor insights (analytics module, GET /vendor/analytics/insights) ---------- */
+
+export interface InsightsTotals {
+  store_views: number
+  product_views: number
+  contact_clicks: number
+  likes: number
+  saves: number
+  comments: number
+  reviews: number
+  inquiries: number
+  new_followers: number
+  lost_followers: number
+}
+
+export interface InsightsDay extends InsightsTotals {
+  /** UTC day, YYYY-MM-DD. */
+  day: string
+  /** Active followers at the end of the day. */
+  followers: number
+}
+
+export interface VendorInsights {
+  window_days: number
+  store_id: string | null
+  window_start: string
+  generated_at: string
+  series: InsightsDay[]
+  totals: InsightsTotals
+  previous: InsightsTotals
+  followers: { total: number; at_window_start: number }
+  funnel: { views: number; contact_clicks: number; inquiries: number; confirmed_sales: number }
+  inquiries_by_status: Record<string, number>
+  ratings: { count: number; average: number | null; distribution: Record<'1' | '2' | '3' | '4' | '5', number> }
+  catalogue: {
+    total: number
+    published: number
+    draft: number
+    pending_review: number
+    other: number
+    available: number
+    with_three_images: number
+    with_long_description: number
+    with_variants: number
+  }
+}
+
+export interface VendorProductAnalyticsRow {
+  product_id: string
+  slug: string
+  name: string
+  status: string
+  store_id: string
+  store_slug: string | null
+  views: number
+  contact_clicks: number
+  inquiries: number
+  confirmed_sales: number
+  review_count: number
+  review_average: number | null
 }

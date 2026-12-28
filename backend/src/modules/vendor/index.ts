@@ -10,6 +10,7 @@ import { createVendorRouter } from './vendor.routes.ts'
 
 export type { VendorRepository, VendorRecord, StoreRecord } from './vendor.repository.ts'
 export { createVendorRepository } from './vendor.repository.ts'
+export { startStoreSuspensionJob, type StoreSuspensionJobHandle } from './vendor.jobs.ts'
 
 export interface VendorModuleDeps {
   pool: Pick<Pool, 'query' | 'connect'>
@@ -23,8 +24,8 @@ export interface VendorModuleDeps {
  * - Read-only queries against `categories`, `media_assets`, `products`,
  *   `platform_config`, and `user_roles` are documented in
  *   vendor.repository.ts (monolith pragmatism, same pattern as identity).
- * - Admin vendor status transitions (pending -> active/rejected/suspended)
- *   are a later task (Wave K); this module only reads vendor status.
+ * - Vendor accounts are active on onboarding; stores await approval, and
+ *   store status is set only through the admin store endpoints (DEC-0034).
  * - Product listing under /stores/:slug/products moved to the discovery
  *   module (T7); this module only exposes the store profile at /stores/:slug.
  */

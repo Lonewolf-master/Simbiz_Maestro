@@ -1,31 +1,20 @@
 import { cloneElement, useEffect, useId, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon } from './icons.tsx'
+import { Wordmark } from './Wordmark.tsx'
 import type { IconName } from './icons.tsx'
 
 /* ---------- Logo / wordmark ---------- */
 
-export function Logo({ size = 32, withWordmark = true }: { size?: number; withWordmark?: boolean }) {
-  return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
-      <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-        <rect width="32" height="32" rx="8" fill="var(--color-primary)" />
-        <path d="M7 14.5 16 8l9 6.5v9.5h-5v-5.5h-8V24H7z" fill="#fff" />
-        <path d="M11 14.5h10v2H11z" fill="var(--color-primary)" />
-      </svg>
-      {withWordmark ? (
-        <span style={{ fontWeight: 800, letterSpacing: '-0.02em', color: 'var(--color-text)' }}>
-          Simbiz
-        </span>
-      ) : null}
-    </span>
-  )
+/** The SiMBBiZ logo: the wordmark alone, in the theme text colour (DEC-0036). */
+export function Logo() {
+  return <span className="brand" role="img" aria-label="SiMBBiZ"><Wordmark /></span>
 }
 
-export function LogoLink({ to = '/', withWordmark = true }: { to?: string; withWordmark?: boolean }) {
+export function LogoLink({ to = '/' }: { to?: string }) {
   return (
-    <Link to={to} aria-label="Simbiz — home" style={{ textDecoration: 'none' }}>
-      <Logo withWordmark={withWordmark} />
+    <Link to={to} aria-label="SiMBBiZ — home" style={{ textDecoration: 'none' }}>
+      <Logo />
     </Link>
   )
 }

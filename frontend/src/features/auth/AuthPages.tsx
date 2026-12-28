@@ -9,6 +9,7 @@ import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-
 import { Button } from '../../components/Button.tsx'
 import { FormField, Input, Select } from '../../components/FormControls.tsx'
 import { Icon } from '../../components/icons.tsx'
+import { Wordmark } from '../../components/Wordmark.tsx'
 import { ApiError, apiPost } from '../../app/api.ts'
 import { useAuth } from '../../app/auth-context.ts'
 
@@ -24,7 +25,7 @@ const COPY = {
   hidePassword: 'Hide password',
   signInSubmit: 'Sign in',
   signingIn: 'Signing in…',
-  noAccount: 'New to Simbiz?',
+  noAccount: 'New to SiMBBiZ?',
   createAccount: 'Create an account',
   forgotPassword: 'Forgot password?',
   signUpTitle: 'Create your account',
@@ -71,9 +72,8 @@ function AuthScreen({ title, subtitle, children, guest = false }: { title: strin
   return (
     <main className="auth-page">
       <div className="auth-content" role="region" aria-label={title}>
-        <NavLink to="/" className="brand auth-brand" aria-label="Simbiz home">
-          <span className="brand__mark" aria-hidden="true">S</span>
-          <span className="brand__name">Simbiz</span>
+        <NavLink to="/" className="brand auth-brand" aria-label="SiMBBiZ home">
+          <Wordmark />
         </NavLink>
         <h1>{title}</h1>
         <p className="auth-sub">{subtitle}</p>

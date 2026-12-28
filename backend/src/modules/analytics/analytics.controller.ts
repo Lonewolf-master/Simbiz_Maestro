@@ -8,7 +8,7 @@ import type { AnalyticsRepository } from './analytics.repository.ts'
 /**
  * Analytics endpoints (T9 / Wave J, SRS §13):
  * - POST /events/ingest — public event ingestion (optional auth actor).
- * - GET /vendor/analytics/{overview,products,stores} — tenant-scoped metrics.
+ * - GET /vendor/analytics/{overview,products,stores,insights} — tenant-scoped metrics.
  * - GET /admin/analytics/platform — aggregate-only platform reporting.
  *
  * Privacy (SRS §13.3, DEC-0011):
@@ -21,6 +21,8 @@ import type { AnalyticsRepository } from './analytics.repository.ts'
 const MAX_INGEST_BODY_KEYS = 20
 const DEFAULT_WINDOW_DAYS = 30
 const MAX_WINDOW_DAYS = 365
+/** Insights return one row per day for twice the window, so the window is capped lower. */
+const MAX_INSIGHTS_DAYS = 180
 
 export interface AnalyticsControllerDeps {
   repository: AnalyticsRepository
@@ -137,6 +139,39 @@ export function createAnalyticsController(deps: AnalyticsControllerDeps) {
       const scope = await repository.ownedScope(auth.userId)
       const items = await repository.vendorStoreBreakdown(scope, days)
       response.status(200).json({ window_days: days, items })
+    },
+
+    /**
+     * GET /vendor/analytics/insights?days=N&store_id= — the Studio dashboard:
+     * daily series, window-over-window totals, funnel, ratings and catalogue
+     * health. `store_id` narrows to one owned store (404 for any other id).
+     */
+    async vendorInsights(request: Request, response: Response) {
+      const auth = request.auth
+      if (auth === undefined) {
+        sendApiError(response, 401, 'UNAUTHORIZED', 'Authentication is required.', request.requestId)
+        return
+      }
+      const days = parseWindowDays(request, response, request.requestId)
+      if (days === null) return
+      if (days > MAX_INSIGHTS_DAYS) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', `days must be at most ${MAX_INSIGHTS_DAYS} for insights.`, request.requestId)
+        return
+      }
+      const scope = await repository.ownedScope(auth.userId)
+      const rawStore = request.query.store_id
+      let storeIds = scope.storeIds
+      let storeId: string | null = null
+      if (typeof rawStore === 'string' && rawStore !== '') {
+        if (!scope.storeIds.includes(rawStore)) {
+          sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
+          return
+        }
+        storeIds = [rawStore]
+        storeId = rawStore
+      }
+      const insights = await repository.vendorInsights(storeIds, days)
+      response.status(200).json({ ...insights, store_id: storeId })
     },
 
     // ---- Admin analytics (aggregates only) ---------------------------------

@@ -1,4 +1,4 @@
-# Simbiz Vitrigo — End-to-End Task Plan
+# SiMBBiZ Vitrigo — End-to-End Task Plan
 
 **Status:** Proposed execution plan; not an approved product or architecture baseline
 

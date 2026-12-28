@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { readFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
+import { resolveTestDatabaseUrl as resolveDatabaseUrl } from './support/database.mjs'
 import { createDatabasePool } from '../dist/platform/database/pool.js'
 import {
   getMigrationStatus,
@@ -14,21 +14,6 @@ import {
 
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const repositoryMigrationsDirectory = path.join(backendRoot, 'db', 'migrations')
-const FALLBACK_DATABASE_URL = 'postgresql://simbiz_dev:local-development-only@127.0.0.1:5433/simbiz_maestro_dev'
-
-function resolveDatabaseUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL
-
-  try {
-    const content = readFileSync(path.join(backendRoot, '.env'), 'utf8')
-    const match = /^DATABASE_URL=(.+)$/m.exec(content)
-    if (match?.[1] !== undefined) return match[1].trim()
-  } catch {
-    // Fall through to the documented local development default.
-  }
-
-  return FALLBACK_DATABASE_URL
-}
 
 async function reachablePool(t) {
   const pool = createDatabasePool(resolveDatabaseUrl())

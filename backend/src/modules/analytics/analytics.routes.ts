@@ -14,7 +14,7 @@ export interface AnalyticsRouterDeps {
 /**
  * Mounts the analytics module (T9) under /api/v1:
  * - POST /events/ingest — public, rate-limited, optional-auth event intake
- * - GET /vendor/analytics/{overview,products,stores}?days=N — auth +
+ * - GET /vendor/analytics/{overview,products,stores,insights}?days=N — auth +
  *   analytics.own_view, tenant-scoped to the caller's vendor stores
  * - GET /admin/analytics/platform?days=N — auth + admin.analytics_view,
  *   aggregates only
@@ -38,6 +38,7 @@ export function createAnalyticsRouter(deps: AnalyticsRouterDeps) {
   router.get('/vendor/analytics/overview', ...vendorAnalyticsGuard, controller.vendorOverview)
   router.get('/vendor/analytics/products', ...vendorAnalyticsGuard, controller.vendorProducts)
   router.get('/vendor/analytics/stores', ...vendorAnalyticsGuard, controller.vendorStores)
+  router.get('/vendor/analytics/insights', ...vendorAnalyticsGuard, controller.vendorInsights)
 
   // Admin aggregate analytics.
   router.get('/admin/analytics/platform', ...adminAnalyticsGuard, controller.adminPlatform)

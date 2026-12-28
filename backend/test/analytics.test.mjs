@@ -1,29 +1,13 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import test, { after, before } from 'node:test'
+import { resolveTestDatabaseUrl as resolveDatabaseUrl } from './support/database.mjs'
 import { createApp } from '../dist/app.js'
 import { loadConfig } from '../dist/platform/config/config.js'
 import { createDatabasePool } from '../dist/platform/database/pool.js'
 import { runRetentionJob } from '../dist/platform/jobs/retention.js'
 
-const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const FALLBACK_DATABASE_URL = 'postgresql://simbiz_dev:local-development-only@127.0.0.1:5434/simbiz_maestro_dev'
 const TEST_JWT_SECRET = 'analytics-test-jwt-secret'
-
-function resolveDatabaseUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL
-  try {
-    const content = readFileSync(path.join(backendRoot, '.env'), 'utf8')
-    const match = /^DATABASE_URL=(.+)$/m.exec(content)
-    if (match?.[1] !== undefined) return match[1].trim()
-  } catch {
-    // fall through
-  }
-  return FALLBACK_DATABASE_URL
-}
 
 let pool
 let server
@@ -394,6 +378,73 @@ dbTest('vendor analytics: overview/products/stores are tenant-scoped', async () 
 // ---------------------------------------------------------------------------
 // Admin analytics — aggregates only
 // ---------------------------------------------------------------------------
+
+dbTest('vendor insights: daily series, previous window, followers, funnel, ratings, catalogue', async () => {
+  const vendorA = await seedVendorWithProduct('SA')
+  const vendorB = await seedVendorWithProduct('SB')
+  const view = (occurredAtSql) => insertEventRow({
+    eventName: 'USER_VIEWED_PRODUCT', occurredAtSql, targetType: 'product', targetId: vendorA.productId,
+    storeId: vendorA.storeId, vendorId: vendorA.vendorId,
+  })
+  await view('now()')
+  await view(`now() - interval '3 days'`)
+  await view(`now() - interval '10 days'`) // previous 7-day window
+  await view(`now() - interval '30 days'`) // outside both windows
+  await insertEventRow({
+    eventName: 'USER_LIKED_PRODUCT', targetType: 'product', targetId: vendorA.productId,
+    storeId: vendorA.storeId, vendorId: vendorA.vendorId,
+  })
+  await pool.query(
+    `INSERT INTO contact_clicks (anonymous_session_id, target_type, target_id, store_id)
+     VALUES ($1, 'product', $2, $3)`,
+    [`t9-insights-click-${seq}`, vendorA.productId, vendorA.storeId],
+  )
+  await pool.query(`INSERT INTO inquiries (store_id, product_id, status) VALUES ($1, $2, 'confirmed_sale')`, [vendorA.storeId, vendorA.productId])
+  const early = await registerAndLogin()
+  const recent = await registerAndLogin()
+  await pool.query(`INSERT INTO follows (user_id, store_id, created_at) VALUES ($1, $2, now() - interval '20 days')`, [early.user.id, vendorA.storeId])
+  await pool.query(`INSERT INTO follows (user_id, store_id) VALUES ($1, $2)`, [recent.user.id, vendorA.storeId])
+  await pool.query(`INSERT INTO product_reviews (user_id, product_id, rating, status) VALUES ($1, $2, 4, 'visible')`, [recent.user.id, vendorA.productId])
+
+  const res = await api('GET', '/api/v1/vendor/analytics/insights?days=7', { token: vendorA.tokens.access_token })
+  assert.equal(res.status, 200, JSON.stringify(res.body))
+  const body = res.body
+  assert.equal(body.window_days, 7)
+  assert.equal(body.store_id, null)
+  assert.equal(body.series.length, 7)
+  assert.equal(body.series.at(-1).day, new Date().toISOString().slice(0, 10))
+  assert.equal(body.totals.product_views, 2)
+  assert.equal(body.previous.product_views, 1)
+  assert.equal(body.totals.likes, 1)
+  assert.equal(body.totals.contact_clicks, 1)
+  assert.equal(body.totals.new_followers, 1)
+  assert.equal(body.followers.at_window_start, 1)
+  assert.equal(body.followers.total, 2)
+  assert.equal(body.series.at(-1).followers, 2)
+  assert.deepEqual(body.funnel, { views: 2, contact_clicks: 1, inquiries: 1, confirmed_sales: 1 })
+  assert.equal(body.ratings.count, 1)
+  assert.equal(body.ratings.average, 4)
+  assert.equal(body.ratings.distribution['4'], 1)
+  assert.equal(body.catalogue.total, 1)
+  assert.equal(body.catalogue.published, 1)
+
+  // One owned store; foreign store ids are not found; window is capped.
+  const one = await api('GET', `/api/v1/vendor/analytics/insights?days=7&store_id=${vendorA.storeId}`, { token: vendorA.tokens.access_token })
+  assert.equal(one.status, 200)
+  assert.equal(one.body.store_id, vendorA.storeId)
+  assert.equal(one.body.totals.product_views, 2)
+  const foreign = await api('GET', `/api/v1/vendor/analytics/insights?store_id=${vendorB.storeId}`, { token: vendorA.tokens.access_token })
+  assert.equal(foreign.status, 404)
+  const tooLong = await api('GET', '/api/v1/vendor/analytics/insights?days=181', { token: vendorA.tokens.access_token })
+  assert.equal(tooLong.status, 400)
+
+  // Vendor B sees none of A's activity.
+  const other = await api('GET', '/api/v1/vendor/analytics/insights?days=7', { token: vendorB.tokens.access_token })
+  assert.equal(other.status, 200)
+  assert.equal(other.body.totals.product_views, 0)
+  assert.equal(other.body.followers.total, 0)
+  assert.equal((await api('GET', '/api/v1/vendor/analytics/insights')).status, 401)
+})
 
 dbTest('admin analytics: aggregates only, permission-gated', async () => {
   const { user, tokens } = await registerAndLogin()

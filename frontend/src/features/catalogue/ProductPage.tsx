@@ -21,6 +21,7 @@ import { RatingStars } from '../../components/RatingStars.tsx'
 import { useToast } from '../../components/toast-context.ts'
 import { ApiError } from '../../app/api.ts'
 import { useAuth } from '../../app/auth-context.ts'
+import { useIsOwnStore } from '../../app/ownership.ts'
 import { getProduct, getProductEngagement, listProducts, recordContactClick, reportProduct } from '../api.ts'
 import type { Availability, EngagementSummary, ProductDetail, ProductListItem, ProductVariant, RenderedAttribute } from '../types.ts'
 import { AVAILABILITY_LABELS, formatPrice, localizedName } from '../types.ts'
@@ -59,7 +60,7 @@ const COPY = {
   price: 'Price',
   availability: 'Availability',
   disclaimer:
-    'You arrange purchase, payment and pickup directly with the store. Simbiz does not process payments, hold orders or arrange delivery.',
+    'You arrange purchase, payment and pickup directly with the store. SiMBBiZ does not process payments, hold orders or arrange delivery.',
   loading: 'Loading product…',
   updatedAt: 'Listing updated',
   ratingLabel: 'Average rating',
@@ -153,6 +154,8 @@ export function ProductPage() {
 
   const current = productState !== null && productState.key === stateKey ? productState : null
   const product = current?.data ?? null
+  // The owner manages the product instead of contacting, saving, reviewing or reporting it.
+  const isOwner = useIsOwnStore(product?.store ?? null)
   const loading = current === null
   const error = current !== null && 'error' in current ? current.error : null
   const notFound = current?.notFound === true
@@ -415,20 +418,32 @@ export function ProductPage() {
             </div>
           ) : null}
 
-          <div className="pd-actions">
-            <button type="button" className="btn btn--primary btn--lg pd-contact" onClick={contactVendor} disabled={contacting || !canContact}>
-              <Icon name="message" size={18} /> {contacting ? COPY.contacting : 'Contact store on WhatsApp'}
-            </button>
-            <div className="pd-actions__row">
-              <button type="button" className="btn btn--secondary btn--md" onClick={toggleSave} aria-pressed={saved} disabled={toggle.isPending}>
-                <Icon name="bookmark" size={16} fill={saved ? 'currentColor' : 'none'} /> {saved ? COPY.saved : COPY.save}
-              </button>
-              <button type="button" className="btn btn--secondary btn--md" onClick={share}>
-                <Icon name="share" size={16} /> {COPY.share}
-              </button>
+          {isOwner ? (
+            <div className="pd-actions">
+              <p className="owner-note"><Icon name="store" size={15} /> This is your product. Shoppers see the contact, save and review buttons here.</p>
+              <div className="pd-actions__row">
+                <Link to={`/vendor/products/${product.id}`} className="btn btn--primary btn--md"><Icon name="edit" size={16} /> Edit product</Link>
+                <button type="button" className="btn btn--secondary btn--md" onClick={share}>
+                  <Icon name="share" size={16} /> {COPY.share}
+                </button>
+              </div>
             </div>
-            {!canContact ? <p className="form-note"><Icon name="info" size={14} /> {COPY.contactUnavailable}</p> : null}
-          </div>
+          ) : (
+            <div className="pd-actions">
+              <button type="button" className="btn btn--primary btn--lg pd-contact" onClick={contactVendor} disabled={contacting || !canContact}>
+                <Icon name="message" size={18} /> {contacting ? COPY.contacting : 'Contact store on WhatsApp'}
+              </button>
+              <div className="pd-actions__row">
+                <button type="button" className="btn btn--secondary btn--md" onClick={toggleSave} aria-pressed={saved} disabled={toggle.isPending}>
+                  <Icon name="bookmark" size={16} fill={saved ? 'currentColor' : 'none'} /> {saved ? COPY.saved : COPY.save}
+                </button>
+                <button type="button" className="btn btn--secondary btn--md" onClick={share}>
+                  <Icon name="share" size={16} /> {COPY.share}
+                </button>
+              </div>
+              {!canContact ? <p className="form-note"><Icon name="info" size={14} /> {COPY.contactUnavailable}</p> : null}
+            </div>
+          )}
 
           <div className="pd-social">
             <LikeButton productId={product.id} likeCount={engagement?.like_count ?? null} onChanged={refreshEngagement} />
@@ -438,7 +453,7 @@ export function ProductPage() {
               onChanged={refreshEngagement}
               initialOpen={(location.state as { openComments?: boolean } | null)?.openComments === true}
             />
-            <ReviewsSection target="product" targetId={product.id} />
+            <ReviewsSection target="product" targetId={product.id} canWrite={!isOwner} />
           </div>
 
           {product.store ? (
@@ -480,7 +495,7 @@ export function ProductPage() {
           <p className="pd-disclaimer"><Icon name="shield" size={14} /> {COPY.disclaimer}</p>
           <div className="pd-meta">
             {product.freshness.updated_at ? <span>{COPY.updatedAt} {new Date(product.freshness.updated_at).toLocaleDateString()}</span> : <span />}
-            <button type="button" className="text-btn" onClick={() => setReportOpen(true)}><Icon name="flag" size={13} /> {COPY.report}</button>
+            {isOwner ? null : <button type="button" className="text-btn" onClick={() => setReportOpen(true)}><Icon name="flag" size={13} /> {COPY.report}</button>}
           </div>
         </div>
       </div>

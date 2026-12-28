@@ -206,7 +206,7 @@ export function HomePage() {
 
       {(stores.data?.items.length ?? 0) > 0 ? (
         <section className="section" aria-labelledby="stores-title">
-          <SectionHead id="stores-title" title="Popular stores" subtitle="Most followed on Simbiz" to="/explore?tab=stores" />
+          <SectionHead id="stores-title" title="Popular stores" subtitle="Most followed on SiMBBiZ" to="/explore?tab=stores" />
           <div className="rail rail--stores">
             {stores.data?.items.map((store) => <StoreCard key={store.slug} store={store} />)}
           </div>

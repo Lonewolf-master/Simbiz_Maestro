@@ -13,7 +13,9 @@ export interface VendorRouterDeps {
  * public storefront routes /stores/:slug(+ /products). Permission keys:
  * - vendor.onboard / vendor.manage: onboarding application and own profile
  * - store.manage: store CRUD (granted via the `vendor` role)
- * - store.publish: enforced per-request inside PATCH when status -> active
+ * - store.publish: enforced per-request inside PATCH when visibility -> published
+ * - admin.stores_manage: list every store; approve, suspend, close, reopen
+   (super_admin only, DEC-0034)
  * - analytics.own_view: vendor dashboard aggregate
  */
 export function createVendorRouter(deps: VendorRouterDeps) {
@@ -86,7 +88,13 @@ export function createVendorRouter(deps: VendorRouterDeps) {
     controller.deleteStore,
   )
 
-  // Public storefront (anonymous). Only status='active' stores of active
+  // Platform administration of stores (DEC-0034). Status changes never delete.
+  const adminGuard = requirePermission(authz, PERMISSIONS.adminStoresManage)
+  router.get('/admin/stores', authGuard, adminGuard, controller.adminListStores)
+  router.get('/admin/stores/:id', authGuard, adminGuard, controller.adminGetStore)
+  router.patch('/admin/stores/:id', authGuard, adminGuard, controller.adminUpdateStore)
+
+  // Public storefront (anonymous). Only active + published stores of active
   // vendors resolve; sub-stores additionally require the feature.substores
   // platform_config flag (default disabled — TODO-0005).
   // GET /stores/:slug/products is implemented by the discovery module (T7) —

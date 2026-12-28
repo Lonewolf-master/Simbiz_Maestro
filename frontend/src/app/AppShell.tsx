@@ -14,6 +14,7 @@ import { Icon, type IconName } from '../components/icons.tsx'
 import { OfflineBanner } from '../components/Feedback.tsx'
 import { Drawer } from '../components/Modal.tsx'
 import { Avatar } from '../components/ui.tsx'
+import { Wordmark } from '../components/Wordmark.tsx'
 import { useAuth } from './auth-context.ts'
 import { useVendor } from './vendor-context.ts'
 import { qk } from './query.ts'
@@ -44,9 +45,8 @@ function useUnreadCount(): number {
 
 function Brand() {
   return (
-    <NavLink to="/" className="brand" aria-label="Simbiz home">
-      <span className="brand__mark" aria-hidden="true">S</span>
-      <span className="brand__name">Simbiz</span>
+    <NavLink to="/" className="brand" aria-label="SiMBBiZ home">
+      <Wordmark />
     </NavLink>
   )
 }

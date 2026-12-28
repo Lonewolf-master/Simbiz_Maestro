@@ -8,8 +8,8 @@ export default defineConfig({
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
-        name: 'Simbiz — Local stores, one place',
-        short_name: 'Simbiz',
+        name: 'SiMBBiZ — Local stores, one place',
+        short_name: 'SiMBBiZ',
         description:
           'Discover products from local stores. Browse, follow your favourite stores and contact vendors directly.',
         theme_color: '#07070a',

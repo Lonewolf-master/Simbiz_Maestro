@@ -233,7 +233,7 @@ CREATE TABLE media (
     mime_type VARCHAR(100) NOT NULL,
     width_px INTEGER,
     height_px INTEGER,
-    duration_sec INTEGER,
+    duration_sec NUMERIC(8, 3),  -- fractional seconds (migration 0021)
     file_size_bytes INTEGER NOT NULL,
     is_primary BOOLEAN NOT NULL DEFAULT false,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),

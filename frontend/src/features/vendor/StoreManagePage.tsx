@@ -1,16 +1,17 @@
 /**
  * Store management (TP-0402 frontend): edit the store profile (name, slug,
- * description, category, contact details, location, opening hours) and drive
- * the vendor-initiated status transitions (draft→active/closed,
- * active→suspended/closed, suspended→active/closed; closed is terminal).
+ * description, category, contact details, location, opening hours), show the
+ * administrator-set status, choose visibility, and delete the store
+ * (DEC-0034). Vendors never change status: approval, suspension and closure
+ * belong to platform administrators.
  *
- * All writes go through PATCH /vendor/stores/:id; the API enforces ownership
- * (foreign stores 404), transition legality, the `store.publish` permission
- * for →active, and the active-vendor requirement.
+ * All writes go through PATCH/DELETE /vendor/stores/:id; the API enforces
+ * ownership (foreign stores 404), the `store.publish` permission for
+ * publishing, and the typed-name confirmation for deletion.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '../../components/Button.tsx'
 import { Input, Select, Textarea } from '../../components/FormControls.tsx'
 import { LoadingBlock } from '../../components/Feedback.tsx'
@@ -21,7 +22,8 @@ import { ApiError } from '../../app/api.ts'
 import { useVendor } from '../../app/vendor-context.ts'
 import { getVendorStore, listCategories, updateVendorStore, uploadMediaFile, type VendorStorePatch } from '../api.ts'
 import { flattenCategories } from './categoryUtils.ts'
-import { STORE_STATUS_LABELS, type CategoryNode, type StoreStatus, type VendorStore } from '../types.ts'
+import { storeStateLabel, storeStateTone, type CategoryNode, type VendorStore } from '../types.ts'
+import { DeleteStoreSection, StoreStateCard } from './StoreStateSection.tsx'
 
 const COPY = {
   title: 'Manage store',
@@ -42,9 +44,6 @@ const COPY = {
   city: 'City',
   area: 'Area / neighbourhood',
   openingHours: 'Opening hours',
-  statusSection: 'Status',
-  statusLabel: 'Store status',
-  statusHint: 'Activating a store publishes its public page. Suspended stores stay editable but hidden.',
   save: 'Save changes',
   saving: 'Saving…',
   saved: 'Store updated.',
@@ -55,14 +54,6 @@ const COPY = {
   genericError: 'Something went wrong. Please try again.',
   mainBadge: 'Main store',
 } as const
-
-/** Vendor-initiated transitions (mirrors vendor.controller ALLOWED_TRANSITIONS). */
-const TRANSITIONS: Record<StoreStatus, StoreStatus[]> = {
-  draft: ['active', 'closed'],
-  active: ['suspended', 'closed'],
-  suspended: ['active', 'closed'],
-  closed: [],
-}
 
 /** Logo / banner uploader: uploads through the signed flow, then links. */
 function BrandingSlot({
@@ -142,6 +133,7 @@ function BrandingSlot({
 export function StoreManagePage() {
   const { storeId = '' } = useParams()
   const { toast } = useToast()
+  const navigate = useNavigate()
   const vendor = useVendor()
   const { ownedStore, setActiveStoreId, activeStore } = vendor
   useEffect(() => {
@@ -167,7 +159,6 @@ export function StoreManagePage() {
   const [city, setCity] = useState('')
   const [area, setArea] = useState('')
   const [openingHours, setOpeningHours] = useState('')
-  const [statusTarget, setStatusTarget] = useState<StoreStatus | ''>('')
 
   const load = useCallback(() => {
     Promise.all([getVendorStore(storeId), listCategories().catch(() => ({ items: [] as CategoryNode[] }))])
@@ -185,7 +176,6 @@ export function StoreManagePage() {
         setCity(s.city ?? '')
         setArea(s.area ?? '')
         setOpeningHours(s.opening_hours ?? '')
-        setStatusTarget('')
         setCategories(flattenCategories(cats.items))
       })
       .catch((err) => setLoadError(err instanceof ApiError && err.status === 404 ? COPY.notFound : COPY.loadError))
@@ -200,8 +190,6 @@ export function StoreManagePage() {
     load()
   }
 
-  const allowedTargets = useMemo(() => (store ? TRANSITIONS[store.status] : []), [store])
-
   if (loading) return <div className="studio-page"><LoadingBlock label="Loading store…" /></div>
   if (loadError !== null || store === null) {
     return (
@@ -213,6 +201,9 @@ export function StoreManagePage() {
       </div>
     )
   }
+
+  // Counts come from the studio's store list (the single-store read has none).
+  const listed = vendor.stores.find((item) => item.id === store.id)
 
   const onBrandingUpdated = (updated: VendorStore) => {
     setStore(updated)
@@ -237,10 +228,8 @@ export function StoreManagePage() {
         area: area.trim() === '' ? null : area.trim(),
         opening_hours: openingHours.trim() === '' ? null : openingHours.trim(),
       }
-      if (statusTarget !== '' && statusTarget !== store.status) patch.status = statusTarget
       const updated = await updateVendorStore(store.id, patch)
       setStore(updated)
-      setStatusTarget('')
       void vendor.refresh()
       toast(COPY.saved, 'success')
     } catch (err) {
@@ -257,15 +246,17 @@ export function StoreManagePage() {
           <Link to="/vendor/stores" className="studio-back"><Icon name="arrow-left" size={16} /> Stores</Link>
           <h1>{store.name}</h1>
           <p>
-            <span className={`status-dot status-dot--${store.status}`} aria-hidden="true" /> {STORE_STATUS_LABELS[store.status]}
+            <span className={`status-dot status-dot--${storeStateTone(store)}`} aria-hidden="true" /> {storeStateLabel(store)}
             {store.is_main ? ` · ${COPY.mainBadge}` : ''} · <span className="text-faint">/{store.slug}</span>
           </p>
         </div>
         <div className="studio-head__actions">
-          {store.status === 'active' ? <Link to={`/store/${store.slug}`} className="btn btn--secondary btn--md"><Icon name="external" size={16} /> Storefront</Link> : null}
+          {store.is_public ? <Link to={`/store/${store.slug}`} className="btn btn--secondary btn--md"><Icon name="external" size={16} /> Storefront</Link> : null}
           <Link to={`/vendor/stores/${store.id}/products`} className="btn btn--secondary btn--md"><Icon name="package" size={16} /> {COPY.productsCta}</Link>
         </div>
       </header>
+
+      <StoreStateCard store={store} onUpdated={onBrandingUpdated} />
 
       <section className="studio-card" aria-labelledby="branding-title">
         <div className="studio-card__head">
@@ -303,7 +294,7 @@ export function StoreManagePage() {
             <div className="studio-card__head">
               <div>
                 <h2 id="contact-title">{COPY.contactSection}</h2>
-                <p className="text-muted text-sm">Shoppers contact you directly through these channels — Simbiz never handles payments or delivery.</p>
+                <p className="text-muted text-sm">Shoppers contact you directly through these channels — SiMBBiZ never handles payments or delivery.</p>
               </div>
             </div>
             <div className="studio-fields">
@@ -322,25 +313,6 @@ export function StoreManagePage() {
             </div>
           </section>
 
-          <section className="studio-card" aria-labelledby="status-title">
-            <div className="studio-card__head"><h2 id="status-title">{COPY.statusSection}</h2></div>
-            {allowedTargets.length > 0 ? (
-              <Select
-                label={COPY.statusLabel}
-                value={statusTarget}
-                onChange={(e) => setStatusTarget(e.target.value as StoreStatus | '')}
-                hint={COPY.statusHint}
-              >
-                <option value="">{STORE_STATUS_LABELS[store.status]} (unchanged)</option>
-                {allowedTargets.map((target) => (
-                  <option key={target} value={target}>{STORE_STATUS_LABELS[target]}</option>
-                ))}
-              </Select>
-            ) : (
-              <p className="text-muted text-sm">{COPY.statusHint} Closed stores cannot be reopened from the vendor portal.</p>
-            )}
-          </section>
-
           <div className="studio-form__submit studio-form__submit--always">
             <Button type="submit" loading={saving} disabled={name.trim() === ''}>
               {saving ? COPY.saving : COPY.save}
@@ -348,6 +320,16 @@ export function StoreManagePage() {
           </div>
         </div>
       </form>
+
+      <DeleteStoreSection
+        store={store}
+        productCount={listed?.total_product_count ?? 0}
+        childStoreCount={listed?.child_store_count ?? 0}
+        onDeleted={() => {
+          void vendor.refresh()
+          navigate('/vendor/stores', { replace: true })
+        }}
+      />
     </div>
   )
 }

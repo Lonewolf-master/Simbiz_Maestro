@@ -1,28 +1,12 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import test, { after, before } from 'node:test'
+import { resolveTestDatabaseUrl as resolveDatabaseUrl } from './support/database.mjs'
 import { createApp } from '../dist/app.js'
 import { loadConfig } from '../dist/platform/config/config.js'
 import { createDatabasePool } from '../dist/platform/database/pool.js'
 
-const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const FALLBACK_DATABASE_URL = 'postgresql://simbiz_dev:local-development-only@127.0.0.1:5434/simbiz_maestro_dev'
 const TEST_JWT_SECRET = 'media-test-jwt-secret'
-
-function resolveDatabaseUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL
-  try {
-    const content = readFileSync(path.join(backendRoot, '.env'), 'utf8')
-    const match = /^DATABASE_URL=(.+)$/m.exec(content)
-    if (match?.[1] !== undefined) return match[1].trim()
-  } catch {
-    // fall through
-  }
-  return FALLBACK_DATABASE_URL
-}
 
 let pool
 let server
@@ -224,6 +208,38 @@ dbTest('upload-url requires auth and validates rights/type/size', async () => {
   // Secrets must never appear in the ticket.
   assert.equal(ok.body.params?.api_secret, undefined)
   assert.equal(JSON.stringify(ok.body).includes('api_secret'), false)
+})
+
+dbTest('video uploads are limited to 30 seconds and keep their exact length', async () => {
+  const { tokens } = await registerAndLogin()
+  const { storeId } = await onboardVendor(tokens.access_token)
+  const base = { kind: 'video', filename: 'clip.mp4', content_type: 'video/mp4', bytes: 4096, rights_confirmed: true }
+
+  // A length the browser measured over the limit fails before any upload.
+  const tooLong = await api('POST', '/api/v1/media/upload-url', { token: tokens.access_token, body: { ...base, duration_sec: 45 } })
+  assert.equal(tooLong.status, 400)
+  assert.equal(tooLong.body.error.code, 'VIDEO_TOO_LONG')
+
+  const negative = await api('POST', '/api/v1/media/upload-url', { token: tokens.access_token, body: { ...base, duration_sec: -1 } })
+  assert.equal(negative.status, 400)
+  assert.equal(negative.body.error.code, 'VALIDATION_ERROR')
+
+  // Within the limit: the ticket states the limit, and the fractional length is stored as measured.
+  const ticket = await api('POST', '/api/v1/media/upload-url', { token: tokens.access_token, body: { ...base, duration_sec: 12.345 } })
+  assert.equal(ticket.status, 200, JSON.stringify(ticket.body))
+  assert.equal(ticket.body.max_duration_sec, 30)
+  const confirmed = await api('POST', '/api/v1/media/confirm', {
+    token: tokens.access_token,
+    body: { public_id: ticket.body.public_id, kind: 'video', store_id: storeId },
+  })
+  assert.equal(confirmed.status, 201, JSON.stringify(confirmed.body))
+  const stored = await pool.query('SELECT duration_sec FROM media_assets WHERE id = $1', [confirmed.body.media.id])
+  assert.equal(Number(stored.rows[0].duration_sec), 12.345)
+
+  // Only ids from this provider's own folder can be registered.
+  const foreign = await api('POST', '/api/v1/media/confirm', { token: tokens.access_token, body: { public_id: 'simbiz/not-from-mock' } })
+  assert.equal(foreign.status, 404)
+  assert.equal(foreign.body.error.code, 'UPLOAD_NOT_FOUND')
 })
 
 dbTest('confirm registers pending asset; moderation gates public + attach', async () => {

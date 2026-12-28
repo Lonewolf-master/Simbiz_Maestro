@@ -16,6 +16,47 @@ export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'
 export const VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime']
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024
 const MAX_VIDEO_BYTES = 100 * 1024 * 1024
+/**
+ * Longest video for posts and statuses (DEC-0037). The API enforces it on the
+ * length Cloudinary measures; this copy only lets the composer say so before
+ * a long file is uploaded. Half a second of tolerance, as on the server.
+ */
+export const MAX_VIDEO_SECONDS = 30
+const VIDEO_TOLERANCE_SECONDS = 0.5
+
+/** m:ss, e.g. 0:45. */
+function clock(seconds: number): string {
+  const whole = Math.round(seconds)
+  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
+}
+
+/**
+ * Reads a video's length from its metadata. Resolves null when the browser
+ * cannot tell (some WebM recordings report Infinity) or takes too long; the
+ * server check still applies then.
+ */
+function readVideoDuration(file: File): Promise<number | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file)
+    const video = document.createElement('video')
+    let settled = false
+    const finish = (value: number | null) => {
+      if (settled) return
+      settled = true
+      window.clearTimeout(timer)
+      video.removeAttribute('src')
+      video.load()
+      URL.revokeObjectURL(url)
+      resolve(value)
+    }
+    const timer = window.setTimeout(() => finish(null), 8000)
+    video.preload = 'metadata'
+    video.muted = true
+    video.onloadedmetadata = () => finish(Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null)
+    video.onerror = () => finish(null)
+    video.src = url
+  })
+}
 
 export type UploadState = 'uploading' | 'approved' | 'pending' | 'failed'
 
@@ -25,6 +66,8 @@ export interface UploadItem {
   preview: string
   kind: 'image' | 'video'
   state: UploadState
+  /** 0–1 while the file is being sent to the provider. */
+  progress?: number
   media?: MediaAsset
   error?: string
 }
@@ -39,6 +82,13 @@ export function useMediaUploads(storeId: string | null, options: { max?: number;
   const max = options.max ?? 10
   const allowVideo = options.allowVideo ?? true
   const [items, setItems] = useState<UploadItem[]>([])
+  // Latest list for add(): uploads must start outside the state updater,
+  // because React may run an updater twice (StrictMode does in development),
+  // which uploaded every file twice.
+  const itemsRef = useRef<UploadItem[]>(items)
+  useEffect(() => {
+    itemsRef.current = items
+  }, [items])
   const [rejection, setRejection] = useState<string | null>(null)
   const previews = useRef(new Set<string>())
 
@@ -55,12 +105,27 @@ export function useMediaUploads(storeId: string | null, options: { max?: number;
 
   const upload = useCallback(async (item: UploadItem) => {
     if (storeId === null) return
-    patch(item.key, { state: 'uploading', error: undefined })
+    patch(item.key, { state: 'uploading', error: undefined, progress: 0 })
     try {
-      const media = await uploadMediaFile(item.file, storeId, item.kind)
+      let durationSec: number | null = null
+      if (item.kind === 'video') {
+        durationSec = await readVideoDuration(item.file)
+        if (durationSec !== null && durationSec > MAX_VIDEO_SECONDS + VIDEO_TOLERANCE_SECONDS) {
+          const message = `Videos can be at most ${MAX_VIDEO_SECONDS} seconds long. This one is ${clock(durationSec)}. Trim it and try again.`
+          setRejection(message)
+          patch(item.key, { state: 'failed', progress: undefined, error: message })
+          return
+        }
+      }
+      const media = await uploadMediaFile(item.file, storeId, item.kind, {
+        durationSec,
+        onProgress: (fraction) => patch(item.key, { progress: fraction }),
+      })
       patch(item.key, { media, state: media.status === 'approved' ? 'approved' : media.status === 'pending' ? 'pending' : 'failed', error: media.status === 'rejected' ? 'This file was rejected.' : undefined })
     } catch (error) {
-      patch(item.key, { state: 'failed', error: error instanceof Error ? error.message : 'Upload failed.' })
+      const message = error instanceof Error ? error.message : 'Upload failed.'
+      setRejection(message)
+      patch(item.key, { state: 'failed', progress: undefined, error: message })
     }
   }, [storeId])
 
@@ -81,16 +146,21 @@ export function useMediaUploads(storeId: string | null, options: { max?: number;
       previews.current.add(preview)
       accepted.push({ key: `${Date.now()}-${Math.random().toString(36).slice(2)}`, file, preview, kind, state: 'uploading' })
     }
-    setItems((list) => {
-      const room = Math.max(0, max - list.length)
-      if (accepted.length > room) setRejection(`You can attach up to ${max} files.`)
-      const next = accepted.slice(0, room)
-      next.forEach((item) => void upload(item))
-      return [...list, ...next]
+    const room = Math.max(0, max - itemsRef.current.length)
+    if (accepted.length > room) setRejection(`You can attach up to ${max} files.`)
+    const next = accepted.slice(0, room)
+    accepted.slice(room).forEach((item) => {
+      URL.revokeObjectURL(item.preview)
+      previews.current.delete(item.preview)
     })
+    if (next.length === 0) return
+    itemsRef.current = [...itemsRef.current, ...next]
+    setItems((list) => [...list, ...next])
+    next.forEach((item) => void upload(item))
   }, [allowVideo, max, upload])
 
   const remove = useCallback((key: string) => {
+    itemsRef.current = itemsRef.current.filter((item) => item.key !== key)
     setItems((list) => {
       const target = list.find((item) => item.key === key)
       if (target) {
@@ -108,6 +178,7 @@ export function useMediaUploads(storeId: string | null, options: { max?: number;
 
   const reset = useCallback(() => {
     items.forEach((item) => URL.revokeObjectURL(item.preview))
+    itemsRef.current = []
     setItems([])
   }, [items])
 

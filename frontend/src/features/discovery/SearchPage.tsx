@@ -25,7 +25,7 @@ const COPY = {
   noResultsDescription: 'Try a different spelling, a category name, or browse the explore page.',
   browseExplore: 'Browse Explore',
   seeAllProducts: 'See all in Explore',
-  promptTitle: 'Search Simbiz',
+  promptTitle: 'Search SiMBBiZ',
   promptDescription: 'Find products and stores from local vendors. Try a product name, a brand or a store.',
   searching: 'Searching…',
 } as const

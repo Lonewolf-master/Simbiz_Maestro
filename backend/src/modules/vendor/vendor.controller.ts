@@ -9,6 +9,9 @@ import {
 } from '../../platform/events.ts'
 import { sendApiError } from '../../platform/http/errors.ts'
 import type {
+  NotificationInput,
+} from '../../platform/notifications.ts'
+import type {
   PublicStoreRecord,
   StoreRecord,
   StoreStatus,
@@ -21,8 +24,14 @@ import {
   DESCRIPTION_MAX_LENGTH,
   OPENING_HOURS_MAX_LENGTH,
   SHORT_TEXT_MAX_LENGTH,
+  MAX_SUSPENSION_DAYS,
+  STATUS_REASON_MAX_LENGTH,
   STORE_NAME_MAX_LENGTH,
+  STORE_STATUSES,
+  STORE_VISIBILITIES,
+  isAdminStoreStatus,
   isStoreStatus,
+  isStoreVisibility,
   isValidCustomSlug,
   isValidEmail,
   isValidPhone,
@@ -34,7 +43,9 @@ import {
   requiredString,
   slugify,
 } from './vendor.validators.ts'
+import { liftExpiredStoreSuspensions } from './vendor.jobs.ts'
 import {
+  adminStoreView,
   publicStoreView,
   storeView,
   vendorDashboardView,
@@ -45,16 +56,46 @@ const SUBSTORES_FLAG_KEY = 'feature.substores'
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const MAX_SLUG_ATTEMPTS = 50
 
+const DAY_MS = 24 * 60 * 60 * 1000
+
 /**
- * Vendor-initiated store lifecycle (state-machines.md §4, adapted to the
- * draft/active/suspended/closed enum in migration 0003). `closed` is terminal
- * for vendor actions; admin transitions are a later task (Wave K).
+ * Store status is set by platform administrators only (DEC-0034):
+ * approve (pending -> active), suspend for a duration, close down, reopen.
+ * Re-suspending a suspended store changes its end date. Vendors control only
+ * visibility (draft/published) of an active store.
  */
-const ALLOWED_TRANSITIONS: Record<StoreStatus, readonly StoreStatus[]> = {
-  draft: ['active', 'closed'],
+const ADMIN_TRANSITIONS: Record<StoreStatus, readonly StoreStatus[]> = {
+  pending: ['active', 'closed'],
   active: ['suspended', 'closed'],
-  suspended: ['active', 'closed'],
-  closed: [],
+  suspended: ['active', 'suspended', 'closed'],
+  closed: ['active'],
+}
+
+const STATUS_NOTICES: Record<'active' | 'suspended' | 'closed', (name: string, until: Date | null) => Pick<NotificationInput, 'type' | 'title' | 'body'>> = {
+  active: (name) => ({
+    type: 'store.approved',
+    title: { en: `${name} is approved`, fr: `${name} est approuvée` },
+    body: {
+      en: 'Your store is active. Publish products, posts and statuses, and choose whether the store is shown to the public.',
+      fr: 'Votre boutique est active. Publiez des produits, publications et statuts, et choisissez si la boutique est visible.',
+    },
+  }),
+  suspended: (name, until) => ({
+    type: 'store.suspended',
+    title: { en: `${name} is suspended`, fr: `${name} est suspendue` },
+    body: {
+      en: `An administrator suspended your store${until === null ? '' : ` until ${until.toUTCString()}`}. It is hidden from the public meanwhile.`,
+      fr: `Un administrateur a suspendu votre boutique${until === null ? '' : ` jusqu'au ${until.toUTCString()}`}. Elle est masquée en attendant.`,
+    },
+  }),
+  closed: (name) => ({
+    type: 'store.closed',
+    title: { en: `${name} was closed`, fr: `${name} a été fermée` },
+    body: {
+      en: 'An administrator closed your store. It is hidden from the public. Contact support for details.',
+      fr: 'Un administrateur a fermé votre boutique. Elle est masquée. Contactez le support pour plus de détails.',
+    },
+  }),
 }
 
 export interface VendorControllerDeps {
@@ -71,12 +112,27 @@ function fail(message: string): ParseResult<never> {
   return { ok: false, message }
 }
 
+function parsePositiveInt(value: unknown, fallback: number, max: number): number | null {
+  if (value === undefined || value === null || value === '') return fallback
+  const parsed = Number(value)
+  return Number.isInteger(parsed) && parsed >= 1 && parsed <= max ? parsed : null
+}
+
+function storeNotActiveMessage(status: StoreStatus): string {
+  switch (status) {
+    case 'pending': return 'This store is awaiting approval by a platform administrator.'
+    case 'suspended': return 'This store is suspended by a platform administrator.'
+    case 'closed': return 'This store was closed by a platform administrator.'
+    default: return 'This store is not active.'
+  }
+}
+
 function authOf(request: Request): { userId: string } | null {
   return request.auth === undefined ? null : { userId: request.auth.userId }
 }
 
 export function createVendorController(deps: VendorControllerDeps) {
-  const { repository, authz, config, events } = deps
+  const { repository, authz, events } = deps
 
   async function subStoresEnabled(): Promise<boolean> {
     const value = await repository.getConfigFlag(SUBSTORES_FLAG_KEY)
@@ -295,14 +351,35 @@ export function createVendorController(deps: VendorControllerDeps) {
   async function publicStoreBySlug(slug: string): Promise<PublicStoreRecord | null> {
     const store = await repository.findStoreBySlug(slug)
     if (store === null) return null
-    if (store.status !== 'active') return null
+    if (store.status !== 'active' || store.visibility !== 'published') return null
     const vendor = await repository.findVendorById(store.vendor_id)
     if (vendor === null || vendor.status !== 'active') return null
     if (!store.is_main && !(await subStoresEnabled())) return null
     return store
   }
 
+  /** Tells store administrators a store awaits approval (best effort). */
+  async function notifyStoreAdmins(store: { id: string; name: string }) {
+    const adminIds = await repository.listStoreAdminUserIds()
+    for (const userId of adminIds) {
+      await repository.notifyOwner({
+        userId,
+        type: 'admin.store_pending',
+        title: { en: 'Store awaiting approval', fr: 'Boutique en attente d\u2019approbation' },
+        body: { en: `${store.name} was created and needs approval.`, fr: `${store.name} a été créée et doit être approuvée.` },
+        link: `/admin/stores/${store.id}`,
+        dedupeSeed: `store_pending:${store.id}`,
+      })
+    }
+  }
+
+  /** Lifts suspensions whose duration has ended (see vendor.jobs.ts). */
+  function liftExpired() {
+    return liftExpiredStoreSuspensions(repository)
+  }
+
   return {
+
     async onboarding(request: Request, response: Response) {
       const auth = authOf(request)
       if (auth === null) {
@@ -403,7 +480,9 @@ export function createVendorController(deps: VendorControllerDeps) {
         },
       }
 
-      const status = config.vendorAutoActivate === true ? 'active' : 'pending'
+      // The vendor account is active at once; its store awaits approval by a
+      // platform administrator before it can be used (DEC-0034).
+      const status = 'active' as const
       const slugResult = await resolveSlug(undefined, businessName)
       if (!slugResult.ok) {
         sendApiError(response, slugResult.status, slugResult.code, slugResult.message, request.requestId)
@@ -451,27 +530,22 @@ export function createVendorController(deps: VendorControllerDeps) {
         action: 'vendor.onboarding_submitted',
         targetType: 'vendor',
         targetId: created.vendorId,
-        metadata: { status, auto_activated: config.vendorAutoActivate === true },
+        metadata: { status, store_id: created.storeId, store_status: 'pending' },
       })
 
-      // Tell the owner where their application stands (Notifications page).
-      await repository.notifyOwner(status === 'active'
-        ? {
-            userId: auth.userId,
-            type: 'vendor.approved',
-            title: { en: 'Your store is approved', fr: 'Votre boutique est approuvée' },
-            body: { en: `${businessName} can now publish products, posts and statuses.`, fr: `${businessName} peut maintenant publier des produits, publications et statuts.` },
-            link: '/vendor',
-            dedupeSeed: `vendor_approved:${created.vendorId}`,
-          }
-        : {
-            userId: auth.userId,
-            type: 'vendor.application_received',
-            title: { en: 'Store application received', fr: 'Demande de boutique reçue' },
-            body: { en: `We are reviewing ${businessName}. You will be notified once it is approved.`, fr: `Nous examinons ${businessName}. Vous serez notifié dès son approbation.` },
-            link: '/vendor/onboarding',
-            dedupeSeed: `vendor_application:${created.vendorId}`,
-          })
+      // Tell the owner where the store stands (Notifications page).
+      await repository.notifyOwner({
+        userId: auth.userId,
+        type: 'store.pending_approval',
+        title: { en: 'Store submitted for approval', fr: 'Boutique soumise pour approbation' },
+        body: {
+          en: `We are reviewing ${businessName}. You can set it up meanwhile; you will be notified once it is approved.`,
+          fr: `Nous examinons ${businessName}. Vous pouvez la préparer en attendant ; vous serez notifié dès son approbation.`,
+        },
+        link: '/vendor',
+        dedupeSeed: `store_pending_owner:${created.storeId}`,
+      })
+      await notifyStoreAdmins({ id: created.storeId, name: businessName })
 
       const vendor = await repository.findVendorById(created.vendorId)
       const store = await repository.findStoreById(created.storeId)
@@ -496,6 +570,7 @@ export function createVendorController(deps: VendorControllerDeps) {
     async me(request: Request, response: Response) {
       const vendor = await requireVendor(request, response)
       if (vendor === null) return
+      await liftExpired()
       const stores = await repository.listStoresByVendor(vendor.id)
       response.status(200).json({
         ...vendorView(vendor),
@@ -622,7 +697,6 @@ export function createVendorController(deps: VendorControllerDeps) {
         isMain,
         name,
         slug: slugResult.slug,
-        status: 'draft',
         description: fields.description ?? null,
         categoryId: fields.categoryId ?? null,
         whatsappE164: fields.whatsappE164 ?? null,
@@ -644,8 +718,9 @@ export function createVendorController(deps: VendorControllerDeps) {
         action: 'store.created',
         targetType: 'store',
         targetId: storeId,
-        metadata: { is_main: isMain, parent_store_id: parentStoreId },
+        metadata: { is_main: isMain, parent_store_id: parentStoreId, status: 'pending' },
       })
+      await notifyStoreAdmins({ id: storeId, name })
 
       const store = await repository.findStoreById(storeId)
       response.status(201).json(store === null ? { id: storeId } : storeView(store))
@@ -654,6 +729,7 @@ export function createVendorController(deps: VendorControllerDeps) {
     async listStores(request: Request, response: Response) {
       const vendor = await requireVendor(request, response)
       if (vendor === null) return
+      await liftExpired()
       const stores = await repository.listStoresByVendor(vendor.id)
       response.status(200).json({ items: stores.map(storeView) })
     },
@@ -661,6 +737,7 @@ export function createVendorController(deps: VendorControllerDeps) {
     async getStore(request: Request, response: Response) {
       const vendor = await requireVendor(request, response)
       if (vendor === null) return
+      await liftExpired()
       const store = await ownedStore(request, response, vendor)
       if (store === null) return
       response.status(200).json(storeView(store))
@@ -715,32 +792,38 @@ export function createVendorController(deps: VendorControllerDeps) {
         }
       }
 
-      // Status transition rules (vendor-initiated subset of the state machine).
-      let statusChanged = false
+      // Status is set by platform administrators only (DEC-0034).
       if ('status' in body) {
-        if (!isStoreStatus(body.status)) {
-          sendApiError(response, 400, 'VALIDATION_ERROR', 'status must be one of: draft, active, suspended, closed.', request.requestId)
+        sendApiError(
+          response, 403, 'STORE_STATUS_ADMIN_ONLY',
+          'Only platform administrators can approve, suspend, close or reopen a store. Use visibility to show or hide it.',
+          request.requestId,
+        )
+        return
+      }
+
+      // Visibility: the vendor shows (published) or hides (draft) an active store.
+      let visibilityChanged = false
+      if ('visibility' in body) {
+        if (!isStoreVisibility(body.visibility)) {
+          sendApiError(response, 400, 'VALIDATION_ERROR', `visibility must be one of: ${STORE_VISIBILITIES.join(', ')}.`, request.requestId)
           return
         }
-        const target = body.status
-        if (target !== store.status) {
-          if (!ALLOWED_TRANSITIONS[store.status].includes(target)) {
-            sendApiError(response, 409, 'INVALID_STATUS_TRANSITION', `Cannot transition store from ${store.status} to ${target}.`, request.requestId)
+        const target = body.visibility
+        if (target !== store.visibility) {
+          if (store.status !== 'active') {
+            sendApiError(response, 409, 'STORE_NOT_ACTIVE', storeNotActiveMessage(store.status), request.requestId)
             return
           }
-          if (target === 'active' && vendor.status !== 'active') {
-            sendApiError(response, 403, 'VENDOR_NOT_ACTIVE', 'Vendor must be active to publish a store.', request.requestId)
-            return
-          }
-          // Publishing is a distinct capability (store.publish) on top of
-          // store.manage; checked fresh per DEC-0015.
-          if (target === 'active' && !(await authz.hasPermission(vendor.user_id, PERMISSIONS.storePublish))) {
+          // Showing a store to the public is a distinct capability
+          // (store.publish) on top of store.manage; checked fresh per DEC-0015.
+          if (target === 'published' && !(await authz.hasPermission(vendor.user_id, PERMISSIONS.storePublish))) {
             sendApiError(response, 403, 'FORBIDDEN', 'You do not have permission to perform this action.', request.requestId)
             return
           }
-          fields.status = target
-          statusChanged = true
-          touched.push('status')
+          fields.visibility = target
+          visibilityChanged = true
+          touched.push('visibility')
         }
       }
 
@@ -752,15 +835,15 @@ export function createVendorController(deps: VendorControllerDeps) {
       await repository.updateStore(store.id, fields)
       await repository.insertAudit({
         actorUserId: vendor.user_id,
-        action: statusChanged ? 'store.status_changed' : 'store.updated',
+        action: visibilityChanged ? 'store.visibility_changed' : 'store.updated',
         targetType: 'store',
         targetId: store.id,
-        metadata: statusChanged
-          ? { from: store.status, to: fields.status, fields: touched }
+        metadata: visibilityChanged
+          ? { from: store.visibility, to: fields.visibility, fields: touched }
           : { fields: touched },
       })
 
-      if (statusChanged && fields.status === 'active') {
+      if (visibilityChanged && fields.visibility === 'published') {
         await repository.notifyOwner({
           userId: vendor.user_id,
           type: 'store.live',
@@ -785,31 +868,179 @@ export function createVendorController(deps: VendorControllerDeps) {
         return
       }
 
-      // Safe-delete rules (documented in module README): a store with live
-      // sub-stores or published products cannot be removed, so no reparenting
-      // or catalogue orphans are created silently.
-      const [children, published] = await Promise.all([
-        repository.countChildStores(store.id),
-        repository.countPublishedProducts(store.id),
-      ])
-      if (children > 0) {
-        sendApiError(response, 409, 'STORE_HAS_CHILDREN', 'Store has sub-stores; remove or reparent them first.', request.requestId)
+      // The owner confirms by typing the store's exact name (DEC-0034). A
+      // second factor will be required here once 2FA exists (Open).
+      const body = (request.body ?? {}) as Record<string, unknown>
+      const confirmName = typeof body.confirm_name === 'string' ? body.confirm_name.trim() : ''
+      if (confirmName === '') {
+        sendApiError(response, 400, 'CONFIRMATION_REQUIRED', 'confirm_name must contain the store name.', request.requestId)
         return
       }
-      if (published > 0) {
-        sendApiError(response, 409, 'STORE_HAS_PRODUCTS', 'Store has published products and cannot be deleted.', request.requestId)
+      if (confirmName !== store.name.trim()) {
+        sendApiError(response, 400, 'CONFIRMATION_MISMATCH', 'confirm_name does not match the store name.', request.requestId)
         return
       }
 
-      await repository.softDeleteStore(store.id)
+      // A store with live sub-stores cannot be removed: no silent reparenting.
+      if ((await repository.countChildStores(store.id)) > 0) {
+        sendApiError(response, 409, 'STORE_HAS_CHILDREN', 'Store has sub-stores; remove or reparent them first.', request.requestId)
+        return
+      }
+
+      // Soft delete (DEC-0014): the store and its products leave every public
+      // surface; its posts and statuses disappear with it.
+      const removedProducts = await repository.softDeleteStore(store.id)
       await repository.insertAudit({
         actorUserId: vendor.user_id,
         action: 'store.deleted',
         targetType: 'store',
         targetId: store.id,
-        metadata: { is_main: store.is_main, previous_status: store.status },
+        metadata: {
+          is_main: store.is_main,
+          previous_status: store.status,
+          previous_visibility: store.visibility,
+          products_removed: removedProducts,
+        },
       })
-      response.status(200).json({ id: store.id, deleted: true })
+      response.status(200).json({ id: store.id, deleted: true, products_removed: removedProducts })
+    },
+
+    /** GET /admin/stores — every store, pending first (admin.stores_manage). */
+    async adminListStores(request: Request, response: Response) {
+      await liftExpired()
+      const query = (request.query ?? {}) as Record<string, unknown>
+      const page = parsePositiveInt(query.page, 1, 10_000)
+      const limit = parsePositiveInt(query.limit, 20, 100)
+      if (page === null || limit === null) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'page and limit must be positive integers (limit at most 100).', request.requestId)
+        return
+      }
+      const status = query.status === undefined || query.status === '' ? undefined : query.status
+      if (status !== undefined && !isStoreStatus(status)) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', `status must be one of: ${STORE_STATUSES.join(', ')}.`, request.requestId)
+        return
+      }
+      const visibility = query.visibility === undefined || query.visibility === '' ? undefined : query.visibility
+      if (visibility !== undefined && !isStoreVisibility(visibility)) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', `visibility must be one of: ${STORE_VISIBILITIES.join(', ')}.`, request.requestId)
+        return
+      }
+      const q = typeof query.q === 'string' ? query.q.trim().slice(0, 100) : undefined
+      const { items, total } = await repository.listAdminStores({ status, visibility, q, page, limit })
+      response.status(200).json({
+        items: items.map(adminStoreView),
+        total,
+        page,
+        limit,
+        total_pages: Math.ceil(total / limit),
+        has_next: page * limit < total,
+      })
+    },
+
+    /** GET /admin/stores/:id */
+    async adminGetStore(request: Request, response: Response) {
+      await liftExpired()
+      const storeId = String(request.params.id ?? '')
+      const store = UUID_PATTERN.test(storeId) ? await repository.findAdminStore(storeId) : null
+      if (store === null) {
+        sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
+        return
+      }
+      response.status(200).json(adminStoreView(store))
+    },
+
+    /**
+     * PATCH /admin/stores/:id — approve/reopen (active), suspend for a
+     * duration, or close down (never deletes). Body:
+     * { status, reason?, duration_days? | suspended_until? }.
+     */
+    async adminUpdateStore(request: Request, response: Response) {
+      const auth = authOf(request)
+      if (auth === null) {
+        sendApiError(response, 401, 'UNAUTHORIZED', 'Authentication is required.', request.requestId)
+        return
+      }
+      const storeId = String(request.params.id ?? '')
+      const store = UUID_PATTERN.test(storeId) ? await repository.findAdminStore(storeId) : null
+      if (store === null) {
+        sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
+        return
+      }
+      const body = (request.body ?? {}) as Record<string, unknown>
+      if (!isAdminStoreStatus(body.status)) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'status must be one of: active, suspended, closed.', request.requestId)
+        return
+      }
+      const target = body.status
+      if (target === store.status && target !== 'suspended') {
+        sendApiError(response, 409, 'INVALID_STATUS_TRANSITION', `Store is already ${target}.`, request.requestId)
+        return
+      }
+      if (!ADMIN_TRANSITIONS[store.status].includes(target)) {
+        sendApiError(response, 409, 'INVALID_STATUS_TRANSITION', `Cannot change store from ${store.status} to ${target}.`, request.requestId)
+        return
+      }
+
+      let reason: string | null = null
+      if (body.reason !== undefined && body.reason !== null && body.reason !== '') {
+        if (typeof body.reason !== 'string' || body.reason.trim().length > STATUS_REASON_MAX_LENGTH) {
+          sendApiError(response, 400, 'VALIDATION_ERROR', `reason must be a string of at most ${STATUS_REASON_MAX_LENGTH} characters.`, request.requestId)
+          return
+        }
+        reason = body.reason.trim()
+      }
+
+      let suspendedUntil: Date | null = null
+      const hasDays = body.duration_days !== undefined && body.duration_days !== null
+      const hasUntil = body.suspended_until !== undefined && body.suspended_until !== null
+      if (target === 'suspended') {
+        if (hasDays === hasUntil) {
+          sendApiError(response, 400, 'VALIDATION_ERROR', 'Suspending needs exactly one of duration_days or suspended_until.', request.requestId)
+          return
+        }
+        if (hasDays) {
+          const days = Number(body.duration_days)
+          if (!Number.isInteger(days) || days < 1 || days > MAX_SUSPENSION_DAYS) {
+            sendApiError(response, 400, 'VALIDATION_ERROR', `duration_days must be a whole number from 1 to ${MAX_SUSPENSION_DAYS}.`, request.requestId)
+            return
+          }
+          suspendedUntil = new Date(Date.now() + days * DAY_MS)
+        } else {
+          const until = typeof body.suspended_until === 'string' ? new Date(body.suspended_until) : new Date(Number.NaN)
+          if (Number.isNaN(until.getTime()) || until.getTime() <= Date.now() || until.getTime() > Date.now() + MAX_SUSPENSION_DAYS * DAY_MS) {
+            sendApiError(response, 400, 'VALIDATION_ERROR', `suspended_until must be a future ISO date within ${MAX_SUSPENSION_DAYS} days.`, request.requestId)
+            return
+          }
+          suspendedUntil = until
+        }
+      } else if (hasDays || hasUntil) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'duration_days and suspended_until apply only when suspending.', request.requestId)
+        return
+      }
+
+      await repository.setStoreStatus(store.id, { status: target, suspendedUntil, reason })
+      await repository.insertAudit({
+        actorUserId: auth.userId,
+        action: 'store.status_changed',
+        targetType: 'store',
+        targetId: store.id,
+        metadata: {
+          from: store.status,
+          to: target,
+          reason,
+          suspended_until: suspendedUntil?.toISOString() ?? null,
+          by: 'admin',
+        },
+      })
+      await repository.notifyOwner({
+        userId: store.owner_user_id,
+        ...STATUS_NOTICES[target](store.name, suspendedUntil),
+        link: target === 'active' ? '/vendor' : `/vendor/stores/${store.id}`,
+        dedupeSeed: `store_status:${store.id}:${target}:${Date.now()}`,
+      })
+
+      const updated = await repository.findAdminStore(store.id)
+      response.status(200).json(updated === null ? adminStoreView(store) : adminStoreView(updated))
     },
 
     async publicStore(request: Request, response: Response) {

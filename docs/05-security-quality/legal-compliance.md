@@ -6,7 +6,7 @@
 
 ## Confirmed product boundaries
 
-- Simbiz is a discovery and vendor-to-customer connection platform for physical goods.
+- SiMBBiZ is a discovery and vendor-to-customer connection platform for physical goods.
 - The platform does not process buyer payments, operate checkout, manage orders, delivery, fulfilment, or returns logistics.
 - A WhatsApp click is a click only and does not prove an inquiry or sale.
 - Demo listings and images are synthetic/illustrative and must not be presented as verified businesses or inventory.

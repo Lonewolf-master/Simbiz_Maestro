@@ -16,6 +16,7 @@ import { Avatar, EmptyBlock } from '../../components/ui.tsx'
 import { compactNumber } from '../../components/format.ts'
 import { useToast } from '../../components/toast-context.ts'
 import { qk } from '../../app/query.ts'
+import { useIsOwnStore } from '../../app/ownership.ts'
 import { usePreferences } from '../../app/theme.ts'
 import { useInfiniteFeed } from '../../app/use-infinite-feed.ts'
 import { listReels } from '../api.ts'
@@ -54,6 +55,7 @@ function ReelSlide({
   const liked = state.likedPost(reel.id)
   const saved = state.savedPost(reel.id)
   const following = state.following(reel.store.id)
+  const isOwner = useIsOwnStore({ id: reel.store.id })
 
   useEffect(() => {
     const video = videoRef.current
@@ -136,9 +138,11 @@ function ReelSlide({
             ) : (
               <span className="reel__store-link"><Avatar name={reel.store.name} size={36} /><strong>{reel.store.name}</strong></span>
             )}
-            <button type="button" className="reel__follow" aria-pressed={following} onClick={onFollow}>
-              {following ? 'Following' : 'Follow'}
-            </button>
+            {isOwner ? null : (
+              <button type="button" className="reel__follow" aria-pressed={following} onClick={onFollow}>
+                {following ? 'Following' : 'Follow'}
+              </button>
+            )}
           </div>
           {caption !== '' ? (
             <p className={`reel__caption${expanded ? ' expanded' : ''}`} onClick={() => setExpanded((value) => !value)}>

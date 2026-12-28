@@ -239,6 +239,11 @@ export function createSocialController(deps: SocialControllerDeps) {
         sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
         return
       }
+      // Owners cannot follow their own store (2026-12-26 owner-actions rule, FR-0179).
+      if (store.vendor_user_id === auth.userId) {
+        sendApiError(response, 403, 'FOLLOW_NOT_ALLOWED', 'You cannot follow your own store.', request.requestId)
+        return
+      }
       const result = await repository.followStore(auth.userId, store.id)
       if (result === 'created') {
         track(auth.userId, {

@@ -19,6 +19,7 @@ import { Icon } from '../../components/icons.tsx'
 import { Avatar, EmptyBlock, ErrorBlock as InlineError, ProductGridSkeleton } from '../../components/ui.tsx'
 import { useToast } from '../../components/toast-context.ts'
 import { ApiError } from '../../app/api.ts'
+import { useIsOwnStore } from '../../app/ownership.ts'
 import { qk } from '../../app/query.ts'
 import { useInfiniteFeed } from '../../app/use-infinite-feed.ts'
 import { InfiniteSentinel } from '../../app/infinite.tsx'
@@ -115,6 +116,8 @@ function Storefront({ store }: { store: PublicStore }) {
   const tab: Tab = tabParam === 'posts' ? 'posts' : 'products'
   const reviewsOpen = params.get('reviews') === 'open' || tabParam === 'reviews'
   const [contacting, setContacting] = useState(false)
+  // Owners manage their store here; they never follow, contact or review it.
+  const isOwner = useIsOwnStore({ id: store.id })
 
   const engagementKey = ['store-engagement', store.id] as const
   const engagement = useQuery({ queryKey: engagementKey, queryFn: () => getStoreEngagement(store.id) })
@@ -210,25 +213,35 @@ function Storefront({ store }: { store: PublicStore }) {
           </dl>
 
           <div className="store-hero__actions">
-            <FollowButton
-              storeId={store.id}
-              followerCount={null}
-              onChanged={() => void queryClient.invalidateQueries({ queryKey: engagementKey })}
-            />
-            <button
-              type="button"
-              className="btn btn--secondary btn--md"
-              onClick={contactStore}
-              disabled={contacting || !hasWhatsApp}
-              title={hasWhatsApp ? undefined : COPY.contactUnavailable}
-            >
-              <Icon name="chat" size={16} /> {contacting ? COPY.contacting : COPY.contactStore}
-            </button>
+            {isOwner ? (
+              <>
+                <Link to={`/vendor/stores/${store.id}`} className="btn btn--primary btn--md"><Icon name="settings" size={16} /> Manage store</Link>
+                <Link to="/vendor" className="btn btn--secondary btn--md"><Icon name="bar-chart" size={16} /> Insights</Link>
+              </>
+            ) : (
+              <>
+                <FollowButton
+                  storeId={store.id}
+                  followerCount={null}
+                  onChanged={() => void queryClient.invalidateQueries({ queryKey: engagementKey })}
+                />
+                <button
+                  type="button"
+                  className="btn btn--secondary btn--md"
+                  onClick={contactStore}
+                  disabled={contacting || !hasWhatsApp}
+                  title={hasWhatsApp ? undefined : COPY.contactUnavailable}
+                >
+                  <Icon name="chat" size={16} /> {contacting ? COPY.contacting : COPY.contactStore}
+                </button>
+              </>
+            )}
             <button type="button" className="btn btn--ghost btn--md" onClick={share} aria-label={COPY.share}>
               <Icon name="share" size={16} /> <span className="store-hero__share-label">{COPY.share}</span>
             </button>
           </div>
-          {!hasWhatsApp ? <p className="form-note">{COPY.contactUnavailable}</p> : null}
+          {isOwner ? <p className="owner-note"><Icon name="store" size={15} /> This is your store. Shoppers see Follow and Chat on WhatsApp here.</p> : null}
+          {!hasWhatsApp && !isOwner ? <p className="form-note">{COPY.contactUnavailable}</p> : null}
 
           {store.description ? <p className="store-hero__about">{store.description}</p> : null}
         </div>
@@ -275,6 +288,7 @@ function Storefront({ store }: { store: PublicStore }) {
         open={reviewsOpen}
         onOpenChange={setReviewsOpen}
         onChanged={() => void queryClient.invalidateQueries({ queryKey: engagementKey })}
+        canWrite={!isOwner}
       />
     </div>
   )

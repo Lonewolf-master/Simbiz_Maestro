@@ -30,7 +30,7 @@ Authoritative term definitions and abbreviations for the Local Goods Discovery &
 | **MVP / Pilot** | Minimum Viable Product for the initial pilot cohort (~70–80 vendors). Validates core proposition; not full feature set. | SRS §1.4, §2.5 |
 | **Notification** | A system-generated message to a user (in-app, email, SMS, push) about relevant events (follows, likes, reviews, moderation, etc.). | SRS §7.11 |
 | **Pilot Cohort** | The initial group of ~70–80 vendors who agreed to register, upload products, actively participate, and provide feedback. | SRS §2.5 |
-| **Platform** | The Local Goods Discovery & Vendor Commerce Platform (working name: Simbiz Vitrigo). | SRS §1.2 |
+| **Platform** | The Local Goods Discovery & Vendor Commerce Platform (working name: SiMBBiZ Vitrigo). | SRS §1.2 |
 | **Product** | A physical good listed by a vendor in a store, with name, description, price, dynamic attributes, media, variants, and availability status. | SRS §3.1, §7.3 |
 | **Product Media** | Images and demonstration videos attached to a product. Stored in object storage; metadata in database. | SRS §3.1, §7.6 |
 | **Product Variant** | A distinct version of a product (e.g., size, color) with its own price, attributes, availability, and media. | SRS §7.3, §11.2 |

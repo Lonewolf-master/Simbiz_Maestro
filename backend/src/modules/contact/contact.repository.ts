@@ -227,7 +227,7 @@ export function createContactRepository(pool: Pick<Pool, 'query'>): ContactRepos
          JOIN stores s
            ON s.id = p.store_id
           AND s.deleted_at IS NULL
-          AND s.status = 'active'
+          AND s.status = 'active' AND s.visibility = 'published'
          JOIN vendors v
            ON v.id = s.vendor_id
           AND v.deleted_at IS NULL
@@ -249,7 +249,7 @@ export function createContactRepository(pool: Pick<Pool, 'query'>): ContactRepos
                 NULL AS product_slug, NULL AS product_name
          FROM stores s
          JOIN vendors v ON v.id = s.vendor_id AND v.deleted_at IS NULL AND v.status = 'active'
-         WHERE s.id = $1 AND s.deleted_at IS NULL AND s.status = 'active'
+         WHERE s.id = $1 AND s.deleted_at IS NULL AND s.status = 'active' AND s.visibility = 'published'
          LIMIT 1`,
         [storeId],
       )

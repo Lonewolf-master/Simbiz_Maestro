@@ -1,28 +1,12 @@
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import test, { after, before } from 'node:test'
+import { resolveTestDatabaseUrl as resolveDatabaseUrl } from './support/database.mjs'
 import { createApp } from '../dist/app.js'
 import { loadConfig } from '../dist/platform/config/config.js'
 import { createDatabasePool } from '../dist/platform/database/pool.js'
 
-const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const FALLBACK_DATABASE_URL = 'postgresql://simbiz_dev:local-development-only@127.0.0.1:5433/simbiz_maestro_dev'
 const TEST_JWT_SECRET = 'vendor-test-jwt-secret'
-
-function resolveDatabaseUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL
-  try {
-    const content = readFileSync(path.join(backendRoot, '.env'), 'utf8')
-    const match = /^DATABASE_URL=(.+)$/m.exec(content)
-    if (match?.[1] !== undefined) return match[1].trim()
-  } catch {
-    // fall through
-  }
-  return FALLBACK_DATABASE_URL
-}
 
 let pool
 let server
@@ -77,8 +61,23 @@ async function onboard(token, overrides = {}) {
   })
 }
 
-async function setVendorStatus(vendorId, status) {
-  await pool.query('UPDATE vendors SET status = $2 WHERE id = $1', [vendorId, status])
+/** Approves a store directly (the admin API is exercised in its own test). */
+async function approveStore(storeId) {
+  await pool.query(`UPDATE stores SET status = 'active' WHERE id = $1`, [storeId])
+}
+
+/** Grants the super_admin role (holder of admin.stores_manage, DEC-0034). */
+async function makeSuperAdmin(userId) {
+  await pool.query(
+    `INSERT INTO user_roles (user_id, role_key) VALUES ($1, 'super_admin')
+     ON CONFLICT DO NOTHING`,
+    [userId],
+  )
+}
+
+async function notificationTypes(userId) {
+  const result = await pool.query('SELECT type FROM notifications WHERE user_id = $1', [userId])
+  return result.rows.map((row) => row.type)
 }
 
 async function setSubstoresFlag(enabled) {
@@ -142,8 +141,8 @@ function dbTest(name, fn) {
   })
 }
 
-dbTest('onboarding creates pending vendor + draft main store; duplicate rejected', async () => {
-  const { tokens } = await registerAndLogin()
+dbTest('onboarding creates an active vendor and a main store awaiting approval; duplicate rejected', async () => {
+  const { user, tokens } = await registerAndLogin()
 
   const missingConsent = await onboard(tokens.access_token, { consents: {} })
   assert.equal(missingConsent.status, 400)
@@ -151,15 +150,21 @@ dbTest('onboarding creates pending vendor + draft main store; duplicate rejected
 
   const created = await onboard(tokens.access_token, { category_id: categoryId })
   assert.equal(created.status, 201, JSON.stringify(created.body))
-  assert.equal(created.body.vendor.status, 'pending')
+  assert.equal(created.body.vendor.status, 'active')
   assert.equal(created.body.main_store.is_main, true)
-  assert.equal(created.body.main_store.status, 'draft')
+  assert.equal(created.body.main_store.status, 'pending')
+  assert.equal(created.body.main_store.visibility, 'published')
+  assert.equal(created.body.main_store.is_public, false)
   assert.equal(created.body.main_store.category_id, categoryId)
   assert.ok(created.body.main_store.slug.length > 0)
 
+  // Not public until an administrator approves it.
+  assert.equal((await api('GET', `/api/v1/stores/${created.body.main_store.slug}`)).status, 404)
+  assert.ok((await notificationTypes(user.id)).includes('store.pending_approval'))
+
   const status = await api('GET', '/api/v1/vendor/onboarding/status', { token: tokens.access_token })
   assert.equal(status.status, 200)
-  assert.equal(status.body.status, 'pending')
+  assert.equal(status.body.status, 'active')
   assert.equal(status.body.vendor_id, created.body.vendor.id)
 
   const me = await api('GET', '/api/v1/vendor/me', { token: tokens.access_token })
@@ -228,7 +233,7 @@ dbTest('store rules: main-store uniqueness, sub-store flag, slug, ownership', as
     assert.equal(sub.status, 201, JSON.stringify(sub.body))
     assert.equal(sub.body.is_main, false)
     assert.equal(sub.body.parent_store_id, mainA.id)
-    assert.equal(sub.body.status, 'draft')
+    assert.equal(sub.body.status, 'pending')
 
     // Same-vendor parent enforced; cross-vendor parent rejected with 404.
     const { tokens: tokenB } = await registerAndLogin()
@@ -278,40 +283,60 @@ dbTest('store rules: main-store uniqueness, sub-store flag, slug, ownership', as
   }
 })
 
-dbTest('store status transitions and public visibility rules', async () => {
-  const { tokens } = await registerAndLogin()
-  const created = await onboard(tokens.access_token, { business_name: `Gamma Goods ${Date.now()}-${Math.random().toString(36).slice(2, 8)}` })
+dbTest('store approval, admin status changes and vendor visibility (DEC-0034)', async () => {
+  const { user, tokens } = await registerAndLogin()
+  const storeName = `Gamma Goods ${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  const created = await onboard(tokens.access_token, { business_name: storeName })
   assert.equal(created.status, 201)
   const main = created.body.main_store
+  const vendorToken = tokens.access_token
+  const patchStore = (body) => api('PATCH', `/api/v1/vendor/stores/${main.id}`, { token: vendorToken, body })
 
-  // Pending vendor cannot publish.
-  const earlyPublish = await api('PATCH', `/api/v1/vendor/stores/${main.id}`, {
-    token: tokens.access_token,
-    body: { status: 'active' },
-  })
-  assert.equal(earlyPublish.status, 403)
-  assert.equal(earlyPublish.body.error.code, 'VENDOR_NOT_ACTIVE')
+  // Vendors never set status; they cannot change visibility before approval.
+  for (const status of ['active', 'suspended', 'closed']) {
+    const attempt = await patchStore({ status })
+    assert.equal(attempt.status, 403, JSON.stringify(attempt.body))
+    assert.equal(attempt.body.error.code, 'STORE_STATUS_ADMIN_ONLY')
+  }
+  const earlyHide = await patchStore({ visibility: 'draft' })
+  assert.equal(earlyHide.status, 409)
+  assert.equal(earlyHide.body.error.code, 'STORE_NOT_ACTIVE')
+  // Profile edits stay open while the store awaits approval.
+  assert.equal((await patchStore({ city: 'Douala' })).status, 200)
 
-  // Illegal transition draft -> suspended.
-  const illegal = await api('PATCH', `/api/v1/vendor/stores/${main.id}`, {
-    token: tokens.access_token,
-    body: { status: 'suspended' },
-  })
-  assert.equal(illegal.status, 409)
-  assert.equal(illegal.body.error.code, 'INVALID_STATUS_TRANSITION')
+  // Admin store endpoints are for holders of admin.stores_manage only.
+  assert.equal((await api('GET', '/api/v1/admin/stores', { token: vendorToken })).status, 403)
+  assert.equal((await api('PATCH', `/api/v1/admin/stores/${main.id}`, { token: vendorToken, body: { status: 'active' } })).status, 403)
+  assert.equal((await api('GET', '/api/v1/admin/stores')).status, 401)
 
-  // Activate vendor (admin path is a later task; simulate directly).
-  await setVendorStatus(created.body.vendor.id, 'active')
+  const { user: adminUser, tokens: adminTokens } = await registerAndLogin()
+  await makeSuperAdmin(adminUser.id)
+  const adminToken = adminTokens.access_token
+  const adminPatch = (body) => api('PATCH', `/api/v1/admin/stores/${main.id}`, { token: adminToken, body })
 
-  const published = await api('PATCH', `/api/v1/vendor/stores/${main.id}`, {
-    token: tokens.access_token,
-    body: { status: 'active', city: 'Douala' },
-  })
-  assert.equal(published.status, 200, JSON.stringify(published.body))
-  assert.equal(published.body.status, 'active')
-  assert.equal(published.body.city, 'Douala')
+  const pending = await api('GET', `/api/v1/admin/stores?status=pending&q=${encodeURIComponent(storeName)}`, { token: adminToken })
+  assert.equal(pending.status, 200, JSON.stringify(pending.body))
+  assert.equal(pending.body.total, 1)
+  assert.equal(pending.body.items[0].id, main.id)
+  assert.equal(pending.body.items[0].owner.id, user.id)
+  assert.equal(pending.body.items[0].status, 'pending')
+  assert.equal((await api('GET', '/api/v1/admin/stores?status=draft', { token: adminToken })).status, 400)
+  assert.equal((await api(`GET`, `/api/v1/admin/stores/${main.id}`, { token: adminToken })).body.id, main.id)
+  assert.equal((await api('GET', '/api/v1/admin/stores/00000000-0000-4000-8000-000000000000', { token: adminToken })).status, 404)
 
-  // Public projection visible now.
+  // 'pending' is never a target; unknown statuses rejected.
+  assert.equal((await adminPatch({ status: 'pending' })).status, 400)
+  // Suspending a pending store is not a valid transition.
+  assert.equal((await adminPatch({ status: 'suspended', duration_days: 2 })).status, 409)
+
+  // Approve: the store goes live (visibility defaults to published).
+  const approved = await adminPatch({ status: 'active' })
+  assert.equal(approved.status, 200, JSON.stringify(approved.body))
+  assert.equal(approved.body.status, 'active')
+  assert.equal(approved.body.is_public, true)
+  assert.ok((await notificationTypes(user.id)).includes('store.approved'))
+  assert.equal((await adminPatch({ status: 'active' })).status, 409)
+
   const publicStore = await api('GET', `/api/v1/stores/${main.slug}`)
   assert.equal(publicStore.status, 200)
   assert.equal(publicStore.body.slug, main.slug)
@@ -324,41 +349,72 @@ dbTest('store status transitions and public visibility rules', async () => {
     verification_status: 'unverified',
     certification_status: 'none',
   })
-
   const publicProducts = await api('GET', `/api/v1/stores/${main.slug}/products?page=1&limit=10`)
   assert.equal(publicProducts.status, 200)
   assert.deepEqual(publicProducts.body.items, [])
-  assert.equal(publicProducts.body.total, 0)
-  assert.equal(publicProducts.body.has_next, false)
 
-  // Suspend -> public 404; reactivate -> 200; close -> 404.
-  const suspended = await api('PATCH', `/api/v1/vendor/stores/${main.id}`, {
-    token: tokens.access_token,
-    body: { status: 'suspended' },
-  })
-  assert.equal(suspended.status, 200)
+  // Vendor hides (draft) and shows (published) the active store.
+  assert.equal((await patchStore({ visibility: 'hidden' })).status, 400)
+  const hidden = await patchStore({ visibility: 'draft' })
+  assert.equal(hidden.status, 200)
+  assert.equal(hidden.body.visibility, 'draft')
+  assert.equal(hidden.body.is_public, false)
   assert.equal((await api('GET', `/api/v1/stores/${main.slug}`)).status, 404)
-
-  const reactivated = await api('PATCH', `/api/v1/vendor/stores/${main.id}`, {
-    token: tokens.access_token,
-    body: { status: 'active' },
-  })
-  assert.equal(reactivated.status, 200)
+  const directory = await api('GET', '/api/v1/stores?limit=50')
+  assert.equal(directory.status, 200)
+  assert.ok(!directory.body.items.some((item) => item.slug === main.slug), 'hidden store must not be listed')
+  const shown = await patchStore({ visibility: 'published' })
+  assert.equal(shown.status, 200)
   assert.equal((await api('GET', `/api/v1/stores/${main.slug}`)).status, 200)
 
-  const closed = await api('PATCH', `/api/v1/vendor/stores/${main.id}`, {
-    token: tokens.access_token,
-    body: { status: 'closed' },
-  })
-  assert.equal(closed.status, 200)
+  // Suspension needs exactly one duration.
+  assert.equal((await adminPatch({ status: 'suspended' })).status, 400)
+  assert.equal((await adminPatch({ status: 'suspended', duration_days: 0 })).status, 400)
+  assert.equal((await adminPatch({ status: 'suspended', duration_days: 2, suspended_until: new Date(Date.now() + 86_400_000).toISOString() })).status, 400)
+  assert.equal((await adminPatch({ status: 'suspended', suspended_until: '2000-01-01T00:00:00Z' })).status, 400)
+  const suspended = await adminPatch({ status: 'suspended', duration_days: 3, reason: 'Counterfeit listings reported' })
+  assert.equal(suspended.status, 200, JSON.stringify(suspended.body))
+  assert.equal(suspended.body.status, 'suspended')
+  assert.equal(suspended.body.status_reason, 'Counterfeit listings reported')
+  const days = (Date.parse(suspended.body.suspended_until) - Date.now()) / 86_400_000
+  assert.ok(days > 2.9 && days <= 3, `suspended_until is ${days} days away`)
   assert.equal((await api('GET', `/api/v1/stores/${main.slug}`)).status, 404)
+  assert.ok((await notificationTypes(user.id)).includes('store.suspended'))
+  // A suspended store's visibility cannot change.
+  assert.equal((await patchStore({ visibility: 'draft' })).body.error.code, 'STORE_NOT_ACTIVE')
+  // Re-suspending changes the end date.
+  const extended = await adminPatch({ status: 'suspended', duration_days: 10 })
+  assert.equal(extended.status, 200)
+  assert.ok(Date.parse(extended.body.suspended_until) > Date.parse(suspended.body.suspended_until))
 
-  // Closed is terminal for vendor transitions.
-  const reopen = await api('PATCH', `/api/v1/vendor/stores/${main.id}`, {
-    token: tokens.access_token,
-    body: { status: 'active' },
-  })
-  assert.equal(reopen.status, 409)
+  // When the duration ends the store is active again (lifted on read).
+  await pool.query(`UPDATE stores SET suspended_until = now() - interval '1 minute' WHERE id = $1`, [main.id])
+  const lifted = await api('GET', `/api/v1/vendor/stores/${main.id}`, { token: vendorToken })
+  assert.equal(lifted.body.status, 'active')
+  assert.equal(lifted.body.suspended_until, null)
+  assert.equal(lifted.body.status_reason, null)
+  assert.equal((await api('GET', `/api/v1/stores/${main.slug}`)).status, 200)
+  assert.ok((await notificationTypes(user.id)).includes('store.reactivated'))
+
+  // Close down (not deleted), then reopen.
+  const closed = await adminPatch({ status: 'closed', reason: 'Owner request' })
+  assert.equal(closed.status, 200)
+  assert.equal(closed.body.status, 'closed')
+  assert.ok(closed.body.closed_at !== null)
+  assert.equal((await api('GET', `/api/v1/stores/${main.slug}`)).status, 404)
+  assert.equal((await api('GET', `/api/v1/vendor/stores/${main.id}`, { token: vendorToken })).status, 200)
+  assert.equal((await adminPatch({ status: 'suspended', duration_days: 1 })).status, 409)
+  const reopened = await adminPatch({ status: 'active' })
+  assert.equal(reopened.status, 200)
+  assert.equal(reopened.body.closed_at, null)
+  assert.equal((await api('GET', `/api/v1/stores/${main.slug}`)).status, 200)
+
+  const audit = await pool.query(
+    `SELECT metadata->>'to' AS to FROM audit_log
+     WHERE target_id = $1 AND action = 'store.status_changed' ORDER BY created_at`,
+    [main.id],
+  )
+  assert.deepEqual(audit.rows.map((row) => row.to), ['active', 'suspended', 'suspended', 'closed', 'active'])
 })
 
 dbTest('sub-store public URL gated by feature flag; dashboard shape', async () => {
@@ -366,28 +422,20 @@ dbTest('sub-store public URL gated by feature flag; dashboard shape', async () =
   const { tokens } = await registerAndLogin()
   const created = await onboard(tokens.access_token, { business_name: `Delta Dept ${Date.now()}-${Math.random().toString(36).slice(2, 8)}` })
   assert.equal(created.status, 201)
-  await setVendorStatus(created.body.vendor.id, 'active')
   const main = created.body.main_store
-
-  const published = await api('PATCH', `/api/v1/vendor/stores/${main.id}`, {
-    token: tokens.access_token,
-    body: { status: 'active' },
-  })
-  assert.equal(published.status, 200)
+  await approveStore(main.id)
 
   const sub = await api('POST', '/api/v1/vendor/stores', {
     token: tokens.access_token,
     body: { name: `Delta Sub ${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, parent_id: main.id },
   })
   assert.equal(sub.status, 201, JSON.stringify(sub.body))
+  assert.equal(sub.body.status, 'pending')
 
-  // Draft sub-store is not public regardless of flag.
+  // A sub-store awaiting approval is not public regardless of flag.
   assert.equal((await api('GET', `/api/v1/stores/${sub.body.slug}`)).status, 404)
 
-  await api('PATCH', `/api/v1/vendor/stores/${sub.body.id}`, {
-    token: tokens.access_token,
-    body: { status: 'active' },
-  })
+  await approveStore(sub.body.id)
   assert.equal((await api('GET', `/api/v1/stores/${sub.body.slug}`)).status, 200)
 
   // Flag off -> sub-store public URL disappears, main store unaffected.
@@ -405,12 +453,13 @@ dbTest('sub-store public URL gated by feature flag; dashboard shape', async () =
   assert.equal(dashboard.body.stores.length, 2)
 })
 
-dbTest('store delete rules and unauthenticated access', async () => {
+dbTest('store delete needs the typed store name and removes its products', async () => {
   await setSubstoresFlag(true)
   const { tokens } = await registerAndLogin()
   const created = await onboard(tokens.access_token, { business_name: `Epsilon Mart ${Date.now()}-${Math.random().toString(36).slice(2, 8)}` })
   assert.equal(created.status, 201)
   const main = created.body.main_store
+  const remove = (store, body) => api('DELETE', `/api/v1/vendor/stores/${store.id}`, { token: tokens.access_token, body })
 
   const sub = await api('POST', '/api/v1/vendor/stores', {
     token: tokens.access_token,
@@ -418,19 +467,38 @@ dbTest('store delete rules and unauthenticated access', async () => {
   })
   assert.equal(sub.status, 201)
 
+  // The owner must type the exact store name.
+  const noConfirm = await remove(main)
+  assert.equal(noConfirm.status, 400)
+  assert.equal(noConfirm.body.error.code, 'CONFIRMATION_REQUIRED')
+  const wrongName = await remove(main, { confirm_name: `${main.name.toLowerCase()}x` })
+  assert.equal(wrongName.status, 400)
+  assert.equal(wrongName.body.error.code, 'CONFIRMATION_MISMATCH')
+
   // Main store with a live sub-store cannot be deleted.
-  const deleteMain = await api('DELETE', `/api/v1/vendor/stores/${main.id}`, { token: tokens.access_token })
+  const deleteMain = await remove(main, { confirm_name: main.name })
   assert.equal(deleteMain.status, 409)
   assert.equal(deleteMain.body.error.code, 'STORE_HAS_CHILDREN')
 
   // Sub-store deletes cleanly.
-  const deleteSub = await api('DELETE', `/api/v1/vendor/stores/${sub.body.id}`, { token: tokens.access_token })
+  const deleteSub = await remove(sub.body, { confirm_name: sub.body.name })
   assert.equal(deleteSub.status, 200)
   assert.equal(deleteSub.body.deleted, true)
 
-  // Main store now has no children/products -> soft delete allowed.
-  const deleteMain2 = await api('DELETE', `/api/v1/vendor/stores/${main.id}`, { token: tokens.access_token })
-  assert.equal(deleteMain2.status, 200)
+  // A store with published products can be deleted; its products go with it.
+  await approveStore(main.id)
+  const product = await pool.query(
+    `INSERT INTO products (store_id, category_id, name, slug, price_minor_units, currency, status, published_at)
+     VALUES ($1, $2, 'Epsilon Kettle', $3, 5000, 'XAF', 'published', now()) RETURNING id`,
+    [main.id, categoryId, `epsilon-kettle-${Date.now()}`],
+  )
+  const deleteMain2 = await remove(main, { confirm_name: ` ${main.name} ` })
+  assert.equal(deleteMain2.status, 200, JSON.stringify(deleteMain2.body))
+  assert.equal(deleteMain2.body.products_removed, 1)
+  const gone = await pool.query('SELECT deleted_at FROM products WHERE id = $1', [product.rows[0].id])
+  assert.notEqual(gone.rows[0].deleted_at, null)
+  assert.equal((await api('GET', `/api/v1/stores/${main.slug}`)).status, 404)
+  assert.equal((await api('GET', `/api/v1/vendor/stores/${main.id}`, { token: tokens.access_token })).status, 404)
 
   // Unauthenticated vendor routes rejected.
   assert.equal((await api('GET', '/api/v1/vendor/me')).status, 401)

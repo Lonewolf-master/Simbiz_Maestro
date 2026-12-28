@@ -16,8 +16,9 @@
   - `MEDIA_PROVIDER` — `auto` (default), `cloudinary`, or `mock`; forces provider selection. `mock` is rejected when `NODE_ENV=production`, and the module also refuses to resolve mock in production without credentials.
   - `MEDIA_MAX_UPLOAD_BYTES` — per-file upload cap, default `10485760` (10 MiB), max 500 MiB.
   - `MEDIA_UPLOAD_TTL_SECONDS` — upload-ticket lifetime, default `900`.
-  - `MEDIA_AUTO_APPROVE` — when `true`, confirmed uploads are stored `approved` instead of `pending`, bypassing the moderation gate. **Dev/test only; keep unset/false in production.**
-- `VENDOR_AUTO_ACTIVATE` (task T5, dev only): when `true`, vendor onboarding creates an `active` vendor instead of `pending` so the store flow is testable without admin review. Defaults to `false`; never enable in production. Sub-store exposure is a separate `platform_config` flag (`feature.substores`, seeded `false`).
+  - `MEDIA_MAX_VIDEO_SECONDS` — longest accepted video for posts and statuses, default `30`, max `600` (DEC-0037). Enforced on the length Cloudinary measures, with 0.5 s tolerance.
+  - `MEDIA_AUTO_APPROVE` — when `true`, confirmed uploads are stored `approved` instead of `pending`, bypassing the moderation gate. **Dev/test only; keep unset/false in production.** Set to `true` in the local development `.env` while there is no moderation screen (DEC-0037).
+- `VENDOR_AUTO_ACTIVATE` — **removed** (DEC-0034). Vendor accounts are always `active` on onboarding; the store, not the vendor, waits for super-admin approval. The variable is ignored if still set. Sub-store exposure is a separate `platform_config` flag (`feature.substores`, seeded `false`).
 - `backend/.env` is loaded automatically by the `dev`/`start`-adjacent npm scripts via `--env-file-if-exists`; `backend/.env.example` documents every supported variable. The API listens on `127.0.0.1` only.
 - The Vite dev server proxies relative `/api` requests to `127.0.0.1:4001`.
 - The PostgreSQL pool currently has code-defined connection/pool limits (`src/platform/database/pool.ts`); they are not independently configurable.

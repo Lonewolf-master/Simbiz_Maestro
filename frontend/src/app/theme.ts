@@ -9,7 +9,7 @@
 
 import { createContext, useContext } from 'react'
 
-export type Theme = 'midnight' | 'light' | 'graphite' | 'ocean' | 'rose'
+export type Theme = 'midnight' | 'light' | 'fox' | 'graphite' | 'ocean' | 'rose'
 export type TextScale = 'default' | 'large' | 'larger'
 
 export interface Preferences {
@@ -22,6 +22,7 @@ export interface Preferences {
 export const THEMES: { id: Theme; label: string; description: string; swatch: [string, string, string] }[] = [
   { id: 'midnight', label: 'Midnight', description: 'Deep black with violet accents (default)', swatch: ['#07070a', '#18181f', '#7a1cff'] },
   { id: 'light', label: 'Light', description: 'Bright surfaces for daytime', swatch: ['#f6f6f8', '#ffffff', '#6b0fe8'] },
+  { id: 'fox', label: 'Fox Bright', description: 'Warm cream with signal-orange accents', swatch: ['#f2f0e4', '#faf9f2', '#f24403'] },
   { id: 'graphite', label: 'Graphite', description: 'Neutral greys, no colour accent', swatch: ['#111113', '#202025', '#ededf0'] },
   { id: 'ocean', label: 'Ocean', description: 'Night blue with azure accents', swatch: ['#060b14', '#131d2e', '#2f7cff'] },
   { id: 'rose', label: 'Rose', description: 'Warm dark with rose accents', swatch: ['#0d080a', '#20151a', '#e3266f'] },
@@ -30,6 +31,7 @@ export const THEMES: { id: Theme; label: string; description: string; swatch: [s
 export const THEME_COLOR: Record<Theme, string> = {
   midnight: '#07070a',
   light: '#f6f6f8',
+  fox: '#f2f0e4',
   graphite: '#111113',
   ocean: '#060b14',
   rose: '#0d080a',

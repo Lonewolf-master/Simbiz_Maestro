@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
+import { resolveTestDatabaseUrl as resolveDatabaseUrl } from './support/database.mjs'
 import { createDatabasePool } from '../dist/platform/database/pool.js'
 import { runMigrations } from '../dist/platform/database/migrations/migrate.js'
 
 const backendRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const repositoryMigrationsDirectory = path.join(backendRoot, 'db', 'migrations')
-const FALLBACK_DATABASE_URL = 'postgresql://simbiz_dev:local-development-only@127.0.0.1:5433/simbiz_maestro_dev'
 
 // Core pilot tables that must exist after the T3 migration set is applied.
 const EXPECTED_TABLES = [
@@ -49,20 +48,6 @@ const EXPECTED_TABLES = [
   'vendor_entitlements',
   'platform_config',
 ]
-
-function resolveDatabaseUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL
-
-  try {
-    const content = readFileSync(path.join(backendRoot, '.env'), 'utf8')
-    const match = /^DATABASE_URL=(.+)$/m.exec(content)
-    if (match?.[1] !== undefined) return match[1].trim()
-  } catch {
-    // Fall through to the documented local development default.
-  }
-
-  return FALLBACK_DATABASE_URL
-}
 
 test('applied schema contains all pilot tables and seeded configuration', async (t) => {
   const pool = createDatabasePool(resolveDatabaseUrl())

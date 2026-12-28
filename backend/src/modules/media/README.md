@@ -32,7 +32,8 @@ directly to the provider with signed parameters, then confirm by
 Cloudinary signing is implemented with `node:crypto` SHA-1 — the documented
 signature is `SHA1(sorted key=value params joined by '&' + api_secret)`.
 The `cloudinary` npm SDK was deliberately not added: signed upload params,
-Admin-API resource lookup, and destroy cover the whole flow with zero new
+the signed Upload API `explicit` lookup (verification plus measured video
+length, DEC-0037), and destroy cover the whole flow with zero new
 dependencies. `api_secret` never leaves the server; clients receive only
 `api_key` + per-upload `signature`.
 
@@ -40,8 +41,8 @@ dependencies. `api_secret` never leaves the server; clients receive only
 
 | Method & path | Guard | Notes |
 |---------------|-------|-------|
-| `POST /api/v1/media/upload-url` | auth, 30/min/user | `{kind:'image', filename, content_type, bytes, rights_confirmed:true}` → signed ticket `{provider, public_id, upload_url, params, expires_at}`. Images only (jpeg/png/webp/gif); `bytes` ≤ `MEDIA_MAX_UPLOAD_BYTES` (default 10 MiB). `rights_confirmed` required (SRS FR-MEDIA-005) |
-| `POST /api/v1/media/confirm` | auth, 30/min/user | `{public_id, store_id?}` → verifies asset at provider, inserts `media_assets` (`pending`, or `approved` when `MEDIA_AUTO_APPROVE=true`). `store_id` must belong to the caller's vendor (else 404). Duplicate `public_id` → 409 |
+| `POST /api/v1/media/upload-url` | auth, 30/min/user | `{kind, filename, content_type, bytes, duration_sec?, rights_confirmed:true}` → signed ticket `{provider, public_id, upload_url, params, expires_at, max_bytes, max_duration_sec?}`. Images (jpeg/png/webp/gif) ≤ `MEDIA_MAX_UPLOAD_BYTES` (default 10 MiB); videos (mp4/webm/mov) ≤ 100 MiB and ≤ `MEDIA_MAX_VIDEO_SECONDS` (default 30 s). A declared `duration_sec` over the limit → 400 `VIDEO_TOO_LONG`. `rights_confirmed` required (SRS FR-MEDIA-005) |
+| `POST /api/v1/media/confirm` | auth, 30/min/user | `{public_id, kind?, store_id?}` → only ids from the provider's folder; verifies the asset at the provider (Cloudinary `explicit`), enforces the video length on the measured duration (over → deleted at the provider, 400 `VIDEO_TOO_LONG`), inserts `media_assets` (`pending`, or `approved` when `MEDIA_AUTO_APPROVE=true`). `store_id` must belong to the caller's vendor (else 404). Duplicate `public_id` → 409 |
 | `GET /api/v1/media/mine` | auth | Own uploads, any status; `?status=`, `?limit=`, `?offset=` |
 | `GET /api/v1/media/:id` | public | Approved assets only; delivery metadata, no owner/moderation internals |
 | `DELETE /api/v1/media/:id` | auth | Owner soft-delete (`status='removed'`, `deleted_at`); `media.moderate` may delete others'. Best-effort provider destroy |
