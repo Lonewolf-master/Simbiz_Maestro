@@ -395,4 +395,42 @@ flowchart TD
 
 ---
 
+## 9. Account Codes over WhatsApp (DEC-0042)
+
+**Status**: Confirmed scope (DEC-0042, FR-0199, NFR-0086). Built; **not live** until Meta credentials and an approved template are configured. Buyer–vendor contact (§§2–5) is unchanged: it stays click-to-chat (DEC-0005, DEC-0013).
+
+### 9.1 What is sent
+
+- The platform sends one message type: an 8-digit one-time code for a password reset (FR-0198). The user picks WhatsApp or email on the forgot-password page. WhatsApp is offered whenever the channel is configured platform-wide; a code is sent only if the matching account has a phone number.
+- The message uses an approved **authentication** template (`WHATSAPP_OTP_TEMPLATE`). The code fills the body parameter and the copy-code button (`sub_type: url`, index `0`). No free-form text is sent.
+- Codes are generated, hashed and limited by the identity module, not here: 10-minute lifetime, 5 attempts, 60 s resend cooldown, 5 per hour (DEC-0041). The response never says whether an account or phone number exists.
+- Calls to the Graph API (`WHATSAPP_GRAPH_VERSION`, default `v23.0`) time out after 10 s and refuse redirects. A failed send cancels the code and is logged without the code or the phone number. The page shows the same answer either way ("If an account with a phone number matches, we sent a code"), so it cannot reveal accounts; a user who gets nothing can resend by email.
+
+### 9.2 Webhook (handshake and delivery status)
+
+The four endpoints planned in §3.1 are **not** built. One endpoint serves the Meta app subscription:
+
+| Endpoint | Method | Behaviour |
+|----------|--------|-----------|
+| `/api/v1/webhooks/whatsapp` | GET | Subscription handshake: answers `hub.challenge` only when `hub.mode=subscribe` and `hub.verify_token` matches `WHATSAPP_WEBHOOK_VERIFY_TOKEN` (timing-safe); otherwise 403. |
+| `/api/v1/webhooks/whatsapp` | POST | Delivery statuses. The raw body (≤ 1 MB) must carry a valid `X-Hub-Signature-256` HMAC made with `WHATSAPP_APP_SECRET`, or the request is refused with 401. Malformed JSON gets 400. |
+
+- Only statuses for the configured `phone_number_id` are applied. A status never moves backwards (accepted → sent → delivered → read; failed is final). Failed deliveries are written to the audit log as `messaging.whatsapp_delivery_failed`.
+- Inbound customer messages are counted but **not stored or answered**. Inbound handling stays out of scope here (§3.2 remains a design for later work).
+- The endpoint is rate limited (600 per minute) and has no session or CORS; the signature is the only authentication.
+
+### 9.3 Records and retention
+
+- Table `outbound_messages` (migration 0023): channel, purpose, user, provider message ID, status, error code and timestamps. It stores **no code and no phone number**.
+- Rows older than 90 days are deleted hourly. The 90-day period is **Proposed**: no retention policy has been approved for message records.
+
+### 9.4 Before going live (Open items)
+
+- A Meta Business account, WhatsApp Business phone number, permanent access token and app secret (none are configured in this repository).
+- Approval of the authentication template in each launch language (ODP-0008).
+- Registering the public webhook URL and verify token in the Meta app dashboard.
+- Code: `backend/src/platform/messaging/whatsapp.ts`, `backend/src/modules/messaging/`. Tests: `backend/test/messaging.test.mjs`.
+
+---
+
 *WhatsApp Integration specification evolves with Meta API changes, template approvals, and approved product decisions. Update when WhatsApp rate limits, templates, or notification flows change.*

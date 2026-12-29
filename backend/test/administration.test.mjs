@@ -1,0 +1,264 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import test, { after, before } from 'node:test'
+import { resolveTestDatabaseUrl as resolveDatabaseUrl } from './support/database.mjs'
+import { adminTokenFor } from './support/admin-session.mjs'
+import { createApp } from '../dist/app.js'
+import { loadConfig } from '../dist/platform/config/config.js'
+import { createDatabasePool } from '../dist/platform/database/pool.js'
+
+/** Admin portal API: analytics, users, security monitor, audit, reports, settings. */
+
+const TEST_JWT_SECRET = 'administration-test-jwt-secret'
+const PASSWORD = 'Str0ngPassw0rd!'
+
+let pool
+let server
+let baseUrl
+let seq = 0
+
+async function api(method, path, { token, body } = {}) {
+  const headers = { 'content-type': 'application/json' }
+  if (token !== undefined) headers.authorization = `Bearer ${token}`
+  const response = await fetch(`${baseUrl}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) })
+  const text = await response.text()
+  let json = null
+  try { json = JSON.parse(text) } catch { /* csv or empty */ }
+  return { status: response.status, body: json, text, headers: response.headers }
+}
+
+async function register(label = 'u') {
+  seq += 1
+  const email = `admpt-${label}-${Date.now()}-${seq}@example.test`
+  const response = await api('POST', '/api/v1/auth/register', { body: { email, password: PASSWORD, display_name: `=cmd|' /C calc'!A0 ${seq}`, locale: 'en' } })
+  assert.equal(response.status, 201, JSON.stringify(response.body))
+  return { email, user: response.body.user, tokens: response.body.tokens }
+}
+
+async function staffToken(role) {
+  const account = await register(role)
+  await pool.query(`INSERT INTO user_roles (user_id, role_key, granted_by) VALUES ($1, $2, $1)`, [account.user.id, role])
+  return { ...account, token: await adminTokenFor(pool, TEST_JWT_SECRET, account.user.id) }
+}
+
+function dbTest(name, fn) {
+  test(name, async (t) => {
+    if (baseUrl === undefined) {
+      t.skip('development database is not reachable')
+      return
+    }
+    await fn(t)
+  })
+}
+
+before(async () => {
+  pool = createDatabasePool(resolveDatabaseUrl())
+  try {
+    await pool.query('SELECT 1')
+  } catch {
+    await pool.end()
+    pool = undefined
+    return
+  }
+  const config = loadConfig({ DATABASE_URL: resolveDatabaseUrl(), JWT_SECRET: TEST_JWT_SECRET, NODE_ENV: 'test' })
+  server = createApp({ async checkDatabase() {} }, { pool, config }).listen(0)
+  await once(server, 'listening')
+  baseUrl = `http://127.0.0.1:${server.address().port}`
+})
+
+after(async () => {
+  if (server !== undefined) {
+    server.close()
+    await once(server, 'close')
+  }
+  if (pool !== undefined) await pool.end()
+})
+
+dbTest('overview and analytics are aggregates behind the admin portal token', async () => {
+  const admin = await staffToken('admin')
+  const plain = await register('plain')
+  assert.equal((await api('GET', '/api/v1/admin/overview', { token: admin.tokens.access_token })).status, 401)
+  assert.equal((await api('GET', '/api/v1/admin/overview', { token: await adminTokenFor(pool, TEST_JWT_SECRET, plain.user.id) })).status, 403)
+
+  const overview = await api('GET', '/api/v1/admin/overview', { token: admin.token })
+  assert.equal(overview.status, 200, JSON.stringify(overview.body))
+  assert.equal(overview.body.trend.buckets.length, 30)
+  assert.equal(overview.body.trend.series.signups.length, 30)
+  assert.ok(overview.body.totals.users >= 2)
+  assert.ok(overview.body.last_30_days.signups >= 2)
+  assert.equal(typeof overview.body.queues.open_reports, 'number')
+
+  const weekly = await api('GET', '/api/v1/admin/analytics/timeseries?days=90', { token: admin.token })
+  assert.equal(weekly.status, 200)
+  assert.equal(weekly.body.range.granularity, 'week')
+  assert.equal(weekly.body.range.timezone, 'UTC')
+  for (const values of Object.values(weekly.body.series.series)) assert.equal(values.length, weekly.body.series.buckets.length)
+  const serialized = JSON.stringify(weekly.body)
+  for (const forbidden of ['"email"', '"password_hash"', '"identifier_hash"']) assert.ok(!serialized.includes(forbidden))
+
+  const daily = await api('GET', '/api/v1/admin/analytics/timeseries?from=2026-12-01&to=2026-12-07&granularity=day', { token: admin.token })
+  assert.equal(daily.status, 200)
+  assert.equal(daily.body.series.buckets.length, 7)
+  assert.equal(daily.body.series.buckets[0], '2026-12-01')
+  assert.equal((await api('GET', '/api/v1/admin/analytics/timeseries?from=2026-12-09&to=2026-12-01', { token: admin.token })).status, 400)
+  assert.equal((await api('GET', '/api/v1/admin/analytics/timeseries?from=2024-01-01&to=2026-12-01', { token: admin.token })).status, 400)
+  assert.equal((await api('GET', '/api/v1/admin/analytics/timeseries?from=12/01/2026', { token: admin.token })).status, 400)
+})
+
+dbTest('account monitoring: search, details (audited), suspension rules and sign-in blocking', async () => {
+  const admin = await staffToken('admin')
+  const otherAdmin = await staffToken('admin')
+  const superAdmin = await staffToken('super_admin')
+  const member = await register('member')
+
+  const list = await api('GET', `/api/v1/admin/users?q=${encodeURIComponent(member.email)}`, { token: admin.token })
+  assert.equal(list.status, 200)
+  assert.equal(list.body.total, 1)
+  assert.equal(list.body.items[0].id, member.user.id)
+  assert.equal(list.body.items[0].password_hash, undefined)
+  // LIKE wildcards in the search are literal.
+  assert.equal((await api('GET', '/api/v1/admin/users?q=%25', { token: admin.token })).body.total, 0)
+
+  const detail = await api('GET', `/api/v1/admin/users/${member.user.id}`, { token: admin.token })
+  assert.equal(detail.status, 200)
+  assert.equal(detail.body.email, member.email)
+  assert.equal(detail.body.has_password, true)
+  assert.equal(detail.body.password_hash, undefined)
+  const viewed = await pool.query(`SELECT 1 FROM audit_log WHERE action = 'admin.user_viewed' AND actor_user_id = $1 AND target_id = $2`, [admin.user.id, member.user.id])
+  assert.equal(viewed.rowCount, 1, 'viewing an account is audited')
+
+  // Guards: no self-actions, admins cannot act on admins, a reason is required.
+  assert.equal((await api('POST', `/api/v1/admin/users/${admin.user.id}/suspend`, { token: admin.token, body: { reason: 'Testing self' } })).status, 403)
+  assert.equal((await api('POST', `/api/v1/admin/users/${otherAdmin.user.id}/suspend`, { token: admin.token, body: { reason: 'Peer action' } })).status, 403)
+  assert.equal((await api('POST', `/api/v1/admin/users/${superAdmin.user.id}/suspend`, { token: admin.token, body: { reason: 'Escalation' } })).status, 403)
+  assert.equal((await api('POST', `/api/v1/admin/users/${member.user.id}/suspend`, { token: admin.token, body: {} })).status, 400)
+  assert.equal((await api('POST', `/api/v1/admin/users/${member.user.id}/suspend`, { token: admin.token, body: { reason: 'Spam posts', days: 0 } })).status, 400)
+
+  const suspended = await api('POST', `/api/v1/admin/users/${member.user.id}/suspend`, { token: admin.token, body: { reason: 'Spam posts', days: 3 } })
+  assert.equal(suspended.status, 200, JSON.stringify(suspended.body))
+  assert.ok(suspended.body.suspended_until)
+  assert.equal((await api('GET', '/api/v1/auth/me', { token: member.tokens.access_token })).status, 401, 'suspension ends sessions at once')
+  assert.equal((await api('POST', '/api/v1/auth/login', { body: { identifier: member.email, password: PASSWORD } })).status, 403)
+
+  // An expired temporary suspension lifts itself at the next sign-in.
+  await pool.query(`UPDATE users SET suspended_until = now() - interval '1 minute' WHERE id = $1`, [member.user.id])
+  const back = await api('POST', '/api/v1/auth/login', { body: { identifier: member.email, password: PASSWORD } })
+  assert.equal(back.status, 200, JSON.stringify(back.body))
+
+  const permanent = await api('POST', `/api/v1/admin/users/${member.user.id}/suspend`, { token: admin.token, body: { reason: 'Repeat abuse' } })
+  assert.equal(permanent.body.suspended_until, null)
+  const reactivated = await api('POST', `/api/v1/admin/users/${member.user.id}/reactivate`, { token: admin.token, body: { reason: 'Appeal accepted' } })
+  assert.equal(reactivated.status, 200)
+  assert.equal((await api('POST', `/api/v1/admin/users/${member.user.id}/reactivate`, { token: admin.token, body: { reason: 'Again please' } })).status, 409)
+
+  const signIns = await api('GET', `/api/v1/admin/users/${member.user.id}/sign-ins`, { token: admin.token })
+  assert.ok(signIns.body.items.some((event) => event.outcome === 'blocked'))
+  const activity = await api('GET', `/api/v1/admin/users/${member.user.id}/activity`, { token: admin.token })
+  const actions = activity.body.items.map((item) => item.action)
+  for (const action of ['user.suspended', 'user.reactivated', 'admin.user_viewed']) assert.ok(actions.includes(action), `missing ${action}`)
+
+  // The Super Admin may act on admins.
+  const bySuper = await api('POST', `/api/v1/admin/users/${otherAdmin.user.id}/sessions/revoke`, { token: superAdmin.token, body: { reason: 'Lost laptop' } })
+  assert.equal(bySuper.status, 200)
+
+  const security = await api('GET', '/api/v1/admin/security/summary?days=7', { token: admin.token })
+  assert.equal(security.status, 200)
+  assert.ok(Array.isArray(security.body.daily))
+  const events = await api('GET', '/api/v1/admin/security/events?outcome=blocked', { token: admin.token })
+  assert.ok(events.body.items.every((event) => event.outcome === 'blocked'))
+})
+
+dbTest('audit log search and CSV export are audited and formula-safe', async () => {
+  const admin = await staffToken('admin')
+  const member = await register('csv')
+  await api('POST', `/api/v1/admin/users/${member.user.id}/sessions/revoke`, { token: admin.token, body: { reason: 'Export test' } })
+
+  const listed = await api('GET', `/api/v1/admin/audit?target_id=${member.user.id}&action=user.`, { token: admin.token })
+  assert.equal(listed.status, 200)
+  assert.ok(listed.body.items.length >= 1)
+  assert.ok(listed.body.items.every((item) => item.action.startsWith('user.')))
+  assert.equal((await api('GET', '/api/v1/admin/audit?actor_id=nope', { token: admin.token })).status, 400)
+
+  const facets = await api('GET', '/api/v1/admin/audit/facets', { token: admin.token })
+  assert.ok(facets.body.actions.some((item) => item.action === 'user.sessions_revoked_by_admin'))
+
+  const exported = await api('GET', `/api/v1/admin/audit/export?actor_id=${member.user.id}`, { token: admin.token })
+  assert.equal(exported.status, 200)
+  assert.match(exported.headers.get('content-type'), /text\/csv/)
+  assert.match(exported.headers.get('content-disposition'), /attachment; filename="simbiz-audit-/)
+  // The member's display name starts with "=": it must not reach a spreadsheet as a formula.
+  assert.ok(exported.text.includes(`"'=cmd`), 'formula-looking cells are prefixed')
+  assert.ok(!/(^|,)"=cmd/m.test(exported.text))
+  const exportAudit = await pool.query(`SELECT metadata FROM audit_log WHERE action = 'audit.exported' AND actor_user_id = $1`, [admin.user.id])
+  assert.equal(exportAudit.rowCount, 1)
+})
+
+dbTest('report queue: hiding content needs a note and resolves the report in one step', async () => {
+  const admin = await staffToken('admin')
+  const author = await register('author')
+  const reporter = await register('reporter')
+  const product = await pool.query(`SELECT id FROM products WHERE deleted_at IS NULL LIMIT 1`)
+  let productId = product.rows[0]?.id
+  if (productId === undefined) {
+    // Fall back to any uuid: comments only need a target id for this test.
+    productId = '00000000-0000-4000-8000-000000000001'
+  }
+  const comment = await pool.query(
+    `INSERT INTO comments (user_id, target_type, target_id, body) VALUES ($1, 'product', $2, 'Buy cheap pills here') RETURNING id`,
+    [author.user.id, productId],
+  )
+  const report = await pool.query(
+    `INSERT INTO reports (reporter_user_id, target_type, target_id, reason) VALUES ($1, 'comment', $2, 'spam') RETURNING id`,
+    [reporter.user.id, comment.rows[0].id],
+  )
+  const reportId = report.rows[0].id
+
+  const queue = await api('GET', '/api/v1/admin/reports?status=open&target_type=comment', { token: admin.token })
+  assert.equal(queue.status, 200)
+  const item = queue.body.items.find((entry) => entry.id === reportId)
+  assert.ok(item, 'the new report is in the open queue')
+  assert.equal(item.target_title, 'Buy cheap pills here')
+  assert.equal(item.reports_on_target, 1)
+
+  assert.equal((await api('PATCH', `/api/v1/admin/reports/${reportId}`, { token: admin.token, body: { status: 'resolved', action: 'hide' } })).status, 400, 'a note is required')
+  assert.equal((await api('PATCH', `/api/v1/admin/reports/${reportId}`, { token: admin.token, body: { status: 'in_review', action: 'remove', note: 'x' } })).status, 400)
+  assert.equal((await api('PATCH', `/api/v1/admin/reports/${reportId}`, { token: admin.token, body: { status: 'closed' } })).status, 400)
+
+  const review = await api('PATCH', `/api/v1/admin/reports/${reportId}`, { token: admin.token, body: { status: 'in_review' } })
+  assert.equal(review.status, 200)
+  const hidden = await api('PATCH', `/api/v1/admin/reports/${reportId}`, { token: admin.token, body: { status: 'resolved', action: 'hide', note: 'Spam link' } })
+  assert.equal(hidden.status, 200, JSON.stringify(hidden.body))
+  assert.equal(hidden.body.content_updated, true)
+  const after = await pool.query('SELECT status FROM comments WHERE id = $1', [comment.rows[0].id])
+  assert.equal(after.rows[0].status, 'hidden')
+  const cases = await pool.query(`SELECT state, resolution_action, resolution_notes FROM moderation_cases WHERE report_id = $1 ORDER BY created_at`, [reportId])
+  assert.deepEqual(cases.rows.map((row) => row.state), ['assigned', 'resolved'])
+  assert.equal(cases.rows[1].resolution_action, 'hide')
+  const reportRow = await pool.query('SELECT status, resolved_at FROM reports WHERE id = $1', [reportId])
+  assert.equal(reportRow.rows[0].status, 'resolved')
+  assert.ok(reportRow.rows[0].resolved_at)
+})
+
+dbTest('platform settings: super admin only, allow-listed and validated', async () => {
+  const admin = await staffToken('admin')
+  const superAdmin = await staffToken('super_admin')
+  assert.equal((await api('GET', '/api/v1/admin/settings', { token: admin.token })).status, 403)
+
+  const settings = await api('GET', '/api/v1/admin/settings', { token: superAdmin.token })
+  assert.equal(settings.status, 200)
+  const limit = settings.body.items.find((item) => item.key === 'catalogue.free_listing_limit')
+  assert.equal(typeof limit.value, 'number')
+
+  assert.equal((await api('PATCH', '/api/v1/admin/settings/platform.default_currency', { token: superAdmin.token, body: { value: 'USD' } })).status, 404)
+  assert.equal((await api('PATCH', '/api/v1/admin/settings/catalogue.free_listing_limit', { token: superAdmin.token, body: { value: 0 } })).status, 400)
+  assert.equal((await api('PATCH', '/api/v1/admin/settings/catalogue.free_listing_limit', { token: superAdmin.token, body: { value: '30' } })).status, 400)
+  assert.equal((await api('PATCH', '/api/v1/admin/settings/feature.substores', { token: superAdmin.token, body: { value: 'yes' } })).status, 400)
+  assert.equal((await api('PATCH', '/api/v1/admin/settings/analytics.events_anonymize_days', { token: superAdmin.token, body: { value: 3000 } })).status, 400, 'anonymise before deleting')
+
+  const original = limit.value
+  const changed = await api('PATCH', '/api/v1/admin/settings/catalogue.free_listing_limit', { token: superAdmin.token, body: { value: original + 5 } })
+  assert.equal(changed.status, 200)
+  const audit = await pool.query(`SELECT metadata FROM audit_log WHERE action = 'config.updated' AND actor_user_id = $1`, [superAdmin.user.id])
+  assert.deepEqual(audit.rows[0].metadata, { key: 'catalogue.free_listing_limit', from: original, to: original + 5 })
+  await api('PATCH', '/api/v1/admin/settings/catalogue.free_listing_limit', { token: superAdmin.token, body: { value: original } })
+})

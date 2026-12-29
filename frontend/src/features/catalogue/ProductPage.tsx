@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Button } from '../../components/Button.tsx'
 import { Select, Textarea } from '../../components/FormControls.tsx'
+import { MediaLightbox } from '../../components/MediaLightbox.tsx'
 import { Modal } from '../../components/Modal.tsx'
 import { EmptyState } from '../../components/Feedback.tsx'
 import { Icon } from '../../components/icons.tsx'
@@ -128,6 +129,7 @@ export function ProductPage() {
   } | null>(null)
 
   const [activeMediaPick, setActiveMediaPick] = useState<{ productId: string; index: number } | null>(null)
+  const [fullView, setFullView] = useState(false)
   const [brokenHero, setBrokenHero] = useState<string | null>(null)
   const [variantPick, setVariantPick] = useState<{ productId: string; variantId: string } | null>(null)
   const [contacting, setContacting] = useState(false)
@@ -223,6 +225,14 @@ export function ProductPage() {
   const effectiveAvailability: Availability = selectedVariant?.availability ?? product?.availability ?? 'available'
   const currentMedia = media[activeMedia] ?? null
   const heroSrc = currentMedia?.url ?? product?.image_url ?? null
+  // Full view: every product photo, or the single cover image when the
+  // product has no media rows. Photos that failed to load are left out.
+  const lightboxItems = useMemo(
+    () => (media.length > 0
+      ? media.map((m) => ({ kind: 'image' as const, url: m.url, alt: product?.name }))
+      : heroSrc !== null ? [{ kind: 'image' as const, url: heroSrc, alt: product?.name }] : []),
+    [media, heroSrc, product?.name],
+  )
 
   const contactVendor = async () => {
     if (!product?.store || contacting) return
@@ -345,9 +355,12 @@ export function ProductPage() {
         <div className="pd-gallery">
           <div className="pd-hero">
             {heroSrc && heroSrc !== brokenHero ? (
-              <img src={heroSrc} alt={product.name} onError={() => setBrokenHero(heroSrc)} />
+              <button type="button" className="pd-hero__view" onClick={() => setFullView(true)} aria-label="View full photo">
+                <img src={heroSrc} alt={product.name} onError={() => setBrokenHero(heroSrc)} />
+                <span className="pd-hero__expand" aria-hidden="true"><Icon name="expand" size={16} /></span>
+              </button>
             ) : (
-              <span className="pcard__placeholder"><Icon name="image" size={48} strokeWidth={1.2} /></span>
+              <span className="pcard__placeholder"><Icon name="image" size={48} /></span>
             )}
             {media.length > 1 ? (
               <>
@@ -378,6 +391,14 @@ export function ProductPage() {
               ))}
             </div>
           ) : null}
+          <MediaLightbox
+            open={fullView}
+            items={lightboxItems}
+            index={media.length > 0 ? activeMedia : 0}
+            onIndexChange={(index) => setActiveMediaPick({ productId: product.id, index })}
+            onClose={() => setFullView(false)}
+            label={product.name}
+          />
         </div>
 
         <div className="pd-info">
@@ -435,7 +456,7 @@ export function ProductPage() {
               </button>
               <div className="pd-actions__row">
                 <button type="button" className="btn btn--secondary btn--md" onClick={toggleSave} aria-pressed={saved} disabled={toggle.isPending}>
-                  <Icon name="bookmark" size={16} fill={saved ? 'currentColor' : 'none'} /> {saved ? COPY.saved : COPY.save}
+                  <Icon name="bookmark" size={16} filled={saved} /> {saved ? COPY.saved : COPY.save}
                 </button>
                 <button type="button" className="btn btn--secondary btn--md" onClick={share}>
                   <Icon name="share" size={16} /> {COPY.share}

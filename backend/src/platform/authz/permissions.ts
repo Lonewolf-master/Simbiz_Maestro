@@ -25,6 +25,10 @@ export const PERMISSIONS = {
   adminCatalogueManage: 'admin.catalogue_manage',
   mediaModerate: 'media.moderate',
   adminStoresManage: 'admin.stores_manage',
+  adminPortalAccess: 'admin.portal_access',
+  staffManage: 'staff.manage',
+  usersView: 'users.view',
+  securityMonitor: 'security.monitor',
 } as const
 
 export type PermissionKey = (typeof PERMISSIONS)[keyof typeof PERMISSIONS]
@@ -39,6 +43,7 @@ export const ROLE_KEYS = {
   support: 'support',
   admin: 'admin',
   superAdmin: 'super_admin',
+  ambassador: 'ambassador',
 } as const
 
 export type RoleKey = (typeof ROLE_KEYS)[keyof typeof ROLE_KEYS]

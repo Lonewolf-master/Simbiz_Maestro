@@ -66,7 +66,21 @@ export interface UpdateMeInput {
   avatar_media_id?: string | null
 }
 
+/**
+ * Whether this visitor may be offered "Open a store". Guests may (they sign
+ * in first); signed-in accounts need the vendor.onboard permission, which
+ * ambassador accounts do not have (DEC-0041). The API enforces the same rule.
+ */
+export function canOpenStore(auth: Pick<AuthContextValue, 'status' | 'isVendor' | 'permissions'>): boolean {
+  if (auth.status !== 'authenticated') return true
+  return auth.isVendor || auth.permissions.includes('vendor.onboard')
+}
+
 export const AuthContext = createContext<AuthContextValue | null>(null)
+
+export function useCanOpenStore(): boolean {
+  return canOpenStore(useAuth())
+}
 
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext)

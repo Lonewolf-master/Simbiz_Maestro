@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import test, { after, before } from 'node:test'
 import { resolveTestDatabaseUrl as resolveDatabaseUrl } from './support/database.mjs'
+import { adminTokenFor } from './support/admin-session.mjs'
 import { createApp } from '../dist/app.js'
 import { loadConfig } from '../dist/platform/config/config.js'
 import { createDatabasePool } from '../dist/platform/database/pool.js'
@@ -291,21 +292,24 @@ dbTest('admin category CRUD requires admin.catalogue_manage and validates input'
   const { user, tokens } = await registerAndLogin()
   await onboardVendor(tokens.access_token)
 
-  // Non-admin vendor -> 403.
+  // Web-app tokens are refused on admin routes; a portal token without the
+  // permission is forbidden.
+  assert.equal((await api('GET', '/api/v1/admin/categories', { token: tokens.access_token })).status, 401)
+  const adminTok = await adminTokenFor(pool, TEST_JWT_SECRET, user.id)
   const forbidden = await api('POST', '/api/v1/admin/categories', {
-    token: tokens.access_token,
+    token: adminTok,
     body: { names: { en: 'Nope', fr: 'Non' } },
   })
   assert.equal(forbidden.status, 403)
   const forbiddenRead = await api('GET', '/api/v1/admin/categories', {
-    token: tokens.access_token,
+    token: adminTok,
   })
   assert.equal(forbiddenRead.status, 403)
 
   await makeAdmin(user.id)
 
   const created = await api('POST', '/api/v1/admin/categories', {
-    token: tokens.access_token,
+    token: adminTok,
     body: {
       names: { en: `T6 Admin Cat ${seq}`, fr: `Cat admin T6 ${seq}` },
       is_physical_goods: true,
@@ -318,14 +322,14 @@ dbTest('admin category CRUD requires admin.catalogue_manage and validates input'
 
   // Missing fr locale rejected.
   const badNames = await api('POST', '/api/v1/admin/categories', {
-    token: tokens.access_token,
+    token: adminTok,
     body: { names: { en: 'Only English' } },
   })
   assert.equal(badNames.status, 400)
 
   // Attribute definition create + patch + delete.
   const attr = await api('POST', `/api/v1/admin/categories/${adminCatId}/attributes`, {
-    token: tokens.access_token,
+    token: adminTok,
     body: {
       key: 'material',
       label: { en: 'Material', fr: 'Matière' },
@@ -339,7 +343,7 @@ dbTest('admin category CRUD requires admin.catalogue_manage and validates input'
   assert.equal(attr.body.key, 'material')
 
   const dupAttr = await api('POST', `/api/v1/admin/categories/${adminCatId}/attributes`, {
-    token: tokens.access_token,
+    token: adminTok,
     body: {
       key: 'material',
       label: { en: 'Material', fr: 'Matière' },
@@ -349,7 +353,7 @@ dbTest('admin category CRUD requires admin.catalogue_manage and validates input'
   assert.equal(dupAttr.status, 409)
 
   const patchedAttr = await api('PATCH', `/api/v1/admin/categories/${adminCatId}/attributes/${attr.body.id}`, {
-    token: tokens.access_token,
+    token: adminTok,
     body: { required: true, sort_order: 5 },
   })
   assert.equal(patchedAttr.status, 200)
@@ -358,27 +362,27 @@ dbTest('admin category CRUD requires admin.catalogue_manage and validates input'
 
   // Category patch.
   const patchedCat = await api('PATCH', `/api/v1/admin/categories/${adminCatId}`, {
-    token: tokens.access_token,
+    token: adminTok,
     body: { description: 'Admin-managed test category', sort_order: 42 },
   })
   assert.equal(patchedCat.status, 200)
   assert.equal(patchedCat.body.description, 'Admin-managed test category')
 
   const deletedAttr = await api('DELETE', `/api/v1/admin/categories/${adminCatId}/attributes/${attr.body.id}`, {
-    token: tokens.access_token,
+    token: adminTok,
   })
   assert.equal(deletedAttr.status, 200)
 
   // Admin reads: flat list includes inactive categories; detail carries
   // attribute_definitions (now empty after the delete above).
   const list = await api('GET', '/api/v1/admin/categories', {
-    token: tokens.access_token,
+    token: adminTok,
   })
   assert.equal(list.status, 200)
   assert.ok(list.body.items.some((c) => c.id === adminCatId))
 
   const detail = await api('GET', `/api/v1/admin/categories/${adminCatId}`, {
-    token: tokens.access_token,
+    token: adminTok,
   })
   assert.equal(detail.status, 200)
   assert.equal(detail.body.slug !== undefined, true)
@@ -386,7 +390,7 @@ dbTest('admin category CRUD requires admin.catalogue_manage and validates input'
   assert.equal(detail.body.attribute_definitions.length, 0)
 
   assert.equal(
-    (await api('GET', '/api/v1/admin/categories/not-a-uuid', { token: tokens.access_token })).status,
+    (await api('GET', '/api/v1/admin/categories/not-a-uuid', { token: adminTok })).status,
     404,
   )
 })

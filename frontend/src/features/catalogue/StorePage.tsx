@@ -3,8 +3,9 @@
  *
  * Header (cover, logo with status ring → /status/:storeId, trust badges,
  * stats, Follow / WhatsApp / Share), then two tabs:
- *   - Products — infinite grid with sort + availability filters;
- *   - Posts    — the store's community posts (photos, videos, announcements).
+ *   - Products — grid with sort + availability filters, in numbered pages;
+ *   - Posts    — the store's community posts (photos, videos, announcements),
+ *                in numbered pages (FR-0188; `?page=` resets on tab change).
  * Reviews open in the shared review panel (side panel on desktop, bottom
  * sheet on phones), the same one product pages use. `?reviews=open` (and the
  * legacy `?tab=reviews`) opens it directly.
@@ -12,7 +13,7 @@
  * cart or checkout: buyers contact the store on WhatsApp (SRS scope).
  */
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Icon } from '../../components/icons.tsx'
@@ -21,8 +22,8 @@ import { useToast } from '../../components/toast-context.ts'
 import { ApiError } from '../../app/api.ts'
 import { useIsOwnStore } from '../../app/ownership.ts'
 import { qk } from '../../app/query.ts'
-import { useInfiniteFeed } from '../../app/use-infinite-feed.ts'
-import { InfiniteSentinel } from '../../app/infinite.tsx'
+import { usePagedList } from '../../app/use-paged-list.ts'
+import { PagedListFooter } from '../../components/PagedListFooter.tsx'
 import { getPublicStore, getStoreEngagement, listPosts, listStoreProducts, listStoreStatuses, recordContactClick } from '../api.ts'
 import { localizedName, type Availability, type Post, type ProductListItem, type PublicStore } from '../types.ts'
 import { FollowButton, ReviewsSection } from '../social/SocialSections.tsx'
@@ -132,6 +133,7 @@ function Storefront({ store }: { store: PublicStore }) {
     const copy = new URLSearchParams(params)
     if (next === 'products') copy.delete('tab')
     else copy.set('tab', next)
+    if (next !== tab) copy.delete('page')
     setParams(copy, { replace: true })
   }
 
@@ -295,12 +297,16 @@ function Storefront({ store }: { store: PublicStore }) {
 }
 
 function StoreProducts({ slug }: { slug: string }) {
-  const [sort, setSort] = useState<StoreSort>('newest')
-  const [availability, setAvailability] = useState<'' | Availability>('')
-  const feed = useInfiniteFeed<ProductListItem>({
+  const [sort, setSortState] = useState<StoreSort>('newest')
+  const [availability, setAvailabilityState] = useState<'' | Availability>('')
+  const anchor = useRef<HTMLDivElement>(null)
+  const feed = usePagedList<ProductListItem>({
     queryKey: ['store-products', slug, sort, availability],
     fetchPage: (page) => listStoreProducts(slug, { sort, availability: availability || undefined, page, limit: 24 }),
   })
+  // A new sort or filter starts again at page 1.
+  const setSort = (next: StoreSort) => { setSortState(next); feed.setPage(1) }
+  const setAvailability = (next: '' | Availability) => { setAvailabilityState(next); feed.setPage(1) }
 
   return (
     <>
@@ -330,8 +336,20 @@ function StoreProducts({ slug }: { slug: string }) {
       ) : null}
       {feed.items.length > 0 ? (
         <>
-          <ProductGrid items={feed.items} />
-          <InfiniteSentinel hasNextPage={feed.hasNextPage} isFetchingNextPage={feed.isFetchingNextPage} fetchNextPage={feed.fetchNextPage} />
+          <div ref={anchor} className="paged-list" aria-busy={feed.isPlaceholderData || undefined}>
+            <ProductGrid items={feed.items} />
+          </div>
+          <PagedListFooter
+            page={feed.page}
+            totalPages={feed.totalPages}
+            total={feed.total}
+            pageSize={feed.pageSize}
+            shown={feed.items.length}
+            noun="products"
+            onChange={feed.setPage}
+            anchor={anchor}
+            busy={feed.isPlaceholderData}
+          />
         </>
       ) : null}
     </>
@@ -339,7 +357,8 @@ function StoreProducts({ slug }: { slug: string }) {
 }
 
 function StorePosts({ storeId }: { storeId: string }) {
-  const feed = useInfiniteFeed<Post>({
+  const anchor = useRef<HTMLDivElement>(null)
+  const feed = usePagedList<Post>({
     queryKey: ['store-posts', storeId],
     fetchPage: (page) => listPosts({ store_id: storeId, placement: 'community', page, limit: 10 }),
   })
@@ -350,8 +369,20 @@ function StorePosts({ storeId }: { storeId: string }) {
   }
   return (
     <div className="store-posts">
-      <PostFeed items={feed.items} />
-      <InfiniteSentinel hasNextPage={feed.hasNextPage} isFetchingNextPage={feed.isFetchingNextPage} fetchNextPage={feed.fetchNextPage} />
+      <div ref={anchor} className="paged-list" aria-busy={feed.isPlaceholderData || undefined}>
+        <PostFeed items={feed.items} />
+      </div>
+      <PagedListFooter
+        page={feed.page}
+        totalPages={feed.totalPages}
+        total={feed.total}
+        pageSize={feed.pageSize}
+        shown={feed.items.length}
+        noun="posts"
+        onChange={feed.setPage}
+        anchor={anchor}
+        busy={feed.isPlaceholderData}
+      />
     </div>
   )
 }

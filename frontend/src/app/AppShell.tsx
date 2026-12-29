@@ -2,7 +2,9 @@
  * Application shell — one layout that repositions itself per form factor:
  * - mobile (< 768px): sticky top bar + bottom bar with the Create button;
  * - tablet (768–1199px): icon rail on the left, search in the top bar;
- * - desktop (≥ 1200px): labelled sidebar, wide content column.
+ * - desktop (≥ 1200px): labelled sidebar, wide content column. The menu button
+ *   after the logo collapses it to the icon rail; the choice is a device
+ *   preference (`sidebarCollapsed`) applied as <html data-sidebar>.
  * Immersive viewers (reels, statuses, composers) render without chrome; the
  * vendor studio renders its own workspace layout (see features/vendor/studio).
  */
@@ -15,7 +17,8 @@ import { OfflineBanner } from '../components/Feedback.tsx'
 import { Drawer } from '../components/Modal.tsx'
 import { Avatar } from '../components/ui.tsx'
 import { Wordmark } from '../components/Wordmark.tsx'
-import { useAuth } from './auth-context.ts'
+import { useAuth, useCanOpenStore } from './auth-context.ts'
+import { usePreferences } from './theme.ts'
 import { useVendor } from './vendor-context.ts'
 import { qk } from './query.ts'
 import { listNotifications, listStoreStatuses } from '../features/api.ts'
@@ -156,6 +159,7 @@ function CreateSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
   ]
 
   const needsStore = status === 'authenticated' && !vendor.isVendor
+  const canOpen = useCanOpenStore()
 
   return (
     <Drawer open={open} onClose={onClose} title="Create" className="sheet">
@@ -164,11 +168,13 @@ function CreateSheet({ open, onClose }: { open: boolean; onClose: () => void }) 
           <span className="menu-item__icon"><Icon name="store-front" size={20} /></span>
           <div>
             <strong>Creating is for stores</strong>
-            <p>Products, posts and statuses are published by stores. Open your store to start sharing.</p>
+            <p>{canOpen ? 'Products, posts and statuses are published by stores. Open your store to start sharing.' : 'Products, posts and statuses are published by stores. Ambassador accounts can’t open a store.'}</p>
           </div>
-          <button type="button" className="btn btn--primary btn--sm" onClick={() => { onClose(); navigate('/vendor/onboarding') }}>
-            Open a store
-          </button>
+          {canOpen ? (
+            <button type="button" className="btn btn--primary btn--sm" onClick={() => { onClose(); navigate('/vendor/onboarding') }}>
+              Open a store
+            </button>
+          ) : null}
         </div>
       ) : (
         <div className="menu-list">
@@ -216,6 +222,8 @@ export function AppShell() {
   const unread = useUnreadCount()
   const [createOpen, setCreateOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const { prefs, update } = usePreferences()
+  const collapsed = prefs.sidebarCollapsed
 
   useEffect(() => {
     window.scrollTo({ top: 0 })
@@ -277,8 +285,21 @@ export function AppShell() {
   return (
     <div className={`shell${immersive ? ' shell--immersive' : ''}`}>
       <a className="skip-link" href="#main">Skip to content</a>
-      <aside className="shell-nav" aria-label="Main navigation">
-        <Brand />
+      <aside id="shell-nav" className="shell-nav" aria-label="Main navigation">
+        <div className="shell-nav__head">
+          <Brand />
+          <button
+            type="button"
+            className="shell-nav__toggle"
+            aria-controls="shell-nav"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            onClick={() => update({ sidebarCollapsed: !collapsed })}
+          >
+            <Icon name="menu" size={22} />
+          </button>
+        </div>
         <nav className="side-nav__group">
           {primary.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end} className={({ isActive }) => `side-nav__item${isActive ? ' active' : ''}`} title={item.label}>

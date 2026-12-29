@@ -43,7 +43,8 @@ export interface ProfileRecord {
 
 export interface CredentialRecord {
   user_id: string
-  password_hash: string
+  /** NULL for pending staff accounts and Google-only accounts. */
+  password_hash: string | null
   failed_login_attempts: number
   locked_until: Date | null
   email_verified: boolean
@@ -57,6 +58,8 @@ export interface RefreshSessionRecord {
   expires_at: Date
   revoked_at: Date | null
   replaced_by: string | null
+  /** 'web' (public app) or 'admin' (admin portal); never interchangeable. */
+  surface: 'web' | 'admin'
 }
 
 export interface PasswordResetTokenRecord {
@@ -221,7 +224,7 @@ export function createIdentityRepository(pool: Pick<Pool, 'query' | 'connect'>):
     async findCredential(userId) {
       const result = await pool.query<{
         user_id: string
-        password_hash: string
+        password_hash: string | null
         failed_login_attempts: number
         locked_until: Date | null
         email_verified: boolean
@@ -349,8 +352,9 @@ export function createIdentityRepository(pool: Pick<Pool, 'query' | 'connect'>):
         expires_at: Date
         revoked_at: Date | null
         replaced_by: string | null
+        surface: 'web' | 'admin'
       }>(
-        `SELECT id, user_id, family_id, expires_at, revoked_at, replaced_by
+        `SELECT id, user_id, family_id, expires_at, revoked_at, replaced_by, surface
          FROM refresh_sessions WHERE token_hash = $1`,
         [tokenHash],
       )
@@ -363,6 +367,7 @@ export function createIdentityRepository(pool: Pick<Pool, 'query' | 'connect'>):
         expires_at: row.expires_at,
         revoked_at: row.revoked_at,
         replaced_by: row.replaced_by,
+        surface: row.surface,
       }
     },
 
@@ -490,7 +495,7 @@ export function createIdentityRepository(pool: Pick<Pool, 'query' | 'connect'>):
       const result = await pool.query<SessionSummary>(
         `SELECT DISTINCT ON (COALESCE(family_id, id)) id, family_id, user_agent, created_at, expires_at
          FROM refresh_sessions
-         WHERE user_id = $1 AND revoked_at IS NULL AND replaced_by IS NULL AND expires_at > now()
+         WHERE user_id = $1 AND surface = 'web' AND revoked_at IS NULL AND replaced_by IS NULL AND expires_at > now()
          ORDER BY COALESCE(family_id, id), created_at DESC`,
         [userId],
       )

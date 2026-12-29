@@ -177,7 +177,7 @@ This document tracks decisions that have been identified but not yet approved. E
 ### ODP-0011: Social Sign-In (Google)
 - **Date Identified**: 2026-12-26
 - **Title**: Whether to offer "Continue with Google" sign-in
-- **Status**: Open
+- **Status**: Approved — resolved by DEC-0043 (2026-12-29): the product owner asked for Google sign-in, sign-up and sign-out with account linking (option 2).
 - **Context**: The earlier auth screens showed a "Continue with Google" button that only dispatched a browser event: no OAuth flow, provider configuration or account-linking rules exist. No SRS requirement or approved decision covers social sign-in. Under AGENTS.md rule 3, the button was removed on 2026-12-26 instead of being left as a non-working control.
 - **Options**:
   1. **Email/phone + password only** (current): no new provider dependency.
@@ -220,7 +220,7 @@ This table lists unresolved decisions only. Approved decisions have been moved t
 | ODP-0006 | Maps/Geolocation Service | Open | Before location-based discovery |
 | ODP-0009 | AI Provider Selection | Open | Before AI studio development |
 | ODP-0010 | Search Service Implementation | Open | Before discovery feed |
-| ODP-0011 | Social Sign-In (Google) | Open | Before public launch |
+| ODP-0011 | Social Sign-In (Google) | Approved (DEC-0043) | Before public launch |
 | ODP-0012 | Media Moderation Operating Mode | Open | Before pilot onboarding |
 
 ---

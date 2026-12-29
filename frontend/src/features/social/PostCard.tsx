@@ -6,11 +6,13 @@
  * viewer's like/save state is batched once per feed via `useEngagementState`.
  */
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon } from '../../components/icons.tsx'
 import { Avatar } from '../../components/ui.tsx'
 import { compactNumber, timeAgo } from '../../components/format.ts'
+import { LazyVideo } from '../../components/LazyVideo.tsx'
+import { MediaLightbox } from '../../components/MediaLightbox.tsx'
 import { Drawer } from '../../components/Modal.tsx'
 import { useToast } from '../../components/toast-context.ts'
 import { createPostComment, listPostComments } from '../api.ts'
@@ -26,15 +28,32 @@ const CAPTION_CLAMP = 220
 function PostMedia({ post }: { post: Post }) {
   const media = post.media.filter((item) => item.kind === 'image' || item.kind === 'video')
   const [index, setIndex] = useState(0)
+  const [fullView, setFullView] = useState(false)
+  const videoRef = useRef<HTMLVideoElement>(null)
   if (media.length === 0) return null
   const current = media[Math.min(index, media.length - 1)]
+  const openFullView = () => {
+    // One player at a time: the full view starts its own copy.
+    videoRef.current?.pause()
+    setFullView(true)
+  }
   return (
     <div className="post-media">
       {current.kind === 'video' ? (
-        <video src={current.secure_url} controls playsInline preload="metadata" />
+        <LazyVideo ref={videoRef} src={current.secure_url} controls playsInline preload="metadata" />
       ) : (
-        <img src={current.secure_url} alt="" loading="lazy" />
+        <button type="button" className="post-media__view" onClick={openFullView} aria-label="View full photo">
+          <img src={current.secure_url} alt="" loading="lazy" decoding="async" />
+        </button>
       )}
+      <button
+        type="button"
+        className="post-media__expand"
+        onClick={openFullView}
+        aria-label={current.kind === 'video' ? 'View full video' : 'View full photo'}
+      >
+        <Icon name="expand" size={16} />
+      </button>
       {media.length > 1 ? (
         <>
           <button type="button" className="post-media__nav post-media__nav--prev" aria-label="Previous photo" disabled={index === 0} onClick={() => setIndex((value) => Math.max(0, value - 1))}>
@@ -48,6 +67,14 @@ function PostMedia({ post }: { post: Post }) {
           </div>
         </>
       ) : null}
+      <MediaLightbox
+        open={fullView}
+        items={media.map((item) => ({ kind: item.kind === 'video' ? 'video' : 'image', url: item.secure_url }))}
+        index={Math.min(index, media.length - 1)}
+        onIndexChange={setIndex}
+        onClose={() => setFullView(false)}
+        label={post.store.name ? `Post by ${post.store.name}` : 'Post photos and videos'}
+      />
     </div>
   )
 }

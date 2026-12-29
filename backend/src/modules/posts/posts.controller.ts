@@ -491,6 +491,60 @@ export function createPostsController(deps: PostsControllerDeps) {
       response.status(200).json({ post: postView(post) })
     },
 
+    /**
+     * Shares an expired status again: a new status with the same caption,
+     * background and media, open for another 24 hours. The expired one stays
+     * in the Studio list with its views. Statuses never notify followers.
+     */
+    async repostStatus(request: Request, response: Response) {
+      const storeId = request.params.storeId
+      const postId = request.params.postId
+      if (!isValidUuid(storeId) || !isValidUuid(postId)) {
+        sendError(response, request, 400, 'VALIDATION_ERROR', 'storeId and postId must be UUIDs.')
+        return
+      }
+      const userId = await ownedStoreOr404(request, response, storeId)
+      if (userId === null) return
+      const existing = await repository.findForVendor(storeId, postId, userId)
+      if (existing === null) {
+        sendError(response, request, 404, 'NOT_FOUND', 'The requested resource was not found.')
+        return
+      }
+      if (!existing.placements.includes('status') || existing.status_expires_at === null) {
+        sendError(response, request, 400, 'NOT_A_STATUS', 'Only statuses can be reposted.')
+        return
+      }
+      if (existing.status_expires_at.getTime() > Date.now()) {
+        sendError(response, request, 409, 'STATUS_STILL_LIVE', 'This status is still live. It can be reposted once it expires.')
+        return
+      }
+      if (!(await storeActiveOr409(request, response, storeId, userId))) return
+
+      // The status as the vendor sees it: files deleted or no longer approved
+      // are already left out of `existing.media`.
+      const mediaIds = existing.media.map((item) => item.id)
+      if (mediaIds.length === 0 && existing.body.trim() === '') {
+        sendError(response, request, 409, 'NOTHING_TO_REPOST', 'The photos and videos in this status were removed and it has no caption, so there is nothing to repost.')
+        return
+      }
+      const attachable = await repository.findAttachableMedia(mediaIds, userId, storeId)
+      if (attachable.length !== mediaIds.length) {
+        sendError(response, request, 409, 'MEDIA_NOT_ATTACHABLE', 'Some photos or videos in this status are no longer available, so it cannot be reposted.')
+        return
+      }
+
+      const post = await repository.createPost({
+        storeId,
+        body: existing.body,
+        mediaIds,
+        placements: ['status'],
+        statusExpiresAt: new Date(Date.now() + STATUS_WINDOW_MS),
+        background: existing.background,
+        authorUserId: userId,
+      })
+      response.status(201).json({ post: postView(post), reposted_from: postId })
+    },
+
     async setPostStatus(request: Request, response: Response) {
       const storeId = request.params.storeId
       const postId = request.params.postId

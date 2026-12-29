@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import test, { after, before } from 'node:test'
 import { resolveTestDatabaseUrl as resolveDatabaseUrl } from './support/database.mjs'
+import { adminTokenFor } from './support/admin-session.mjs'
 import { createApp } from '../dist/app.js'
 import { loadConfig } from '../dist/platform/config/config.js'
 import { createDatabasePool } from '../dist/platform/database/pool.js'
@@ -290,8 +291,9 @@ dbTest('confirm registers pending asset; moderation gates public + attach', asyn
   assert.equal(attachPending.body.error.code, 'MEDIA_NOT_ELIGIBLE')
 
   // Non-moderator cannot approve (admin endpoints require media.moderate).
+  const adminTok = await adminTokenFor(pool, TEST_JWT_SECRET, asset.owner_user_id)
   const forbidden = await api('PATCH', `/api/v1/admin/media/${asset.id}`, {
-    token: tokens.access_token,
+    token: adminTok,
     body: { action: 'approve' },
   })
   assert.equal(forbidden.status, 403)
@@ -300,7 +302,7 @@ dbTest('confirm registers pending asset; moderation gates public + attach', asyn
   // existing token picks up media.moderate immediately.
   await makeAdmin(asset.owner_user_id)
   const approve = await api('PATCH', `/api/v1/admin/media/${asset.id}`, {
-    token: tokens.access_token,
+    token: adminTok,
     body: { action: 'approve' },
   })
   assert.equal(approve.status, 200, JSON.stringify(approve.body))
@@ -320,12 +322,12 @@ dbTest('confirm registers pending asset; moderation gates public + attach', asyn
   // Rejection path requires a reason.
   const { asset: rejectedAsset } = await uploadAndConfirm(tokens.access_token, {})
   const noReason = await api('PATCH', `/api/v1/admin/media/${rejectedAsset.id}`, {
-    token: tokens.access_token,
+    token: adminTok,
     body: { action: 'reject' },
   })
   assert.equal(noReason.status, 400)
   const reject = await api('PATCH', `/api/v1/admin/media/${rejectedAsset.id}`, {
-    token: tokens.access_token,
+    token: adminTok,
     body: { action: 'reject', reason: 'Blurry image' },
   })
   assert.equal(reject.status, 200)

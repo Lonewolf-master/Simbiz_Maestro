@@ -110,15 +110,6 @@ export interface CategoryDetail extends Omit<CategoryNode, 'children'> {
   children: Omit<CategoryNode, 'children'>[]
 }
 
-/* ---------- Admin taxonomy (TP-0501; requires `admin.catalogue_manage`) ---------- */
-
-/** Flat category row returned by the admin endpoints (no children array). */
-export type AdminCategory = Omit<CategoryNode, 'children'>
-
-export interface AdminCategoryDetail extends AdminCategory {
-  attribute_definitions: AttributeDefinition[]
-}
-
 /* ---------- Products ---------- */
 
 export interface ProductCategoryRef {
@@ -213,6 +204,7 @@ export interface ProductDetail extends ProductListItem {
 }
 
 export interface StoreSearchItem {
+  id: string
   slug: string
   name: string
   description: string | null

@@ -20,7 +20,16 @@ export async function hashPassword(password: string): Promise<string> {
   return hash(password, ARGON2_OPTIONS)
 }
 
-export async function verifyPassword(passwordHash: string, password: string): Promise<boolean> {
+/**
+ * A NULL hash (pending staff account, or an account that only signs in with
+ * Google) never matches; the dummy hash keeps the timing the same as a real
+ * failed check.
+ */
+export async function verifyPassword(passwordHash: string | null, password: string): Promise<boolean> {
+  if (passwordHash === null) {
+    await verifyPassword(await dummyPasswordHash(), password)
+    return false
+  }
   try {
     return await verify(passwordHash, password)
   } catch {

@@ -3,7 +3,7 @@
 ## Document Information
 - **Status**: Draft
 - **SRS Version**: v0.1
-- **Last Updated**: 2025-01-15
+- **Last Updated**: 2026-12-29
 
 ---
 
@@ -234,10 +234,32 @@ This document defines the user experience and interface specifications for the L
 
 ### 4.3 Icon System
 
-- **Library**: Lucide Icons (or similar MIT-licensed set)
+- **Library**: Google Material Symbols, Rounded style, weight 400 (Apache License 2.0), inlined as SVG in `frontend/src/components/icons.tsx` (DEC-0039, NFR-0081). *Superseded*: "Lucide Icons (or similar MIT-licensed set)", replaced at the product owner's request on 2026-12-28.
 - **Sizes**: 16px (inline), 20px (default), 24px (large), 32px (feature)
-- **Stroke Width**: 2px (consistent)
+- **Style**: filled shapes on a 960-unit grid (no stroke width). Outline glyphs by default; selected states (active navigation, pressed toggles, filled ratings) use the filled glyph
 - **Key Icons**: Home, Search, Heart, Bookmark, Share, Message, WhatsApp, User, Store, Settings, Chevron, Close, Check, X, Alert, Info, Star, Location, Filter, Grid, List, Video, Image, Play, Pause, Volume
+
+### 4.4 Surfaces: Light Glass and Transparent Borders (DEC-0044)
+
+- **Status**: Confirmed direction (product owner, 2026-12-29). The values below are **Proposed**.
+- **Glass**: fixed chrome (top bar, bottom bar, Studio bar) and floating panels (dialogs, drawers, menus, toasts) are frosted: a see-through theme tint with blur and extra saturation. Proposed tint: 70–72% for chrome, 78–80% for panels.
+- **Borders**: `color-border` (table in §4.1) and `color-border-strong` are now transparent; the border width stays, so layouts do not shift. Surfaces are told apart by colour: cards by a soft lift (`--color-card-lift`), fields, secondary buttons and chips by a fill (`--color-fill`, `--color-fill-hover`). Separators use `--color-divider`.
+- **Outlines kept where they carry meaning** (`--color-outline`): toggle tracks, radio and checkbox marks, dashed upload areas, chart axes, step progress, and error and success states.
+- **Fallbacks**: without `backdrop-filter` support, and with `prefers-reduced-transparency`, glass becomes an opaque theme surface; under `forced-colors` the system colours and real borders return.
+- **Open**: field boundaries now rely on a fill, not a line. Whether each theme's fill meets the WCAG 1.4.11 non-text contrast of 3:1 has not been measured.
+- **Code**: `frontend/src/styles/glass.css` (loaded last), `frontend/src/styles/app.css`, `frontend/src/components/components.css`. Applies to the web app only; the admin portal has its own Material look (DEC-0049).
+
+### 4.5 Display Scale (DEC-0045)
+
+- At 768 px and wider the app renders at 95% (`--ui-zoom: 0.95` in `frontend/src/index.css`), like the browser's 95% zoom. Phones stay at 100% (**Proposed**, from DEC-0032). Supersedes the 90% scale of DEC-0032.
+
+### 4.6 Sign-In with Google (DEC-0043)
+
+- Sign-in and sign-up show a "Continue with Google" button above the email form, separated by "or use your email". It follows Google's sign-in branding: the four-colour "G" mark, a white button in light themes and a dark button in dark themes. It is hidden when the web app has no Firebase configuration.
+- Signing in with a Google account that has no SiMBBiZ account shows "No account was found for this Google account in this system. Sign up with Google first." with a link to sign-up. No account is created from the sign-in page.
+- A first Google sign-up shows a two-digit number. The person opens the confirm link or QR code on another device where they are signed in to the same Google account and picks the same number among three. "I only have this device" continues without the check (product owner answer 1). The waiting screen checks every 2 seconds and can be cancelled.
+- Signing in with Google links a matching existing account by email (product owner answer 2). If the email had never been verified, the old password is removed (**Proposed**, so that whoever set it cannot keep access) and the account page explains why.
+- Forgot password (`/auth/forgot-password`) and Activate an account (`/auth/activate`) are linked under the sign-in form. Each takes an 8-digit code in a single field, with a 60-second resend timer.
 
 ---
 

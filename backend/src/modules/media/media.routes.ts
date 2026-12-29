@@ -1,5 +1,5 @@
 import { Router, type RequestHandler } from 'express'
-import { requireAuth, requirePermission, type AuthzService } from '../../platform/authz/authz.ts'
+import { requireAdminAuth, requireAuth, requirePermission, type AuthzService } from '../../platform/authz/authz.ts'
 import { PERMISSIONS } from '../../platform/authz/permissions.ts'
 import { createRateLimiter } from '../../platform/http/rate-limit.ts'
 import type { MediaController } from './media.controller.ts'
@@ -50,7 +50,7 @@ export function createMediaRouter(deps: MediaRouterDeps) {
   router.get('/media/:id', controller.getPublic)
   router.delete('/media/:id', authGuard, controller.remove)
 
-  const moderateGuard = [authGuard, requirePermission(authz, PERMISSIONS.mediaModerate)]
+  const moderateGuard = [requireAdminAuth(authz), requirePermission(authz, PERMISSIONS.mediaModerate)]
   router.get('/admin/media', ...moderateGuard, controller.listForModeration)
   router.patch('/admin/media/:id', ...moderateGuard, controller.moderate)
 

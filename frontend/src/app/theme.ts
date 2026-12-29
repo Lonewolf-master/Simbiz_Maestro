@@ -1,5 +1,5 @@
 /**
- * Display preferences: theme, text size and reduced motion.
+ * Display preferences: theme, text size, reduced motion and the desktop sidebar state.
  *
  * Persisted per device in localStorage (`simbiz-prefs`) and applied to
  * <html> data attributes; `index.html` applies the same keys before first
@@ -9,7 +9,9 @@
 
 import { createContext, useContext } from 'react'
 
-export type Theme = 'midnight' | 'light' | 'fox' | 'graphite' | 'ocean' | 'rose'
+import { isTheme, THEME_COLOR, themeTone, type Theme } from '@simbiz/ui-theme/themes'
+
+export { THEMES, THEME_COLOR, type Theme } from '@simbiz/ui-theme/themes'
 export type TextScale = 'default' | 'large' | 'larger'
 
 export interface Preferences {
@@ -17,24 +19,8 @@ export interface Preferences {
   textScale: TextScale
   reduceMotion: boolean
   autoplayVideo: boolean
-}
-
-export const THEMES: { id: Theme; label: string; description: string; swatch: [string, string, string] }[] = [
-  { id: 'midnight', label: 'Midnight', description: 'Deep black with violet accents (default)', swatch: ['#07070a', '#18181f', '#7a1cff'] },
-  { id: 'light', label: 'Light', description: 'Bright surfaces for daytime', swatch: ['#f6f6f8', '#ffffff', '#6b0fe8'] },
-  { id: 'fox', label: 'Fox Bright', description: 'Warm cream with signal-orange accents', swatch: ['#f2f0e4', '#faf9f2', '#f24403'] },
-  { id: 'graphite', label: 'Graphite', description: 'Neutral greys, no colour accent', swatch: ['#111113', '#202025', '#ededf0'] },
-  { id: 'ocean', label: 'Ocean', description: 'Night blue with azure accents', swatch: ['#060b14', '#131d2e', '#2f7cff'] },
-  { id: 'rose', label: 'Rose', description: 'Warm dark with rose accents', swatch: ['#0d080a', '#20151a', '#e3266f'] },
-]
-
-export const THEME_COLOR: Record<Theme, string> = {
-  midnight: '#07070a',
-  light: '#f6f6f8',
-  fox: '#f2f0e4',
-  graphite: '#111113',
-  ocean: '#060b14',
-  rose: '#0d080a',
+  /** Desktop only: the sidebar is collapsed to the icon rail. */
+  sidebarCollapsed: boolean
 }
 
 export const STORAGE_KEY = 'simbiz-prefs'
@@ -44,10 +30,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   textScale: 'default',
   reduceMotion: false,
   autoplayVideo: true,
-}
-
-function isTheme(value: unknown): value is Theme {
-  return THEMES.some((theme) => theme.id === value)
+  sidebarCollapsed: false,
 }
 
 export function readPreferences(): Preferences {
@@ -65,6 +48,7 @@ export function readPreferences(): Preferences {
       textScale: parsed.textScale === 'large' || parsed.textScale === 'larger' ? parsed.textScale : 'default',
       reduceMotion: parsed.reduceMotion === true,
       autoplayVideo: parsed.autoplayVideo !== false,
+      sidebarCollapsed: parsed.sidebarCollapsed === true,
     }
   } catch {
     return DEFAULT_PREFERENCES
@@ -74,8 +58,10 @@ export function readPreferences(): Preferences {
 export function applyPreferences(prefs: Preferences): void {
   const root = document.documentElement
   root.dataset.theme = prefs.theme
+  root.dataset.tone = themeTone(prefs.theme)
   root.dataset.textScale = prefs.textScale
   root.dataset.reduceMotion = String(prefs.reduceMotion)
+  root.dataset.sidebar = prefs.sidebarCollapsed ? 'collapsed' : 'expanded'
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', THEME_COLOR[prefs.theme])
 }
 

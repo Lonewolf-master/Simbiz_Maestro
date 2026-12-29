@@ -21,8 +21,9 @@ import { useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Icon } from '../../components/icons.tsx'
+import { LazyVideo } from '../../components/LazyVideo.tsx'
 import { Avatar, EmptyBlock, ErrorBlock, ProductGridSkeleton, SectionHead } from '../../components/ui.tsx'
-import { useAuth } from '../../app/auth-context.ts'
+import { useAuth, useCanOpenStore } from '../../app/auth-context.ts'
 import { useVendor } from '../../app/vendor-context.ts'
 import { qk } from '../../app/query.ts'
 import { useInfiniteFeed } from '../../app/use-infinite-feed.ts'
@@ -35,10 +36,11 @@ import {
   listReels,
   listStores,
 } from '../api.ts'
-import { formatPrice, localizedName, type Post, type ProductListItem } from '../types.ts'
+import { formatPrice, localizedName, type Post, type ProductListItem, type StoreListItem } from '../types.ts'
 import { ProductGrid } from './ProductCard.tsx'
-import { StoreCard } from './StoreCard.tsx'
+import { StoreFollowTile } from './StoreFollowTile.tsx'
 import { readRecentlyViewed } from './recent.ts'
+import { useEngagementState } from '../social/engagement.ts'
 
 const NEW_ARRIVALS_MAX_PAGES = 4
 
@@ -108,7 +110,7 @@ function ReelThumb({ reel }: { reel: Post }) {
   return (
     <Link to={`/reels?start=${reel.id}`} className="reel-thumb" aria-label={`Watch reel from ${reel.store.name ?? 'a store'}`}>
       {media?.kind === 'video' ? (
-        <video src={media.secure_url} muted playsInline preload="metadata" />
+        <LazyVideo src={media.secure_url} muted playsInline preload="metadata" />
       ) : media ? (
         <img src={media.secure_url} alt="" loading="lazy" />
       ) : null}
@@ -125,6 +127,7 @@ function ReelThumb({ reel }: { reel: Post }) {
 export function HomePage() {
   const { status, user } = useAuth()
   const vendor = useVendor()
+  const canOpen = useCanOpenStore()
   const signedIn = status === 'authenticated'
   const [recent] = useState(readRecentlyViewed)
 
@@ -207,9 +210,7 @@ export function HomePage() {
       {(stores.data?.items.length ?? 0) > 0 ? (
         <section className="section" aria-labelledby="stores-title">
           <SectionHead id="stores-title" title="Popular stores" subtitle="Most followed on SiMBBiZ" to="/explore?tab=stores" />
-          <div className="rail rail--stores">
-            {stores.data?.items.map((store) => <StoreCard key={store.slug} store={store} />)}
-          </div>
+          <PopularStoresRail stores={stores.data?.items ?? []} />
         </section>
       ) : null}
 
@@ -260,7 +261,7 @@ export function HomePage() {
         )}
       </section>
 
-      {!vendor.isVendor ? (
+      {!vendor.isVendor && canOpen ? (
         <section className="section invite" aria-labelledby="invite-title">
           <div>
             <span className="eyebrow">For sellers</span>
@@ -270,6 +271,16 @@ export function HomePage() {
           <Link to="/vendor/onboarding" className="btn btn--primary btn--md">Open your store</Link>
         </section>
       ) : null}
+    </div>
+  )
+}
+
+/** One follow-state lookup for the whole rail, not one per tile. */
+function PopularStoresRail({ stores }: { stores: StoreListItem[] }) {
+  const state = useEngagementState({ stores: stores.map((store) => store.id) })
+  return (
+    <div className="rail rail--follow-tiles">
+      {stores.map((store) => <StoreFollowTile key={store.slug} store={store} following={state.following(store.id)} />)}
     </div>
   )
 }

@@ -109,6 +109,7 @@ This log records all approved product and architectural decisions for the Local 
   - `05-security-quality/legal-compliance.md`
   - `04-capabilities/ai-capabilities.md`
 - **Traceability**: SRS §3.1, §3.2, §7.7, §12.3, MP §2.5, CON-0007, CON-0008, CON-0047–CON-0050, FR-0012, FR-0042, FR-0066, FR-0087
+- **Related**: DEC-0042 (2026-12-29) sends account codes from the platform over the WhatsApp Cloud API; buyer–vendor contact is unchanged.
 
 ---
 
@@ -528,7 +529,7 @@ This log records all approved product and architectural decisions for the Local 
 ### DEC-0032: 90% Display Scale on Tablet and Desktop
 - **Date**: 2026-12-26
 - **Title**: The interface renders at the size of the browser's 90% zoom by default
-- **Status**: Confirmed (applying it only to screens of 768 px and wider is **Proposed**)
+- **Status**: Superseded by DEC-0045 (95%, 2026-12-29). Applying the scale only to screens of 768 px and wider remains **Proposed**.
 - **Context**: After viewing the site at 90% browser zoom, the product owner asked that this display size be the default for the whole platform.
 - **Decision**: At 768 px and wider, the document root gets `zoom: 0.9` (`--ui-zoom`). This scales every length uniformly, as browser zoom does. Viewport-unit sizes (full-height sidebars, drawers, reels, the status viewer, auth pages, the 20% side panel) divide by `--ui-zoom`, so they still fill the screen. Users' text-size preference still applies on top.
 - **Proposed detail**: Phones (< 768 px) stay at 100%. At 90%, primary touch targets would fall below the 44 px minimum (NFR-0063), and the phone density pass (NFR-0064) already reduced sizes there.
@@ -632,6 +633,194 @@ This log records all approved product and architectural decisions for the Local 
 
 ---
 
+### DEC-0038: Sharing the Web App Through an ngrok Tunnel; CORS Allowlist
+
+- **Status**: Confirmed (share the app through ngrok for testing; allow CORS for the tunnel URL; read the live tunnel URL from ngrok instead of configuring it). **Proposed**: the implementation choices marked below.
+- **Context**: The product owner asked to serve the web app through ngrok for testing, to have the frontend reach the backend through the tunnel URL, and to allow CORS for that URL on the server. Until now the API sent no CORS headers, Vite refused requests for unknown host names, and every proxied request reached the API from `127.0.0.1`, so all visitors would share one rate-limit bucket.
+- **Decision**:
+  1. **One tunnel to the web app** (`ngrok http 5173`, or `4173` for the production preview). The browser calls `/api/v1` on the tunnel's own origin and Vite forwards it to the API, so the API needs no tunnel of its own.
+  2. **Optional API origin**: `VITE_API_ORIGIN` in `frontend/.env.local` points the app at an API on another origin (for example its own tunnel to `4001`). Unset by default. **Proposed**.
+  3. **CORS allowlist**: `CORS_ALLOWED_ORIGINS` lists exact origins (comma-separated). Listed origins get `Access-Control-Allow-Origin`, and preflights are answered `204`. Others get no CORS headers. No wildcards, and credentials are never allowed (auth uses Bearer tokens, not cookies). **Proposed**: exact origins only.
+  3a. **Live tunnel discovery** (product owner, 2026-12-28: allow ngrok without entering the URL each time). With `CORS_ALLOW_NGROK=true` the API asks the local ngrok agent (`NGROK_API_URL`, default `http://127.0.0.1:4040`, `GET /api/tunnels`) which tunnels it is serving and allows exactly those https origins, so a URL that changes when ngrok restarts needs no configuration. **Proposed**: other ngrok sites are refused rather than allowing every ngrok domain; the agent is asked only for an unknown ngrok origin or a list older than 60 s, at most once every 3 s, with a 1.5 s timeout; when the agent is not running nothing is allowed. Refused when `NODE_ENV=production`. The local `.env` uses this instead of a fixed URL.
+  4. **Vite host check and CORS** (`vite` and `vite preview`; product owner, 2026-12-28: do the same for the frontend): a Vite plugin (`frontend/config/ngrok-access.ts`) reads the live tunnels from the same local ngrok agent and accepts exactly those host names, plus Vite's defaults (localhost, `*.localhost`, IP addresses). Other ngrok sites and unknown hosts get 403. The same live tunnels and localhost are the allowed CORS origins. It replaces Vite's fixed `allowedHosts` list, which first listed every ngrok domain; the HMR WebSocket keeps Vite's token check. **Proposed**: the same refresh limits as the API.
+  5. **ngrok warning page**: the app adds `ngrok-skip-browser-warning` to API calls when the API host is an ngrok domain, so calls are not answered with ngrok's interstitial page. Visitors still see the warning once, when they first open the link.
+  6. **Per-visitor rate limits**: `TRUST_PROXY=loopback` makes the API take the client address from `X-Forwarded-For` when the request comes from this machine (Vite or the ngrok agent). It is set in the local `.env`. **Proposed**.
+  7. **Production preview for sharing** (`npm run share:web`, port 4173). The development server sends each source file separately, about 87 requests for a first page. Through a free tunnel some of those connections are dropped, and one lost module leaves the page blank. The production build needs about 27. **Proposed** as the recommended way to share; the development server also works but can need a reload.
+- **Not decided here**: production hosting, domains and CORS policy remain open; the tunnel is for testing only.
+- **Authority**: Product Owner (requests, 2026-12-26 and 2026-12-28); Proposed items by the implementing agent, pending approval
+- **Affected Code**: `backend/src/platform/http/cors.ts`, `ngrok-origins.ts`; `backend/src/platform/config/config.ts`; `backend/src/app.ts`; `backend/test/cors.test.mjs`, `backend/test/ngrok-origins.test.mjs`, `backend/test/config.test.mjs`; `backend/.env.example`; `frontend/src/app/api.ts`; `frontend/src/env.d.ts`; `frontend/vite.config.ts`, `frontend/config/ngrok-access.ts` (moved to `tooling/vite/ngrok-access.ts` by DEC-0047), `frontend/tsconfig.node.json`; `frontend/.env.example`; `frontend/package.json`, `package.json`
+- **Traceability**: NFR-0079; FR-0183
+
+### DEC-0039: Numbered Pages, Wider Desktop Layout, Clarity Themes, Collapsible Sidebar and Material Symbols Icons
+
+- **Status**: Confirmed (numbered pages for the Updates section and other long lists; a 10% wider desktop content area; larger product tiles; a Google-style bright and dark theme in Appearance; a menu button after the logo that opens and closes the desktop sidebar; Google-style icons replacing the Lucide-based set). **Proposed**: the implementation choices marked below.
+- **Context**: The product owner asked (2026-12-28) to "enforce pagination in areas of this system that needs it", naming the Updates section; to widen the desktop content by an additional 10% and enlarge product tiles; to add "the google bright and dark theme" to Appearance; to toggle the desktop sidebar with "Gemini's toggle icon (after the logo)"; and to replace the current icons with "google-like icons", as a step towards a production-ready system.
+- **Decision**:
+  1. **Numbered pages** (FR-0188). The Updates section (New products, 12 per page; Posts, 10 per page) uses a numbered pager with "Showing 13–24 of 102 products". The page number is kept in the URL (`?page=`), so reload, shared links and Back return to it; a new tab, scope, sort or filter starts again at page 1; the previous page stays visible, dimmed, while the next loads; the next page is prefetched; a page past the end falls back to the last page; changing page scrolls to the top of the list. **Proposed**: the same pager on Explore (products and stores, 24 per page), the storefront (products 24, posts 10), Saved (24) and Studio → Posts & status (12). Reels, comment threads, notifications, the home page's new arrivals and the followed-stores list keep continuous loading, because they are read in sequence rather than browsed.
+  2. **Wider desktop layout** (FR-0191). At 1200 px and wider the content column grows from 76rem to 83.6rem (+10%); the narrower desktop columns (Updates post feed, notifications, storefront posts, search field, Studio content) grow by the same 10%. **Proposed**: product grids stay at 4 columns on desktop instead of 5 from 1440 px, so each tile is larger, with larger title, price and store text and a larger save button; product rails use 248 px tiles on desktop.
+  3. **Clarity Light and Clarity Dark themes** (FR-0189). Two themes based on the colours of Google's Material 3 products: blue `#0b57d0` on white, and pale blue `#a8c7fa` on charcoal `#131314`. All text tokens meet WCAG 2.2 AA (4.5:1) on their backgrounds. **Proposed**: the generic names "Clarity Light" and "Clarity Dark" instead of "Google", so no third-party brand appears in the product; the product owner may rename them.
+  4. **Collapsible desktop sidebar** (FR-0190). On desktop a menu button (the three-line menu icon Gemini uses) sits after the logo and collapses the labelled sidebar to the icon rail, or expands it again. The choice is a device preference (`sidebarCollapsed`), applied before first paint as `<html data-sidebar>`, so it survives reloads without a flash. **Proposed**: tablets keep the always-collapsed rail with no button; the button has `aria-expanded`/`aria-controls` and a tooltip. **Open**: whether Vendor Studio's sidebar should collapse too (it is not changed).
+  5. **Material Symbols icons** (NFR-0081). All 82 icons are now Google's Material Symbols (Rounded style, weight 400), inlined as SVG path data from `@material-symbols/svg-400@0.51.0` under the Apache License 2.0, a copy of which is kept in `frontend/third-party/material-symbols-LICENSE.txt` (and, since 2026-12-29, `packages/ui-theme/third-party/`, where the icons now live so the admin portal shares them). Icon names in the code are unchanged. Outline glyphs are the default; active navigation items, pressed toggles (like, save, view switches) and filled ratings use Google's filled glyph. **Proposed**: inlining rather than loading the icon font (no extra request or font flash; about 13 kB gzip added to the main bundle); the symbol chosen for each name, notably Updates/status → `motion_photos_on`, sparkles → `star_shine`, smartphone → `mobile`, package → `package_2`.
+- **Name mapping (NFR-0081)**: home→home, search→search, compass→explore, heart→favorite, bookmark→bookmark, chat→chat_bubble, store→store, user→person, plus→add, bell→notifications, share→share, star→star, check→check, x→close, menu→menu, grid→grid_view, list→view_list, camera→photo_camera, image→image, play→play_arrow, map-pin→location_on, phone→call, moon→dark_mode, sun→light_mode, chevron-down→keyboard_arrow_down, chevron-up→keyboard_arrow_up, chevron-left→chevron_left, chevron-right→chevron_right, arrow-left→arrow_back, arrow-right→arrow_forward, globe→language, filter→filter_list, sliders→tune, settings→settings, shield-check→verified_user, sparkles→star_shine, help→help, shopping-bag→shopping_bag, logout→logout, edit→edit, package→package_2, wifi-off→wifi_off, eye→visibility, eye-off→visibility_off, more→more_horiz, more-vertical→more_vert, trash→delete, upload→upload, bar-chart→bar_chart, lock→lock, palette→palette, type→text_fields, trending→trending_up, clock→schedule, video→videocam, message→chat, send→send, volume→volume_up, volume-x→volume_off, pause→pause, external→open_in_new, users→group, layers→layers, zap→bolt, refresh→refresh, copy→content_copy, alert→warning, info→info, monitor→desktop_windows, smartphone→mobile, tag→sell, layout→dashboard, accessibility→accessibility_new, shield→shield, flag→flag, file-text→description, circle-alert→error, check-circle→check_circle, megaphone→campaign, store-front→storefront, circle-dashed→motion_photos_on, expand→open_in_full.
+- **Not decided here**: the Wordmark and the charts keep their own drawings; Vendor Studio's sidebar collapse (Open).
+- **Authority**: Product Owner (request, 2026-12-28); Proposed items by the implementing agent, pending approval
+- **Affected Code**: `frontend/src/app/use-paged-list.ts`; `frontend/src/components/PagedListFooter.tsx`, `Navigation.tsx` (existing `Pagination`); `frontend/src/features/discovery/UpdatesPage.tsx`, `ExplorePage.tsx`, `SavedPage.tsx`; `frontend/src/features/catalogue/StorePage.tsx`; `frontend/src/features/vendor/StudioPostsPage.tsx`; `frontend/src/index.css`, `frontend/index.html`, `frontend/src/app/theme.ts`; `frontend/src/app/AppShell.tsx`; `frontend/src/components/icons.tsx`, `RatingStars.tsx`, `Cards.tsx`, `MediaLightbox.tsx`; `frontend/src/features/catalogue/ProductPage.tsx`; `frontend/src/features/social/SocialSections.tsx`; `frontend/src/styles/app.css`, `frontend/src/components/components.css`; `frontend/third-party/material-symbols-LICENSE.txt`
+- **Traceability**: FR-0188, FR-0189, FR-0190, FR-0191; NFR-0081
+
+
+### DEC-0040: Separate Admin Portal with Staff Sign-In, Authenticator-App MFA, Monitoring and Analytics
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed (a separate admin application; sign-in only, no sign-up; Super Admin and Admin roles get portal access; analytics with high-definition charts; audit logging and monitoring of every account; the web app's Appearance themes; two-factor authentication with an authenticator app). **Proposed**: the implementation choices marked below.
+- **Context**: The product owner asked (2026-12-29) for an admin portal "as a different app", built from the SRS (§7.12 FR-ADM-001…009, §7.13 FR-AN-004, NFR-SEC-003, §15.1), with a sign-in screen only, a "Register staff" tab for the Super Admin, analytics "with massive high-definition visualization", audit logging and account monitoring, and the same customizable Appearance themes. Answers of 2026-12-29: use an authenticator app for 2FA (answer 5); only Admin and Super Admin get portal access (answer 6).
+- **Decision**:
+  1. **Separate app** `admin/` (React + Vite, port 5174, never shared through ngrok), sharing themes and icons with the web app through the new `packages/ui-theme` workspace package.
+  2. **Sign-in**: email and password, then a 6-digit authenticator-app code (RFC 6238 TOTP). The first sign-in enrolls the authenticator (QR code drawn locally, never sent to a third party) and shows 10 one-time recovery codes. Only accounts holding `admin.portal_access` (Super Admin, Admin) can start. Password resets and staff activation use 8-digit codes (DEC-0041).
+  3. **Sessions**: a 10-minute access token kept in memory only; an HttpOnly, SameSite=Strict refresh cookie scoped to `/api/v1/admin/auth`; 8 hours absolute and 30 minutes idle, with a warning one minute before; refresh-token rotation with reuse detection (a reused token ends the whole session family and raises a stolen-session alarm). Tabs share one session and sign out together.
+  4. **Pages**: Overview; Analytics (presets, custom range, granularity, chart and table views, CSV export); Accounts (search, filters, detail with activity, sign-ins and sessions; suspend, reactivate, end sessions, unlock); Staff (Super Admin only); Reports; Media review; Security (sign-in outcomes, top failing addresses and accounts, locked accounts, event log); Audit log (filters, details, CSV export); Stores; Categories (moved from the web app, whose old `/admin/categories` page was removed); Settings; Appearance; My account; Ambassadors (coming soon).
+  5. **Monitoring**: every web and portal sign-in attempt is recorded (`auth_events`) with outcome, reason, address and device for 180 days; identifiers are stored only as keyed hashes. Opening an account's details is itself audited.
+- **Proposed**: the 10-minute / 8-hour / 30-minute session values; a 30-second grace in which a refresh answer lost in transit (page reload, closed tab) can be retried by the same browser without raising the alarm; the chart palette validated for colour-vision deficiency with legend, tooltip and table view on every chart; the page set above; CSV exports neutralize spreadsheet formulas.
+- **Not decided here**: support tickets (FR-ADM-006), appeals (FR-ADM-009) and verification workflows (FR-ADM-004) are **Deferred**; moderation assignment and escalation (FR-ADM-003) and warnings (FR-ADM-005) are not built (**Open**).
+- **Authority**: Product Owner (request and answers, 2026-12-29); Proposed items by the implementing agent, pending approval
+- **Affected Code**: `admin/`; `packages/ui-theme/`; `backend/src/modules/identity/` (`admin-auth.controller.ts`, `security.repository.ts`, `staff.*`); `backend/src/modules/administration/`; `backend/src/platform/security/`; `backend/db/migrations/0022_admin_portal_auth.*`
+- **Traceability**: FR-0192, FR-0195, FR-0196, FR-0197; NFR-0084; SRS FR-ADM-001/002/003/005/007/008, FR-AN-004, NFR-SEC-003; SEC-0008
+- **Amended (2026-12-29)**: item 2 (authenticator app required at every sign-in) is superseded by DEC-0046 (optional by default); "never shared through ngrok" in item 1 is superseded by DEC-0047; the portal's logo follows DEC-0048.
+
+### DEC-0041: Staff and Ambassador Accounts, Mandatory Activation and 8-Digit One-Time Codes
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed (only the Super Admin creates admin and ambassador accounts; the code goes to the account's own email; the owner must set their own password before first use; the Super Admin gets a confirmation; forgot password sends an 8-digit code by email or WhatsApp, on the web app too; ambassadors use the main app with every feature except opening a store, and their own features are "coming soon"). **Proposed**: the values marked below.
+- **Context**: Product owner request and answers 3 and 4 of 2026-12-29.
+- **Decision**:
+  1. The Super Admin registers staff (name, email, role Admin or Ambassador) in the portal. The account is created as `pending_activation` with no password, and an 8-digit activation code is emailed to it. The owner activates in the portal or the web app (“Activate an account”) with email, code and a new password. The Super Admin sees a confirmation and can resend the code.
+  2. **Codes**: 8 digits from a cryptographic random source, stored only as a keyed HMAC; a new code replaces older ones; single use; 5 wrong tries lock the code; per-account cooldown and hourly cap plus per-address rate limits; a code whose message failed is withdrawn at once. Answers never reveal whether an account exists.
+  3. **Ambassador role**: ordinary user permissions without `vendor.onboard`. The API refuses onboarding and the web app hides every "Open a store" entry for them.
+- **Proposed**: activation codes last 24 hours and reset codes 10 minutes; resend cooldown 60 seconds; at most 5 reset codes an hour and 10 activation codes a day; until an email provider is connected, development writes emails to the server log and production refuses to create staff (503) rather than create accounts nobody can activate.
+- **Authority**: Product Owner (request and answers, 2026-12-29); Proposed items by the implementing agent, pending approval
+- **Affected Code**: `backend/src/modules/identity/` (`one-time-codes.ts`, `recovery.controller.ts`, `staff.controller.ts`); `backend/src/platform/messaging/email.ts`; `admin/src/auth/RecoveryPages.tsx`, `admin/src/pages/StaffPage.tsx`; `frontend/src/features/auth/RecoveryPages.tsx`; `frontend/src/app/auth-context.ts` (`canOpenStore`)
+- **Traceability**: FR-0193, FR-0194, FR-0198; NFR-0085
+
+### DEC-0042: Account Codes over the WhatsApp Cloud API
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed (an OTP generator and a WhatsApp webhook that receives and verifies the handshake, for password resets). **Proposed**: the implementation choices marked below. **Open**: Meta credentials and an approved template (none are configured yet).
+- **Context**: The product owner asked for reset codes "via email or WhatsApp" and for the WhatsApp webhook. DEC-0005 keeps buyer–vendor contact on click-to-chat links and defers the Business API for vendors; this decision concerns only messages from the platform to an account holder.
+- **Decision**: Codes are sent as Meta "authentication" template messages (the code in the body and the copy-code button, nothing else). The webhook `GET/POST /api/v1/webhooks/whatsapp` answers Meta's subscription handshake with the verify token, accepts callbacks only with a valid `X-Hub-Signature-256` HMAC over the raw body, ignores other business numbers, and records delivery statuses that only move forward. Messages people send to the number are dropped unread. The channel is off unless every required `WHATSAPP_*` setting is present; a partial setup stops the server at start-up.
+- **Proposed**: `outbound_messages` keeps account, purpose, Meta message id and status for 90 days, and never the phone number or code; a failed delivery is audited (`messaging.whatsapp_delivery_failed`); Graph API version `v23.0` by default; codes go to the phone number on the account even when it was never verified (no phone-verification flow exists yet).
+- **Relationship**: Narrows DEC-0005 (vendor contact unchanged; no conversation content is read).
+- **Authority**: Product Owner (request, 2026-12-29); Proposed items by the implementing agent, pending approval
+- **Affected Code**: `backend/src/platform/messaging/whatsapp.ts`; `backend/src/modules/messaging/`; `backend/src/app.ts` (raw body); `backend/db/migrations/0023_whatsapp_messages.*`
+- **Traceability**: FR-0199; NFR-0086
+
+### DEC-0043: Google Sign-In through Firebase, with Account Linking and a First-Sign-Up Device Check
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed (Google sign-in, sign-up and sign-out on the web app using the project's Firebase configuration; the Google button on the auth screens; an unregistered Google account that tries to sign in is told the account is not found in this system unless it signs up; a matching Google account takes priority and is linked to the existing account with all its resources; a first sign-up shows a number to confirm on another device, and people with only one device go straight through). Resolves ODP-0011. **Proposed**: the implementation choices marked below.
+- **Context**: Product owner request and answers 1, 2 and 7 of 2026-12-29.
+- **Decision**:
+  1. The browser signs in with Google through Firebase in a popup, sends the ID token once, and signs Firebase out; only the SiMBBiZ session is kept. The API verifies the token with the Firebase Admin SDK (signature, audience, expiry, revocation) and requires the Google provider, a verified email and a sign-in within the last 5 minutes.
+  2. A linked Google account signs in. A Google account whose email matches an existing account is linked to it and signs in. An unknown Google account gets `ACCOUNT_NOT_FOUND` on sign-in; on sign-up the device check starts.
+  3. **Device check**: the new device shows a two-digit number, a link and a QR code; on another device signed in with the same Google account the person picks that number from three (one try). "I only have this device" creates the account at once and is logged (`auth.google_signup_second_device_skipped`). Requests expire after 5 minutes.
+  4. Sign-out uses the normal session sign-out.
+- **Proposed**: when a linked account's email was never verified, its password is removed and every session ends, because whoever set that password may not own the address (the owner can set a new one with "Forgot password?"); accounts awaiting activation, suspended accounts and accounts already linked to another Google account are refused; accounts created with Google have no password until the owner sets one; the Firebase web config moves to `VITE_FIREBASE_*` variables and the server reads the key from `FIREBASE_SERVICE_ACCOUNT_PATH` (development falls back to `backend/firebase-admin/firebaseConfig.json`); the old `backend/firebase-admin/initializeFirebase.js` was replaced by a typed loader; the button follows Google's sign-in branding in light and dark themes.
+- **Operations**: every host that serves the web app (localhost, ngrok domains, production) must be an authorized domain in the Firebase console.
+- **Authority**: Product Owner (request and answers, 2026-12-29); Proposed items by the implementing agent, pending approval
+- **Affected Code**: `backend/src/platform/firebase/google-verifier.ts`; `backend/src/modules/identity/google-auth.controller.ts`, `google.repository.ts`; `backend/db/migrations/0024_google_sign_in.*`; `frontend/src/app/google.ts`; `frontend/src/features/auth/GoogleAuth.tsx`, `GoogleConfirmPage.tsx`
+- **Traceability**: FR-0200, FR-0201; NFR-0086; ODP-0011
+
+### DEC-0044: Light Glassmorphism and Transparent Borders in the Web App
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed (light glassmorphism in the style of product pages; borders transparent, with colour telling surfaces apart). **Proposed**: the implementation choices marked below.
+- **Context**: Product owner request of 2026-12-29 (frontend UI).
+- **Decision**: Fixed chrome (top bar, bottom bar, Studio bar) and floating panels (dialogs, drawers, menus, toasts) are frosted glass: a see-through tint of the theme with blur and extra saturation. Borders keep their width but are transparent; cards are told apart by fill and a soft lift, and outlined controls (fields, secondary buttons, chips) get a fill. Hairline dividers between rows remain. Solid colours return without `backdrop-filter` support or when the person asks for less transparency; transparent borders still draw in Windows high-contrast mode.
+- **Proposed**: 70–72% tint for chrome and 78–80% for panels; outlines kept where they carry meaning (toggle tracks, radio checks, dashed upload areas, chart axes, step progress, error and success states). Field boundaries now rely on a fill rather than a 3:1 outline (WCAG 1.4.11); labels stay visible — **Open** for the product owner's acceptance.
+- **Authority**: Product Owner (request, 2026-12-29); Proposed items by the implementing agent, pending approval
+- **Affected Code**: `frontend/src/styles/glass.css`; `frontend/src/styles/app.css`, `frontend/src/components/components.css` (divider and outline tokens); `frontend/index.html`, `frontend/src/app/theme.ts` (`data-tone`)
+- **Traceability**: NFR-0082
+
+### DEC-0045: 95% Display Scale on Tablet and Desktop
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed. Supersedes DEC-0032 (90%).
+- **Context**: Product owner request of 2026-12-29: "change the 90% display scale to 95%".
+- **Decision**: At 768 px and wider the root zoom (`--ui-zoom`) is 0.95. Everything else from DEC-0032 is unchanged, including phones at 100% (still **Proposed**).
+- **Authority**: Product Owner (request, 2026-12-29)
+- **Affected Code**: `frontend/src/index.css`
+- **Traceability**: NFR-0083 (supersedes NFR-0069)
+
+### DEC-0046: Authenticator App Optional for Portal Sign-In (Password First)
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed. Supersedes DEC-0040 item 2 and the product owner's answer 5 of the same day, in part.
+- **Context**: Product owner request of 2026-12-29: "for simplicity, … allow admins to sign in without using the authenticator app; from the auth screen provide them the option to sign in with email and password. They can then decide to bind to authenticator app in the security tab."
+- **Decision**:
+  1. A portal account **without** an authenticator app signs in with email and password and gets a session straight away.
+  2. An account **with** the app on still needs a 6-digit code (or a recovery code) after the password. Turning the app on is therefore permanent for that person until the Super Admin resets it.
+  3. The Security page has a "Your two-step sign-in" card. Setting the app up there needs the **current password**, then a code from the app, then shows 10 recovery codes once.
+  4. `ADMIN_MFA_REQUIRED=true` restores the DEC-0040 rule (every account must set up the app at sign-in). The default is `false`.
+- **Conflict flagged**: SRS NFR-SEC-003 and SEC-0008 call for multi-factor authentication on admin accounts. This newer product-owner decision takes precedence for the product as built. **Open**: whether production should run with `ADMIN_MFA_REQUIRED=true`.
+- **Proposed**: requiring the current password before set-up (so someone at an unattended screen cannot bind their own phone); no self-service removal (the Super Admin's reset stays the only way to remove the app).
+- **Authority**: Product Owner (request, 2026-12-29); Proposed items by the implementing agent, pending approval
+- **Affected Code**: `backend/src/modules/identity/admin-auth.controller.ts`, `identity.routes.ts`; `backend/src/platform/config/config.ts`; `backend/src/platform/http/openapi.ts`; `backend/.env.example`; `admin/src/auth/SignInPage.tsx`; `admin/src/pages/AuthenticatorCard.tsx`, `SecurityPage.tsx`, `AccountPage.tsx`; `admin/src/components/mfa.tsx`; `admin/src/lib/endpoints.ts`; `backend/test/admin-auth.test.mjs`, `config.test.mjs`
+- **Traceability**: NFR-0084 (amended); FR-0192
+
+### DEC-0047: Admin Portal Reachable Through the Local ngrok Tunnel
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed (testing only, like DEC-0038). Supersedes "never shared through ngrok" in DEC-0040 item 1.
+- **Context**: Product owner request of 2026-12-29: "allow the admin end to accept the ngrok url coming from our local machine so that we don't hardcode a specific ngrok url."
+- **Decision**: The portal's dev and preview servers use the same host check and CORS plugin as the web app, moved to `tooling/vite/ngrok-access.ts`: localhost and exactly the tunnels the local ngrok agent reports as live are accepted; other hosts get 403. `ngrok http 5174` needs no URL in any file. API calls stay on the tunnel's origin through the portal's `/api` proxy (the refresh cookie stays SameSite=Strict, and is marked Secure when `TRUST_PROXY=loopback` lets the API see the tunnel's HTTPS) and send `ngrok-skip-browser-warning` on tunnel hosts.
+- **Risk noted**: a tunnel makes the staff sign-in page reachable from the internet while it runs. With DEC-0046 an account without the authenticator app is protected by its password and the sign-in lockout only.
+- **Authority**: Product Owner (request, 2026-12-29)
+- **Affected Code**: `tooling/vite/ngrok-access.ts` (moved from `frontend/config/`); `admin/vite.config.ts`, `admin/tsconfig.node.json`, `admin/src/lib/api.ts`; `frontend/vite.config.ts`, `frontend/tsconfig.node.json`
+- **Traceability**: NFR-0079 (amended)
+
+### DEC-0048: Admin Portal Uses the SiMBBiZ Wordmark with an "Admin" Tag
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed
+- **Context**: Product owner request of 2026-12-29: use the same SiMBBiZ logo as the web app, with the same font, and give "Admin" the same pill style as the Studio tag.
+- **Decision**: The wordmark (DEC-0036) moves to the shared package (`@simbiz/ui-theme/wordmark`) and is used by both apps. The portal shows it in the sidebar, the sign-in screens and the loading screen, followed by an "ADMIN" tag styled like the web app's Studio tag. The collapsed sidebar keeps a small wordmark and hides the tag. The app icon is no longer used as the portal's logo.
+- **Authority**: Product Owner (request, 2026-12-29)
+- **Affected Code**: `packages/ui-theme/src/wordmark.tsx`, `packages/ui-theme/package.json`; `frontend/src/components/Wordmark.tsx` (re-export); `admin/src/shell/Shell.tsx`, `admin/src/auth/AuthLayout.tsx`, `admin/src/App.tsx`, `admin/src/styles.css`
+- **Traceability**: DEC-0036; FR-0192
+
+### DEC-0049: Google Material Look for the Admin Portal, with Bright, Dark and Match-Device Modes
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed (direction); Proposed (font, icon style, colours, motion values, mode names and the "Google's Material colours" wording)
+- **Context**: Product owner request of 2026-12-29: the portal should use Google-like elements, icons, badges and UI/UX whatever theme is chosen; the sign-in form should be borderless like the web app's; pop-up boxes and forms looked unprofessional; transitions and animations are "needed highly"; elements in the main areas must be placed so they do not look off; and Appearance should offer Google's dark and bright modes. The request says "lucide-react icons" give an off tone. Neither app uses lucide-react: both already drew Material Symbols (Rounded, DEC-0039). This decision changes the portal to the Outlined style used in Google's consoles.
+- **Decision**:
+  1. **Look.** The portal follows Material 3 in every theme. The sidebar and top bar sit flat on the page colour; the top bar tints once the page scrolls. Navigation uses Gmail-style pills, with the active item filled in the tonal colour and shown in bold. Buttons are 40 px pills (filled, tonal, text, danger) with hover and press state layers and a ripple. Icon buttons are 40 px circles. Cards have 16 px corners and no border or shadow. Badges are 8 px-corner chips, and segmented controls are outlined pill groups whose active segment shows a check mark. Fields are 48 px filled boxes with 12 px corners and a 2 px focus ring. Tables have plain sentence-case headers. Headings use a regular weight.
+  2. **Icons.** The portal uses Material Symbols **Outlined**, filled when the item is selected. The SVG paths come from `@material-symbols/svg-400` (Apache-2.0) and are inlined in the shared package as `@simbiz/ui-theme/icons-outlined`, with the same names as the Rounded set. The web app keeps Rounded (DEC-0039).
+  3. **Font.** The portal uses Google Sans (`@fontsource-variable/google-sans`, SIL OFL 1.1) in place of Geist. The web app followed the same day (DEC-0050).
+  4. **Sign-in.** The sign-in screens are borderless and centred, with no panel or glow, matching the web app's sign-in.
+  5. **Dialogs and notices.** Dialogs have 28 px corners, a raised container colour and a 32% backdrop. They animate both in and out: the content stays rendered while the dialog closes. Notices are snackbars at the bottom left, on the inverse surface.
+  6. **Motion.** Material easing (standard, emphasized decelerate and accelerate) at 120, 200, 300 and 450 ms. Animations cover page entry, the drawer and scrim, menus, dialogs, snackbars, chart fade and bar growth, switches and the ripple. All of them are turned off when the device asks for reduced motion; forced-colours mode keeps visible outlines.
+  7. **Layout.** Every page shares the same left edge. Narrow pages (Appearance, My account) cap the width of their content, not of the page. Overview queue tiles have a wider minimum width, so labels do not break mid-phrase. On small screens the top bar shows the logo and the avatar only.
+  8. **Bright and dark mode.** Appearance has a "Bright and dark mode" card with three choices: Bright (the Clarity Light theme), Dark (Clarity Dark) and Match device. Match device follows the device's light or dark setting and updates live when that setting changes; it is off by default. The colour themes stay available below the card, and picking one turns Match device off. The choice is stored on the device only, as before.
+- **Authority**: Product Owner (request, 2026-12-29); the specific values above are the implementer's proposal.
+- **Flags**: The Appearance card's subtitle names Google ("Google's Material colours"). Using a third-party brand name in the product UI is Proposed, not approved; it can be reworded on request. Google Sans and the Material Symbols are used under their open licences (OFL 1.1 and Apache-2.0); no Google logo is used.
+- **Affected Code**: `packages/ui-theme/src/icons-outlined.tsx`, `packages/ui-theme/package.json`, `packages/ui-theme/README.md`; `admin/package.json`, `admin/index.html`, `admin/src/main.tsx`, `admin/src/styles.css`, `admin/src/lib/ripple.ts`, `admin/src/lib/prefs.ts`, `admin/src/lib/providers.tsx`, `admin/src/components/ui.tsx`, `admin/src/auth/AuthLayout.tsx`, `admin/src/shell/Shell.tsx`, `admin/src/pages/AppearancePage.tsx`, `admin/src/pages/OverviewPage.tsx`; every portal file that imports icons
+- **Traceability**: DEC-0039; DEC-0040; DEC-0048; FR-0192; FR-0203; NFR-0087
+
+### DEC-0050: Google Sans in the Web App, Pill Follow Buttons and a Tidier Explore Filter Panel
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed
+- **Context**: Product owner request of 2026-12-29: the Follow button's edges on the Home store tiles should be fully rounded (an oval); the Explore filter section should have its elements properly placed and spaced; the web app should use Google Sans too, keeping everything else as it is.
+- **Decision**:
+  1. **Font.** The web app uses Google Sans (`@fontsource-variable/google-sans`, SIL OFL 1.1, weights 400 to 700) in place of Geist. The change is made once, in the shared `--font-sans` token, so both apps use the same font. Sizes, weights and the type scale are unchanged. Geist is no longer a dependency. The wordmark is unchanged: it is drawn as SVG outlines (DEC-0036).
+  2. **Follow button.** The Home store tile's Follow, Following and "Your store" buttons are full pills (`--radius-full`) instead of 14 px corners.
+  3. **Explore filters.** The Category, Availability and Price groups have the same structure: a label, an 8 px gap, then the control. Groups are 20 px apart, and all of them start on one left edge. Availability and Price are labelled groups (`role="group"` with `aria-labelledby`) instead of fieldsets, because a fieldset's legend sat 2 px off the other labels and ignored the gap. "Reset filters" is a full-width tonal button at the foot of the panel. In the phone sheet it sits directly above "Show results". The filters and the URL state are unchanged.
+- **Authority**: Product Owner (request, 2026-12-29)
+- **Supersedes**: the "Geist type scale" wording in NFR-0061 (the type scale itself is kept)
+- **Affected Code**: `packages/ui-theme/themes.css`; `frontend/package.json`, `frontend/src/main.tsx`; `frontend/src/styles/app.css`; `frontend/src/features/discovery/ExplorePage.tsx`
+- **Traceability**: DEC-0049; NFR-0061; FR-0161; FR-0202; NFR-0088
+
+---
+
 ## Decision Index
 
 | Decision ID | Title | Status | Date |
@@ -667,12 +856,25 @@ This log records all approved product and architectural decisions for the Local 
 | DEC-0029 | People Follow and Like Stores, Never People | Confirmed | 2026-12-26 |
 | DEC-0030 | Vendor-Selected Post Placements | Confirmed | 2026-12-26 |
 | DEC-0031 | Vendor Studio Follows the User's Theme | Confirmed | 2026-12-26 |
-| DEC-0032 | 90% Display Scale on Tablet and Desktop | Confirmed (phone exclusion Proposed) | 2026-12-26 |
+| DEC-0032 | 90% Display Scale on Tablet and Desktop | Superseded by DEC-0045 | 2026-12-26 |
 | DEC-0033 | Unique Products, Isolated Test Data and a Demo Catalogue | Confirmed (per-store scope, test database, DummyJSON source Proposed) | 2026-12-26 |
 | DEC-0034 | Store Approval by Super Admin, Vendor Draft/Publish Only, Owner Deletion | Confirmed (defaults Proposed, deletion 2FA Open) | 2026-12-26 |
 | DEC-0035 | Fox Bright Theme, Owner-Only Controls Removed, Studio Insights Dashboard | Confirmed (naming, defaults and sample shares Proposed; source tracking Deferred) | 2026-12-26 |
 | DEC-0036 | Brand Spelling "SiMBBiZ" and a Wordmark-Only Logo | Confirmed (Righteous as the match and unchanged identifiers Proposed) | 2026-12-26 |
 | DEC-0037 | Cloudinary Upload Pipeline Connected; 30-Second Video Limit | Confirmed (implementation choices Proposed; production items Deferred; ODP-0012 Open) | 2026-12-26 |
+| DEC-0038 | Sharing the Web App Through an ngrok Tunnel; CORS Allowlist | Confirmed (implementation choices Proposed) | 2026-12-26 |
+| DEC-0039 | Numbered Pages, Wider Desktop Layout, Clarity Themes, Collapsible Sidebar and Material Symbols Icons | Confirmed (lists beyond Updates, 4-column tiles, theme names, symbol choices and inlining Proposed; Studio sidebar Open) | 2026-12-28 |
+| DEC-0040 | Separate Admin Portal with Staff Sign-In, Authenticator-App MFA, Monitoring and Analytics | Confirmed (session values, refresh grace and page set Proposed; FR-ADM-004/006/009 Deferred) | 2026-12-29 |
+| DEC-0041 | Staff and Ambassador Accounts, Mandatory Activation and 8-Digit One-Time Codes | Confirmed (code lifetimes, limits and email fallback Proposed) | 2026-12-29 |
+| DEC-0042 | Account Codes over the WhatsApp Cloud API | Confirmed (storage, retention and defaults Proposed; Meta credentials Open) | 2026-12-29 |
+| DEC-0043 | Google Sign-In through Firebase, with Account Linking and a First-Sign-Up Device Check | Confirmed (password removal on unverified links, refusals, config locations Proposed) | 2026-12-29 |
+| DEC-0044 | Light Glassmorphism and Transparent Borders in the Web App | Confirmed (tints and kept outlines Proposed; field-boundary contrast Open) | 2026-12-29 |
+| DEC-0045 | 95% Display Scale on Tablet and Desktop | Confirmed; supersedes DEC-0032 | 2026-12-29 |
+| DEC-0046 | Authenticator App Optional for Portal Sign-In (Password First) | Confirmed; supersedes DEC-0040 item 2 | 2026-12-29 |
+| DEC-0047 | Admin Portal Reachable Through the Local ngrok Tunnel | Confirmed (testing only) | 2026-12-29 |
+| DEC-0048 | Admin Portal Uses the SiMBBiZ Wordmark with an "Admin" Tag | Confirmed | 2026-12-29 |
+| DEC-0049 | Google Material Look for the Admin Portal, with Bright, Dark and Match-Device Modes | Confirmed (direction); font, icon style, colours, motion values and the Google-named wording Proposed | 2026-12-29 |
+| DEC-0050 | Google Sans in the Web App, Pill Follow Buttons and a Tidier Explore Filter Panel | Confirmed | 2026-12-29 |
 
 ---
 

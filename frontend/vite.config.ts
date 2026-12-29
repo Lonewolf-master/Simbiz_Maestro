@@ -1,10 +1,18 @@
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { defineConfig } from 'vite'
+import { apiProxy } from '../tooling/vite/api-proxy.ts'
+import { ngrokAccess } from '../tooling/vite/ngrok-access.ts'
+
+/** SIMBIZ_API_PROXY_TARGET points the /api proxy at another local API (default http://127.0.0.1:4001). */
+const apiTarget = process.env.SIMBIZ_API_PROXY_TARGET ?? 'http://127.0.0.1:4001'
 
 export default defineConfig({
   plugins: [
     react(),
+    // Host check and CORS: localhost plus the ngrok tunnels live on this
+    // machine, read from the ngrok agent; no tunnel URL to configure.
+    ngrokAccess(),
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {
@@ -54,10 +62,7 @@ export default defineConfig({
   ],
   server: {
     proxy: {
-      '/api': {
-        target: 'http://127.0.0.1:4001',
-        changeOrigin: true,
-      },
+      '/api': apiProxy(apiTarget),
     },
   },
 })

@@ -1,7 +1,8 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
 import type { Pool } from 'pg'
 import { sendApiError } from '../http/errors.ts'
-import { verifyAccessToken, type AccessTokenClaims } from './jwt.ts'
+import { ACCESS_TOKEN_AUDIENCE, ADMIN_TOKEN_AUDIENCE, verifyAccessToken, type AccessTokenClaims, type TokenAudience } from './jwt.ts'
+import { PERMISSIONS } from './permissions.ts'
 
 /**
  * Authorization context attached to authenticated requests. Populated by
@@ -13,6 +14,8 @@ export interface AuthContext {
   userId: string
   roles: string[]
   permissions: string[]
+  /** Which app the token was issued to: the web app or the admin portal. */
+  surface: 'web' | 'admin'
 }
 
 declare module 'express-serve-static-core' {
@@ -27,8 +30,11 @@ export interface Grants {
 }
 
 export interface AuthzService {
-  /** Verifies the Bearer JWT and loads fresh account status + grants. */
-  authenticate(authorizationHeader: string | undefined): Promise<AuthContext | null>
+  /**
+   * Verifies the Bearer JWT for one audience (web app by default, or the
+   * admin portal) and loads fresh account status + grants.
+   */
+  authenticate(authorizationHeader: string | undefined, audience?: TokenAudience): Promise<AuthContext | null>
   /** Effective permission check honouring role grants and direct allow/deny overrides. */
   hasPermission(userId: string, permission: string): Promise<boolean>
   /** Roles and effective permissions for token-claim snapshots and /me payloads. */
@@ -90,10 +96,10 @@ export function createAuthzService(pool: Pick<Pool, 'query'>, jwtSecret: string)
   }
 
   return {
-    async authenticate(authorizationHeader) {
+    async authenticate(authorizationHeader, audience = ACCESS_TOKEN_AUDIENCE) {
       const match = /^Bearer\s+(.+)$/i.exec(authorizationHeader ?? '')
       if (match === null) return null
-      const claims: AccessTokenClaims | null = await verifyAccessToken(jwtSecret, match[1] ?? '')
+      const claims: AccessTokenClaims | null = await verifyAccessToken(jwtSecret, match[1] ?? '', audience)
       if (claims === null) return null
 
       const statusResult = await pool.query<{ status: string; auth_epoch: string | number }>(
@@ -108,7 +114,12 @@ export function createAuthzService(pool: Pick<Pool, 'query'>, jwtSecret: string)
       }
 
       const grants = await resolveGrants(claims.userId)
-      return { userId: claims.userId, roles: grants.roles, permissions: grants.permissions }
+      return {
+        userId: claims.userId,
+        roles: grants.roles,
+        permissions: grants.permissions,
+        surface: audience === ADMIN_TOKEN_AUDIENCE ? 'admin' : 'web',
+      }
     },
 
     async hasPermission(userId, permission) {
@@ -134,6 +145,32 @@ export function requireAuth(authz: AuthzService): RequestHandler {
       const auth = await authz.authenticate(request.get('authorization'))
       if (auth === null) {
         sendApiError(response, 401, 'UNAUTHORIZED', 'Authentication is required.', request.requestId)
+        return
+      }
+      request.auth = auth
+      next()
+    } catch (error) {
+      next(error)
+    }
+  }
+}
+
+/**
+ * Admin portal guard: requires an admin-portal access token (issued only after
+ * the password and authenticator-app steps) for an active account that still
+ * holds `admin.portal_access`. Web-app tokens are refused with 401, so a token
+ * stolen from the public app is useless here. Mount before requirePermission.
+ */
+export function requireAdminAuth(authz: AuthzService): RequestHandler {
+  return async (request: Request, response: Response, next: NextFunction) => {
+    try {
+      const auth = await authz.authenticate(request.get('authorization'), ADMIN_TOKEN_AUDIENCE)
+      if (auth === null) {
+        sendApiError(response, 401, 'UNAUTHORIZED', 'Sign in to the admin portal.', request.requestId)
+        return
+      }
+      if (!auth.permissions.includes(PERMISSIONS.adminPortalAccess)) {
+        sendApiError(response, 403, 'FORBIDDEN', 'This account cannot use the admin portal.', request.requestId)
         return
       }
       request.auth = auth

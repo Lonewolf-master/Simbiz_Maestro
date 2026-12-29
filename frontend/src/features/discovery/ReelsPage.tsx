@@ -7,6 +7,12 @@
  *
  * Phones: edge-to-edge. Tablet/desktop: a centred 9:16 stage with previous /
  * next controls beside it.
+ *
+ * A post with several photos or videos is a horizontal carousel inside its
+ * reel: swipe sideways (or use the side arrows, or ← and →), with dots and an
+ * "n / total" counter. Up and down still move between reels.
+ *
+ * Media loads lazily: see REEL_WINDOW below.
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -26,53 +32,148 @@ import { PostCommentsSheet } from '../social/PostCard.tsx'
 import { sharePost, useRequireAuth } from '../social/post-actions.ts'
 
 type Engagement = ReturnType<typeof useEngagementState>
+type ReelMediaItem = Post['media'][number]
 
-function ReelSlide({
-  reel,
-  active,
-  muted,
-  onToggleMute,
-  state,
+/**
+ * Lazy loading (performance): only the reel in view and its neighbours above
+ * and below mount their media, and inside a reel only the item shown and the
+ * items either side of it. Everything else renders an empty frame and makes
+ * no request; the page fetches six reels at a time and the next page only
+ * when the viewer is two reels from the end.
+ */
+const REEL_WINDOW = 1
+const SLIDE_WINDOW = 1
+const PAGE_SIZE = 6
+
+/** One photo or video of a reel. Plays only while it is the item in view. */
+function ReelMedia({
+  item,
+  load,
+  playing,
   autoplay,
+  muted,
+  alt,
 }: {
-  reel: Post
-  active: boolean
-  muted: boolean
-  onToggleMute: () => void
-  state: Engagement
+  item: ReelMediaItem
+  load: boolean
+  playing: boolean
   autoplay: boolean
+  muted: boolean
+  alt: string
 }) {
   const videoRef = useRef<HTMLVideoElement>(null)
-  const { toast } = useToast()
-  const requireAuth = useRequireAuth()
-  const toggle = useEngagementToggle()
   const [paused, setPaused] = useState(false)
-  const [likeDelta, setLikeDelta] = useState(0)
-  const [commentDelta, setCommentDelta] = useState(0)
-  const [commentsOpen, setCommentsOpen] = useState(false)
-  const [expanded, setExpanded] = useState(false)
-  const media = reel.media.find((item) => item.kind === 'video' || item.kind === 'image')
-  const liked = state.likedPost(reel.id)
-  const saved = state.savedPost(reel.id)
-  const following = state.following(reel.store.id)
-  const isOwner = useIsOwnStore({ id: reel.store.id })
 
   useEffect(() => {
     const video = videoRef.current
     if (video === null) return
-    if (active && autoplay) {
+    if (playing && autoplay) {
       video.currentTime = 0
       void video.play().then(() => setPaused(false)).catch(() => setPaused(true))
     } else {
       video.pause()
     }
-  }, [active, autoplay])
+  }, [playing, autoplay, load])
 
   const togglePlay = () => {
     const video = videoRef.current
     if (video === null) return
     if (video.paused) { void video.play(); setPaused(false) } else { video.pause(); setPaused(true) }
   }
+
+  if (!load) return <div className="reel__media reel__media--pending" aria-hidden="true" />
+  if (item.kind === 'video') {
+    return (
+      <>
+        <video
+          ref={videoRef}
+          className="reel__media"
+          src={item.secure_url}
+          muted={muted}
+          loop
+          playsInline
+          preload={playing ? 'auto' : 'metadata'}
+          onClick={togglePlay}
+        />
+        {playing && paused ? (
+          <button type="button" className="reel__paused" onClick={togglePlay} aria-label="Play">
+            <Icon name="play" size={34} />
+          </button>
+        ) : null}
+      </>
+    )
+  }
+  return <img className="reel__media" src={item.secure_url} alt={alt} decoding="async" draggable={false} />
+}
+
+function ReelSlide({
+  reel,
+  active,
+  near,
+  muted,
+  onToggleMute,
+  state,
+  autoplay,
+  reduceMotion,
+}: {
+  reel: Post
+  active: boolean
+  /** Within REEL_WINDOW of the reel in view: its media may load. */
+  near: boolean
+  muted: boolean
+  onToggleMute: () => void
+  state: Engagement
+  autoplay: boolean
+  reduceMotion: boolean
+}) {
+  const { toast } = useToast()
+  const requireAuth = useRequireAuth()
+  const toggle = useEngagementToggle()
+  const trackRef = useRef<HTMLDivElement>(null)
+  const frame = useRef(0)
+  const [slide, setSlide] = useState(0)
+  const [likeDelta, setLikeDelta] = useState(0)
+  const [commentDelta, setCommentDelta] = useState(0)
+  const [commentsOpen, setCommentsOpen] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const items = reel.media.filter((item) => item.kind === 'video' || item.kind === 'image')
+  const count = items.length
+  const current = items[Math.min(slide, count - 1)]
+  const liked = state.likedPost(reel.id)
+  const saved = state.savedPost(reel.id)
+  const following = state.following(reel.store.id)
+  const isOwner = useIsOwnStore({ id: reel.store.id })
+
+  // The item in view follows the horizontal scroll position (swipe, trackpad,
+  // arrows or keys), read once per animation frame.
+  const onTrackScroll = () => {
+    cancelAnimationFrame(frame.current)
+    frame.current = requestAnimationFrame(() => {
+      const track = trackRef.current
+      if (track === null || track.clientWidth === 0) return
+      setSlide(Math.min(count - 1, Math.max(0, Math.round(track.scrollLeft / track.clientWidth))))
+    })
+  }
+  useEffect(() => () => cancelAnimationFrame(frame.current), [])
+
+  const goTo = useCallback((index: number) => {
+    const track = trackRef.current
+    if (track === null) return
+    const target = Math.min(count - 1, Math.max(0, index))
+    track.scrollTo({ left: target * track.clientWidth, behavior: reduceMotion ? 'auto' : 'smooth' })
+  }, [count, reduceMotion])
+
+  // ← and → move between this reel's photos and videos while it is in view.
+  useEffect(() => {
+    if (!active || count < 2) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
+      if (event.key === 'ArrowRight') { event.preventDefault(); goTo(slide + 1) }
+      if (event.key === 'ArrowLeft') { event.preventDefault(); goTo(slide - 1) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [active, count, slide, goTo])
 
   const onLike = () => {
     if (!requireAuth()) return
@@ -104,28 +205,53 @@ function ReelSlide({
   return (
     <section className="reel" aria-label={`Reel from ${reel.store.name ?? 'a store'}`} data-reel-id={reel.id}>
       <div className="reel__stage">
-        {media?.kind === 'video' ? (
-          <video
-            ref={videoRef}
-            className="reel__media"
-            src={media.secure_url}
-            muted={muted}
-            loop
-            playsInline
-            preload={active ? 'auto' : 'metadata'}
-            onClick={togglePlay}
-          />
-        ) : media ? (
-          <img className="reel__media" src={media.secure_url} alt={caption.slice(0, 120)} loading={active ? 'eager' : 'lazy'} />
-        ) : (
+        {count === 0 ? (
           <div className="reel__media reel__media--empty" />
+        ) : (
+          <div
+            ref={trackRef}
+            className="reel__track"
+            onScroll={count > 1 ? onTrackScroll : undefined}
+            role="group"
+            aria-roledescription="carousel"
+            aria-label={count > 1 ? `${count} photos and videos — swipe or use the arrow keys` : 'Reel media'}
+          >
+            {items.map((item, index) => (
+              <div
+                key={item.id}
+                className="reel__slide"
+                role="group"
+                aria-roledescription="slide"
+                aria-label={`${index + 1} of ${count}`}
+                aria-hidden={index !== slide}
+              >
+                <ReelMedia
+                  item={item}
+                  load={near && Math.abs(index - slide) <= SLIDE_WINDOW}
+                  playing={active && index === slide}
+                  autoplay={autoplay}
+                  muted={muted}
+                  alt={caption.slice(0, 120)}
+                />
+              </div>
+            ))}
+          </div>
         )}
         <div className="reel__shade" aria-hidden="true" />
 
-        {media?.kind === 'video' && paused ? (
-          <button type="button" className="reel__paused" onClick={togglePlay} aria-label="Play">
-            <Icon name="play" size={34} />
-          </button>
+        {count > 1 ? (
+          <>
+            <div className="reel__dots" aria-hidden="true">
+              {items.map((item, index) => <span key={item.id} className={index === slide ? 'active' : ''} />)}
+            </div>
+            <span className="reel__count nums" aria-live="polite">{slide + 1} / {count}</span>
+            <button type="button" className="reel__step reel__step--prev" onClick={() => goTo(slide - 1)} disabled={slide === 0} aria-label="Previous photo or video">
+              <Icon name="chevron-left" size={20} />
+            </button>
+            <button type="button" className="reel__step reel__step--next" onClick={() => goTo(slide + 1)} disabled={slide >= count - 1} aria-label="Next photo or video">
+              <Icon name="chevron-right" size={20} />
+            </button>
+          </>
         ) : null}
 
         <div className="reel__info">
@@ -175,7 +301,7 @@ function ReelSlide({
             <span><Icon name="share" size={26} /></span>
             <small>Share</small>
           </button>
-          {media?.kind === 'video' ? (
+          {current?.kind === 'video' ? (
             <button type="button" className="reel__action" onClick={onToggleMute} aria-label={muted ? 'Unmute' : 'Mute'}>
               <span><Icon name={muted ? 'volume-x' : 'volume'} size={24} /></span>
             </button>
@@ -200,7 +326,7 @@ export function ReelsPage() {
 
   const reels = useInfiniteFeed<Post>({
     queryKey: [...qk.reels, 'viewer'],
-    fetchPage: (page) => listReels(page, 10),
+    fetchPage: (page) => listReels(page, PAGE_SIZE),
   })
   const items = reels.items
   const state = useEngagementState({
@@ -284,15 +410,17 @@ export function ReelsPage() {
         </div>
       ) : (
         <div ref={scrollerRef} className="reels__scroller" tabIndex={0} aria-label="Reels feed — use arrow keys to move">
-          {items.map((reel) => (
+          {items.map((reel, index) => (
             <ReelSlide
               key={reel.id}
               reel={reel}
               active={reel.id === activeId}
+              near={Math.abs(index - Math.max(activeIndex, 0)) <= REEL_WINDOW}
               muted={muted}
               onToggleMute={() => setMuted((value) => !value)}
               state={state}
               autoplay={prefs.autoplayVideo}
+              reduceMotion={prefs.reduceMotion}
             />
           ))}
           {!reels.hasNextPage ? (

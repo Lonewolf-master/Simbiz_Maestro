@@ -1,0 +1,21 @@
+{
+  "name": "@simbiz/ui-theme",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared SiMBBiZ design tokens (themes), theme registry, Material Symbols icons and the SiMBBiZ wordmark for the web app and the admin portal.",
+  "license": "UNLICENSED",
+  "sideEffects": [
+    "*.css"
+  ],
+  "exports": {
+    "./themes.css": "./themes.css",
+    "./themes": "./src/themes.ts",
+    "./icons": "./src/icons.tsx",
+    "./wordmark": "./src/wordmark.tsx",
+    "./icons-outlined": "./src/icons-outlined.tsx"
+  },
+  "peerDependencies": {
+    "react": "^19.0.0"
+  }
+}

@@ -9,8 +9,6 @@ import { apiDelete, apiFetch, apiGet, apiPatch, apiPost, apiPut, qs, type TokenP
 import type {
   VendorInsights,
   VendorProductAnalyticsRow,
-  AdminCategory,
-  AdminCategoryDetail,
   AttributeDefinition,
   Availability,
   CategoryDetail,
@@ -607,69 +605,6 @@ export async function uploadMediaFile(
   return confirmed.media
 }
 
-/* ---------- Admin taxonomy (TP-0501; permission: admin.catalogue_manage) ---------- */
-
-/** Flat list of ALL categories including inactive ones (admin only). */
-export function adminListCategories(): Promise<{ items: AdminCategory[] }> {
-  return apiGet('/admin/categories')
-}
-
-export function adminGetCategory(id: string): Promise<AdminCategoryDetail> {
-  return apiGet(`/admin/categories/${encodeURIComponent(id)}`)
-}
-
-export interface AdminCategoryInput {
-  names?: { en: string; fr: string }
-  slug?: string
-  description?: string | null
-  parent_id?: string | null
-  sort_order?: number
-  is_active?: boolean
-  is_physical_goods?: boolean
-  allows_services?: boolean
-}
-
-export function adminCreateCategory(input: AdminCategoryInput): Promise<AdminCategory> {
-  return apiPost('/admin/categories', input)
-}
-
-export function adminUpdateCategory(id: string, patch: AdminCategoryInput): Promise<AdminCategory> {
-  return apiPatch(`/admin/categories/${encodeURIComponent(id)}`, patch)
-}
-
-export interface AdminAttributeInput {
-  key?: string
-  label?: { en: string; fr: string }
-  type?: 'string' | 'integer' | 'decimal' | 'boolean' | 'enum' | 'list'
-  required?: boolean
-  allowed_values?: unknown[] | null
-  unit?: string | null
-  sort_order?: number
-  is_filterable?: boolean
-  validation?: Record<string, unknown>
-}
-
-export function adminCreateAttribute(categoryId: string, input: AdminAttributeInput): Promise<AttributeDefinition> {
-  return apiPost(`/admin/categories/${encodeURIComponent(categoryId)}/attributes`, input)
-}
-
-export function adminUpdateAttribute(
-  categoryId: string,
-  attributeId: string,
-  patch: AdminAttributeInput,
-): Promise<AttributeDefinition> {
-  return apiPatch(
-    `/admin/categories/${encodeURIComponent(categoryId)}/attributes/${encodeURIComponent(attributeId)}`,
-    patch,
-  )
-}
-
-export function adminDeleteAttribute(categoryId: string, attributeId: string): Promise<{ id: string; deleted: boolean }> {
-  return apiDelete(
-    `/admin/categories/${encodeURIComponent(categoryId)}/attributes/${encodeURIComponent(attributeId)}`,
-  )
-}
-
 /* ---------- Posts / reels (posts module) ---------- */
 
 export interface PostQuery {
@@ -746,6 +681,11 @@ export function createVendorPost(storeId: string, input: VendorPostInput): Promi
 
 export function setVendorPostStatus(storeId: string, postId: string, status: 'published' | 'hidden'): Promise<{ post_id: string; status: string }> {
   return apiPost(`/vendor/stores/${encodeURIComponent(storeId)}/posts/${encodeURIComponent(postId)}/status`, { status })
+}
+
+/** Shares an expired status again as a new 24-hour status (same caption, background and media). */
+export function repostVendorStatus(storeId: string, postId: string): Promise<{ post: Post; reposted_from: string }> {
+  return apiPost(`/vendor/stores/${encodeURIComponent(storeId)}/posts/${encodeURIComponent(postId)}/repost`, {})
 }
 
 export function updateVendorPost(
