@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import test, { after, before } from 'node:test'
 import { resolveTestDatabaseUrl as resolveDatabaseUrl } from './support/database.mjs'
+import { adminTokenFor } from './support/admin-session.mjs'
 import { createApp } from '../dist/app.js'
 import { loadConfig } from '../dist/platform/config/config.js'
 import { createDatabasePool } from '../dist/platform/database/pool.js'
@@ -453,8 +454,11 @@ dbTest('admin analytics: aggregates only, permission-gated', async () => {
     [user.id],
   )
 
+  // Web-app tokens never open admin routes (DEC-0040).
+  assert.equal((await api('GET', '/api/v1/admin/analytics/platform', { token: tokens.access_token })).status, 401)
+  const adminToken = await adminTokenFor(pool, TEST_JWT_SECRET, user.id)
   const res = await api('GET', '/api/v1/admin/analytics/platform?days=30', {
-    token: tokens.access_token,
+    token: adminToken,
   })
   assert.equal(res.status, 200, JSON.stringify(res.body))
   assert.ok(res.body.totals !== undefined)
@@ -474,7 +478,7 @@ dbTest('admin analytics: aggregates only, permission-gated', async () => {
   // Non-admin vendor token is forbidden.
   const vendor = await seedVendorWithProduct('ADM')
   const denied = await api('GET', '/api/v1/admin/analytics/platform', {
-    token: vendor.tokens.access_token,
+    token: await adminTokenFor(pool, TEST_JWT_SECRET, vendor.user.id),
   })
   assert.equal(denied.status, 403)
 

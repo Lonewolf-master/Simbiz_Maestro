@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { requireAuth, requirePermission, type AuthzService } from '../../platform/authz/authz.ts'
+import { requireAdminAuth, requireAuth, requirePermission, type AuthzService } from '../../platform/authz/authz.ts'
 import { PERMISSIONS } from '../../platform/authz/permissions.ts'
 import type { VendorController } from './vendor.controller.ts'
 
@@ -89,10 +89,11 @@ export function createVendorRouter(deps: VendorRouterDeps) {
   )
 
   // Platform administration of stores (DEC-0034). Status changes never delete.
+  const adminAuth = requireAdminAuth(authz)
   const adminGuard = requirePermission(authz, PERMISSIONS.adminStoresManage)
-  router.get('/admin/stores', authGuard, adminGuard, controller.adminListStores)
-  router.get('/admin/stores/:id', authGuard, adminGuard, controller.adminGetStore)
-  router.patch('/admin/stores/:id', authGuard, adminGuard, controller.adminUpdateStore)
+  router.get('/admin/stores', adminAuth, adminGuard, controller.adminListStores)
+  router.get('/admin/stores/:id', adminAuth, adminGuard, controller.adminGetStore)
+  router.patch('/admin/stores/:id', adminAuth, adminGuard, controller.adminUpdateStore)
 
   // Public storefront (anonymous). Only active + published stores of active
   // vendors resolve; sub-stores additionally require the feature.substores

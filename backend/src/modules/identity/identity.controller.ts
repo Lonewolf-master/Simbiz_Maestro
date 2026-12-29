@@ -9,6 +9,8 @@ import {
   sha256Hex,
 } from '../../platform/http/rate-limit.ts'
 import type { IdentityRepository } from './identity.repository.ts'
+import { keyedDigest } from '../../platform/security/codes.ts'
+import type { AuthOutcome, SecurityRepository } from './security.repository.ts'
 import {
   dummyPasswordHash,
   hashPassword,
@@ -33,7 +35,6 @@ import {
 
 const REFRESH_TOKEN_TTL_MS_FALLBACK = 30 * 24 * 60 * 60 * 1000
 const ACCESS_TOKEN_TTL_FALLBACK_SECONDS = 15 * 60
-const PASSWORD_RESET_TOKEN_TTL_MS = 30 * 60 * 1000
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const CURRENCY_PATTERN = /^[A-Z]{3}$/
 
@@ -42,6 +43,10 @@ export interface IdentityControllerDeps {
   authz: AuthzService
   jwtSecret: string
   config: AppConfig
+  /** Sign-in monitoring (auth_events) and temporary-suspension lifting. */
+  security?: SecurityRepository
+  /** Keys the identifier digest stored with failed sign-ins. */
+  pepper?: string
 }
 
 function requestMeta(request: Request) {
@@ -61,7 +66,22 @@ function isUniqueViolation(error: unknown, constraint: string): boolean {
 }
 
 export function createIdentityController(deps: IdentityControllerDeps) {
-  const { repository, authz, jwtSecret, config } = deps
+  const { repository, authz, jwtSecret, config, security, pepper } = deps
+
+  async function recordSignIn(request: Request, outcome: AuthOutcome, userId: string | null, reason?: string, identifier?: string) {
+    if (security === undefined) return
+    await security.recordAuthEvent({
+      userId,
+      surface: 'web',
+      method: 'password',
+      outcome,
+      ...(reason !== undefined ? { reason } : {}),
+      ...(identifier !== undefined && pepper !== undefined
+        ? { identifierHash: keyedDigest(pepper, 'identifier', identifier.trim().toLowerCase()) }
+        : {}),
+      ...requestMeta(request),
+    })
+  }
   const accessTokenTtlSeconds = config.accessTokenTtlSeconds ?? ACCESS_TOKEN_TTL_FALLBACK_SECONDS
   const refreshTokenTtlMs =
     (config.refreshTokenTtlSeconds ?? REFRESH_TOKEN_TTL_MS_FALLBACK / 1000) * 1000
@@ -115,6 +135,9 @@ export function createIdentityController(deps: IdentityControllerDeps) {
   }
 
   return {
+    /** Issues a web session for an already-authenticated user (used by Google sign-in). Not a route handler. */
+    issueSession: respondWithSession,
+
     async register(request: Request, response: Response) {
       const body = (request.body ?? {}) as Record<string, unknown>
 
@@ -198,38 +221,49 @@ export function createIdentityController(deps: IdentityControllerDeps) {
       const invalidCredentials = () =>
         sendApiError(response, 401, 'INVALID_CREDENTIALS', 'Invalid credentials.', request.requestId)
 
-      const user = await repository.findUserByIdentifier(identifier)
-      if (user === null) {
+      const found = await repository.findUserByIdentifier(identifier)
+      if (found === null) {
         // Equalize timing against the unknown-account path.
         await verifyPassword(await dummyPasswordHash(), password)
+        await recordSignIn(request, 'failure', null, 'unknown_account', identifier)
         invalidCredentials()
         return
       }
 
-      const credential = await repository.findCredential(user.id)
+      const credential = await repository.findCredential(found.id)
       if (credential === null) {
+        await recordSignIn(request, 'failure', found.id, 'no_credential', identifier)
         invalidCredentials()
         return
       }
       if (credential.locked_until !== null && credential.locked_until.getTime() > Date.now()) {
+        await recordSignIn(request, 'locked', found.id, 'account_locked', identifier)
         sendApiError(response, 429, 'ACCOUNT_LOCKED', 'Too many failed attempts. Try again later.', request.requestId)
         return
       }
 
       const passwordOk = await verifyPassword(credential.password_hash, password)
       if (!passwordOk) {
-        await repository.recordFailedLogin(user.id)
+        await repository.recordFailedLogin(found.id)
+        await recordSignIn(request, 'failure', found.id,
+          found.status === 'pending_activation' ? 'pending_activation' : credential.password_hash === null ? 'no_password' : 'wrong_password',
+          identifier)
         invalidCredentials()
         return
       }
 
+      // A temporary suspension whose end has passed is lifted at sign-in.
+      if (security !== undefined) await security.liftExpiredSuspension(found.id)
+      const user = (await repository.findUserById(found.id)) ?? found
       if (user.status !== 'active') {
+        await recordSignIn(request, 'blocked', user.id, `status_${user.status}`, identifier)
         sendApiError(response, 403, 'ACCOUNT_INACTIVE', 'This account is not active.', request.requestId)
         return
       }
 
       await repository.resetLoginFailures(user.id)
       await repository.updateLastLogin(user.id)
+      await recordSignIn(request, 'success', user.id, undefined, identifier)
       await repository.insertAudit({
         actorUserId: user.id,
         action: 'auth.login',
@@ -251,7 +285,8 @@ export function createIdentityController(deps: IdentityControllerDeps) {
       }
 
       const session = await repository.findRefreshSessionByTokenHash(sha256Hex(refreshToken))
-      if (session === null) {
+      // Admin portal sessions renew only through /admin/auth/refresh.
+      if (session === null || session.surface !== 'web') {
         sendApiError(response, 401, 'INVALID_REFRESH_TOKEN', 'Invalid refresh token.', request.requestId)
         return
       }
@@ -621,49 +656,6 @@ export function createIdentityController(deps: IdentityControllerDeps) {
         return
       }
       response.status(200).json(publicProfileView(profile))
-    },
-
-    async forgotPassword(request: Request, response: Response) {
-      const body = (request.body ?? {}) as Record<string, unknown>
-      const identifier = optionalString(body.identifier ?? body.email, 320)
-
-      // Always return the same generic response to avoid account enumeration.
-      const genericOk = () => response.status(200).json({ status: 'ok' })
-
-      if (identifier === null || identifier === undefined) {
-        genericOk()
-        return
-      }
-
-      const user = await repository.findUserByIdentifier(identifier)
-      if (user !== null && user.status === 'active') {
-        const resetToken = generateOpaqueToken(32)
-        await repository.createPasswordResetToken({
-          userId: user.id,
-          tokenHash: sha256Hex(resetToken),
-          expiresAt: new Date(Date.now() + PASSWORD_RESET_TOKEN_TTL_MS),
-          ...requestMeta(request),
-        })
-        await repository.insertAudit({
-          actorUserId: user.id,
-          action: 'auth.password_reset_requested',
-          targetType: 'user',
-          targetId: user.id,
-        })
-        if (config.nodeEnv !== 'production') {
-          // DEV/TEST ONLY: no email/SMS provider is approved yet, so the reset
-          // token is surfaced here for local development. Never logged in
-          // production; delivery integration is a deferred item.
-          console.log(JSON.stringify({
-            event: 'password_reset_token_dev_only',
-            requestId: request.requestId,
-            userId: user.id,
-            reset_token: resetToken,
-            expires_in_seconds: PASSWORD_RESET_TOKEN_TTL_MS / 1000,
-          }))
-        }
-      }
-      genericOk()
     },
 
     async resetPassword(request: Request, response: Response) {

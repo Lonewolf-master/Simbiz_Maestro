@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { requireAuth, requirePermission, type AuthzService } from '../../platform/authz/authz.ts'
+import { requireAdminAuth, requireAuth, requirePermission, type AuthzService } from '../../platform/authz/authz.ts'
 import { PERMISSIONS } from '../../platform/authz/permissions.ts'
 import { createRateLimiter } from '../../platform/http/rate-limit.ts'
 import type { AnalyticsController } from './analytics.controller.ts'
@@ -29,7 +29,7 @@ export function createAnalyticsRouter(deps: AnalyticsRouterDeps) {
 
   const ingestLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 120 })
   const vendorAnalyticsGuard = [authGuard, requirePermission(authz, PERMISSIONS.analyticsOwnView)]
-  const adminAnalyticsGuard = [authGuard, requirePermission(authz, PERMISSIONS.adminAnalyticsView)]
+  const adminAnalyticsGuard = [requireAdminAuth(authz), requirePermission(authz, PERMISSIONS.adminAnalyticsView)]
 
   // Event ingestion (anonymous-capable; actor resolved opportunistically).
   router.post('/events/ingest', ingestLimiter('events-ingest'), controller.ingest)

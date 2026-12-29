@@ -5,24 +5,24 @@
  * category pills, and a filter panel (category, availability, price range)
  * that is a bottom sheet on phones/tablets and a sticky sidebar on desktop.
  * Every filter is mirrored in the URL so results are shareable and the back
- * button works. Results load page by page (infinite list with a real "Load
- * more" fallback).
+ * button works. Results are split into numbered pages (FR-0188); the page is
+ * in the URL too (`?page=`) and resets to 1 whenever a filter changes.
  *
- * Stores tab: the public store directory (popular / newest), paginated.
+ * Stores tab: the public store directory (popular / newest), numbered pages.
  *
  * With no query or filters, Explore leads with trending products and newly
  * opened stores so the page is never a blank grid.
  */
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Drawer } from '../../components/Modal.tsx'
 import { Icon } from '../../components/icons.tsx'
 import { EmptyBlock, ErrorBlock, ProductGridSkeleton, SectionHead } from '../../components/ui.tsx'
 import { qk } from '../../app/query.ts'
-import { useInfiniteFeed } from '../../app/use-infinite-feed.ts'
-import { InfiniteSentinel } from '../../app/infinite.tsx'
+import { usePagedList } from '../../app/use-paged-list.ts'
+import { PagedListFooter } from '../../components/PagedListFooter.tsx'
 import { listCategories, listCollection, listProducts, listStores, type ProductSort } from '../api.ts'
 import {
   AVAILABILITY_LABELS,
@@ -101,6 +101,7 @@ function FilterForm({
   onReset: () => void
 }) {
   const options = useMemo(() => flatten(categories.filter((category) => category.is_active)), [categories])
+  const ids = useId()
   return (
     <div className="filter-form">
       <label className="field">
@@ -115,8 +116,8 @@ function FilterForm({
         </select>
       </label>
 
-      <fieldset className="filter-form__group">
-        <legend className="field__label">Availability</legend>
+      <div className="filter-form__group" role="group" aria-labelledby={`${ids}-availability`}>
+        <span id={`${ids}-availability`} className="field__label">Availability</span>
         <div className="pill-row pill-row--wrap">
           <button type="button" className="pill" aria-pressed={filters.availability === ''} onClick={() => onChange({ availability: '' })}>Any</button>
           {AVAILABILITIES.map((value) => (
@@ -125,18 +126,18 @@ function FilterForm({
             </button>
           ))}
         </div>
-      </fieldset>
+      </div>
 
-      <fieldset className="filter-form__group">
-        <legend className="field__label">Price</legend>
+      <div className="filter-form__group" role="group" aria-labelledby={`${ids}-price`}>
+        <span id={`${ids}-price`} className="field__label">Price</span>
         <div className="filter-form__price">
           <input className="field__control" type="number" min={0} inputMode="numeric" placeholder="Min" aria-label="Minimum price" value={filters.minPrice} onChange={(event) => onChange({ minPrice: event.target.value })} />
           <span aria-hidden="true">–</span>
           <input className="field__control" type="number" min={0} inputMode="numeric" placeholder="Max" aria-label="Maximum price" value={filters.maxPrice} onChange={(event) => onChange({ maxPrice: event.target.value })} />
         </div>
-      </fieldset>
+      </div>
 
-      <button type="button" className="btn btn--ghost btn--sm" onClick={onReset}>
+      <button type="button" className="btn btn--secondary btn--md btn--block filter-form__reset" onClick={onReset}>
         <Icon name="refresh" size={16} /> Reset filters
       </button>
     </div>
@@ -151,12 +152,20 @@ function ActiveChip({ children, onRemove }: { children: ReactNode; onRemove: () 
   )
 }
 
+const PAGE_SIZE = 24
+
 function StoresTab() {
-  const [sort, setSort] = useState<'popular' | 'new'>('popular')
-  const stores = useInfiniteFeed<StoreListItem>({
+  const [sort, setSortState] = useState<'popular' | 'new'>('popular')
+  const anchor = useRef<HTMLDivElement>(null)
+  const stores = usePagedList<StoreListItem>({
     queryKey: [...qk.stores(sort), 'directory'],
-    fetchPage: (page) => listStores(sort, page, 24),
+    fetchPage: (page) => listStores(sort, page, PAGE_SIZE),
   })
+  const setSort = (next: 'popular' | 'new') => {
+    if (next === sort) return
+    setSortState(next)
+    stores.setPage(1)
+  }
   return (
     <section className="section" aria-label="Store directory">
       <div className="toolbar">
@@ -175,10 +184,20 @@ function StoresTab() {
         <EmptyBlock icon="store" title="No stores yet" body="Approved stores appear here as soon as they open." />
       ) : (
         <>
-          <div className="store-grid">
+          <div ref={anchor} className="store-grid paged-list" aria-busy={stores.isPlaceholderData || undefined}>
             {stores.items.map((store) => <StoreCard key={store.slug} store={store} />)}
           </div>
-          <InfiniteSentinel hasNextPage={stores.hasNextPage} isFetchingNextPage={stores.isFetchingNextPage} fetchNextPage={stores.fetchNextPage} />
+          <PagedListFooter
+            page={stores.page}
+            totalPages={stores.totalPages}
+            total={stores.total}
+            pageSize={stores.pageSize}
+            shown={stores.items.length}
+            noun="stores"
+            onChange={stores.setPage}
+            anchor={anchor}
+            busy={stores.isPlaceholderData}
+          />
         </>
       )}
     </section>
@@ -195,7 +214,13 @@ export function ExplorePage() {
   const maxPrice = useDebounced(filters.maxPrice, 500)
 
   // Mirror filters into the URL (replace, so typing does not flood history).
+  // The page number survives only while the filters are unchanged (first
+  // render, shared link); any filter change starts again at page 1.
+  const filterSignature = JSON.stringify([tab, debouncedQ, filters.category, filters.availability, minPrice, maxPrice, filters.sort])
+  const lastSignature = useRef(filterSignature)
   useEffect(() => {
+    const keepPage = lastSignature.current === filterSignature
+    lastSignature.current = filterSignature
     const next = new URLSearchParams()
     if (tab === 'stores') next.set('tab', 'stores')
     if (debouncedQ) next.set('q', debouncedQ)
@@ -204,8 +229,12 @@ export function ExplorePage() {
     if (minPrice) next.set('min_price', minPrice)
     if (maxPrice) next.set('max_price', maxPrice)
     if (filters.sort !== 'newest') next.set('sort', filters.sort)
-    setParams(next, { replace: true })
-  }, [tab, debouncedQ, filters.category, filters.availability, minPrice, maxPrice, filters.sort, setParams])
+    setParams((current) => {
+      const page = current.get('page')
+      if (keepPage && page !== null) next.set('page', page)
+      return next
+    }, { replace: true })
+  }, [filterSignature, tab, debouncedQ, filters.category, filters.availability, minPrice, maxPrice, filters.sort, setParams])
 
   const categories = useQuery({ queryKey: qk.categories, queryFn: listCategories, staleTime: 10 * 60_000 })
   const allCategories = useMemo(() => categories.data?.items ?? [], [categories.data])
@@ -225,9 +254,10 @@ export function ExplorePage() {
     sort: filters.sort,
   }), [debouncedQ, filters.category, filters.availability, minPrice, maxPrice, filters.sort])
 
-  const products = useInfiniteFeed<ProductListItem>({
+  const resultsAnchor = useRef<HTMLDivElement>(null)
+  const products = usePagedList<ProductListItem>({
     queryKey: qk.products(query),
-    fetchPage: (page) => listProducts({ ...query, page, limit: 24 }),
+    fetchPage: (page) => listProducts({ ...query, page, limit: PAGE_SIZE }),
     enabled: tab === 'products',
   })
 
@@ -245,10 +275,11 @@ export function ExplorePage() {
     const copy = new URLSearchParams(params)
     if (next === 'stores') copy.set('tab', 'stores')
     else copy.delete('tab')
+    copy.delete('page')
     setParams(copy, { replace: true })
   }
 
-  const total = products.data?.pages[0] && 'total' in products.data.pages[0] ? (products.data.pages[0] as { total: number }).total : undefined
+  const total = products.data !== undefined ? products.total : undefined
   const activeCount = [filters.category, filters.availability, filters.minPrice, filters.maxPrice].filter(Boolean).length
   const filterForm = <FilterForm filters={filters} categories={allCategories} onChange={patch} onReset={reset} />
 
@@ -352,9 +383,20 @@ export function ExplorePage() {
                 />
               ) : (
                 <>
-                  <ProductGrid items={products.items} />
-                  <InfiniteSentinel hasNextPage={products.hasNextPage} isFetchingNextPage={products.isFetchingNextPage} fetchNextPage={products.fetchNextPage} />
-                  {!products.hasNextPage ? <p className="end-note">You’ve reached the end.</p> : null}
+                  <div ref={resultsAnchor} className="paged-list" aria-busy={products.isPlaceholderData || undefined}>
+                    <ProductGrid items={products.items} />
+                  </div>
+                  <PagedListFooter
+                    page={products.page}
+                    totalPages={products.totalPages}
+                    total={products.total}
+                    pageSize={products.pageSize}
+                    shown={products.items.length}
+                    noun="products"
+                    onChange={products.setPage}
+                    anchor={resultsAnchor}
+                    busy={products.isPlaceholderData}
+                  />
                 </>
               )}
             </section>

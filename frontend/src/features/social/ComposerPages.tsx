@@ -17,6 +17,7 @@ import { Avatar } from '../../components/ui.tsx'
 import { useToast } from '../../components/toast-context.ts'
 import { ApiError } from '../../app/api.ts'
 import { useVendor } from '../../app/vendor-context.ts'
+import { useCanOpenStore } from '../../app/auth-context.ts'
 import { qk, queryClient } from '../../app/query.ts'
 import { createVendorPost } from '../api.ts'
 import { STATUS_BACKGROUNDS, type PostPlacement, type StatusBackground } from '../types.ts'
@@ -60,6 +61,7 @@ function ComposerFrame({
 function StoreGate({ title }: { title: string }) {
   const navigate = useNavigate()
   const vendor = useVendor()
+  const canOpen = useCanOpenStore()
   return (
     <ComposerFrame title={title} onClose={() => navigate(-1)}>
       <div className="composer__gate">
@@ -68,7 +70,9 @@ function StoreGate({ title }: { title: string }) {
         {vendor.status !== 'loading' ? (
           <>
             <p>SiMBBiZ is a marketplace: products, posts and statuses are published by stores so shoppers always know who they are buying from.</p>
-            <Link to="/vendor/onboarding" className="btn btn--primary btn--md">Open your store</Link>
+            {canOpen
+              ? <Link to="/vendor/onboarding" className="btn btn--primary btn--md">Open your store</Link>
+              : <p className="muted">Ambassador accounts can’t open a store.</p>}
           </>
         ) : null}
       </div>

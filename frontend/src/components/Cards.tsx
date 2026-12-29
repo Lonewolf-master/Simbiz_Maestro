@@ -54,7 +54,7 @@ export function Avatar({ name, src, size = 40 }: AvatarProps) {
 export function MediaPlaceholder({ icon = 'package', label }: { icon?: IconName; label?: string }) {
   return (
     <div className="card__media" role="img" aria-label={label ?? 'Image placeholder'}>
-      <Icon name={icon} size={40} strokeWidth={1.4} />
+      <Icon name={icon} size={40} />
     </div>
   )
 }
@@ -82,7 +82,7 @@ export function ProductCard({ title, price, storeName, rating, ratingCount, badg
         {showImage ? (
           <img src={imageSrc} alt="" loading="lazy" onError={() => setImageFailed(true)} />
         ) : (
-          <Icon name="package" size={40} strokeWidth={1.4} />
+          <Icon name="package" size={40} />
         )}
         {badges ? <div className="card__badge-row">{badges}</div> : null}
       </div>

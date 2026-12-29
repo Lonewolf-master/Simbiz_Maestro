@@ -1,5 +1,11 @@
 export type NodeEnv = 'development' | 'test' | 'production'
 
+import { existsSync } from 'node:fs'
+import type { WhatsAppSettings } from '../messaging/whatsapp.ts'
+
+/** Development convenience: the key file kept (git-ignored) next to the backend. */
+const DEV_FIREBASE_SERVICE_ACCOUNT = 'firebase-admin/firebaseConfig.json'
+
 export interface AppConfig {
   nodeEnv: NodeEnv
   port: number
@@ -35,6 +41,67 @@ export interface AppConfig {
    * outside production; set API_DOCS_ENABLED=true/false to override.
    */
   apiDocsEnabled: boolean
+  /**
+   * Browser origins allowed to call the API from another site (CORS), from
+   * CORS_ALLOWED_ORIGINS, comma-separated: for example an ngrok tunnel URL.
+   * Exact origins only (scheme, host and optional port). Empty by default:
+   * the web app reaches the API on its own origin through the Vite proxy.
+   */
+  corsAllowedOrigins: string[]
+  /**
+   * CORS_ALLOW_NGROK=true (development only): also allow the ngrok tunnels
+   * live on this machine, read from the local ngrok agent, so a tunnel URL
+   * that changes on every ngrok restart needs no configuration (DEC-0038).
+   */
+  corsAllowNgrok: boolean
+  /** Local ngrok agent API (NGROK_API_URL), default http://127.0.0.1:4040. */
+  ngrokApiUrl: string
+  /**
+   * TRUST_PROXY=loopback: take the client address from X-Forwarded-For when
+   * the request comes from this machine (the Vite proxy or an ngrok agent),
+   * so rate limits apply per visitor instead of to everyone at once.
+   */
+  trustProxy?: 'loopback'
+  /**
+   * AUTH_CODE_PEPPER: server-side key for the HMAC of one-time codes, MFA
+   * recovery codes and sign-in identifiers. Required in production; a labelled
+   * development fallback is used otherwise (see platform/security/keys.ts).
+   */
+  authCodePepper?: string
+  /** MFA_ENCRYPTION_KEY: 32 bytes (base64 or 64 hex characters) sealing authenticator secrets. */
+  mfaEncryptionKey?: Buffer
+  /** Admin portal access-token lifetime (ADMIN_ACCESS_TOKEN_TTL, default 600 s). */
+  adminAccessTokenTtlSeconds: number
+  /** Absolute admin session length (ADMIN_SESSION_MAX_SECONDS, default 8 h). */
+  adminSessionMaxSeconds: number
+  /** Admin portal idle timeout (ADMIN_IDLE_TIMEOUT_SECONDS, default 30 min). */
+  adminIdleTimeoutSeconds: number
+  /**
+   * ADMIN_MFA_REQUIRED: when true, every portal account must set up the
+   * authenticator app at sign-in. Default false (DEC-0046): staff sign in with
+   * email and password and may turn the app on in the Security page. Anyone who
+   * has turned it on always needs a code.
+   */
+  adminMfaRequired: boolean
+  /**
+   * EMAIL_DELIVERY: how account emails (activation and reset codes) are sent.
+   * 'log' writes them to the server log (development and test only);
+   * 'disabled' sends nothing and features that need email refuse politely.
+   * No email provider is connected yet.
+   */
+  emailDelivery: 'log' | 'disabled'
+  /**
+   * WhatsApp Cloud API for one-time codes and its delivery-status webhook
+   * (DEC-0042). Present only when every required WHATSAPP_* value is set;
+   * otherwise the WhatsApp channel stays off.
+   */
+  whatsapp?: WhatsAppSettings
+  /**
+   * FIREBASE_SERVICE_ACCOUNT_PATH: Firebase service-account key used to verify
+   * Google sign-in tokens (DEC-0043). Without it Google sign-in answers 503.
+   * In development only, firebase-admin/firebaseConfig.json is used when present.
+   */
+  firebaseServiceAccountPath?: string
 }
 
 export type Environment = Record<string, string | undefined>
@@ -151,6 +218,116 @@ function parseBooleanFlag(name: string, raw: string | undefined, errors: string[
   return undefined
 }
 
+function parseCorsOrigins(raw: string | undefined, errors: string[]): string[] {
+  if (raw === undefined || raw.trim() === '') {
+    return []
+  }
+
+  const origins: string[] = []
+  for (const entry of raw.split(',')) {
+    const value = entry.trim()
+    if (value === '') continue
+    let url: URL
+    try {
+      url = new URL(value)
+    } catch {
+      errors.push(`CORS_ALLOWED_ORIGINS entry "${value}" is not a valid URL.`)
+      continue
+    }
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.pathname !== '/' || url.search !== '' || url.hash !== '') {
+      errors.push(`CORS_ALLOWED_ORIGINS entry "${value}" must be an origin such as https://example.ngrok-free.app (no path).`)
+      continue
+    }
+    if (!origins.includes(url.origin)) origins.push(url.origin)
+  }
+  return origins
+}
+
+const DEFAULT_NGROK_API_URL = 'http://127.0.0.1:4040'
+
+function parseNgrokApiUrl(raw: string | undefined, errors: string[]): string {
+  if (raw === undefined || raw.trim() === '') {
+    return DEFAULT_NGROK_API_URL
+  }
+  try {
+    const url = new URL(raw.trim())
+    if (url.protocol === 'http:' || url.protocol === 'https:') return url.origin
+  } catch {
+    // Reported below.
+  }
+  errors.push('NGROK_API_URL must be an http(s) URL such as http://127.0.0.1:4040.')
+  return DEFAULT_NGROK_API_URL
+}
+
+function parseTrustProxy(raw: string | undefined, errors: string[]): AppConfig['trustProxy'] {
+  if (raw === undefined || raw.trim() === '' || raw.trim().toLowerCase() === 'false') {
+    return undefined
+  }
+  if (raw.trim().toLowerCase() === 'loopback') {
+    return 'loopback'
+  }
+
+  errors.push("TRUST_PROXY must be 'loopback' or 'false'.")
+  return undefined
+}
+
+function parseEncryptionKey(raw: string | undefined, errors: string[]): Buffer | undefined {
+  if (raw === undefined || raw.trim() === '') return undefined
+  const value = raw.trim()
+  const key = /^[0-9a-fA-F]{64}$/.test(value) ? Buffer.from(value, 'hex') : Buffer.from(value, 'base64')
+  if (key.length !== 32) {
+    errors.push('MFA_ENCRYPTION_KEY must be 32 bytes: 64 hex characters or base64 of 32 bytes.')
+    return undefined
+  }
+  return key
+}
+
+function parseEmailDelivery(raw: string | undefined, nodeEnv: string, errors: string[]): 'log' | 'disabled' {
+  if (raw === undefined || raw.trim() === '') return nodeEnv === 'production' ? 'disabled' : 'log'
+  const value = raw.trim().toLowerCase()
+  if (value === 'log' || value === 'disabled') return value
+  errors.push("EMAIL_DELIVERY must be 'log' or 'disabled'.")
+  return 'disabled'
+}
+
+const WHATSAPP_REQUIRED = [
+  'WHATSAPP_ACCESS_TOKEN',
+  'WHATSAPP_PHONE_NUMBER_ID',
+  'WHATSAPP_APP_SECRET',
+  'WHATSAPP_WEBHOOK_VERIFY_TOKEN',
+  'WHATSAPP_OTP_TEMPLATE',
+] as const
+
+/** All-or-nothing: a partial WhatsApp setup is a configuration error, not a silent off switch. */
+function parseWhatsApp(environment: Environment, errors: string[]): WhatsAppSettings | undefined {
+  const values = Object.fromEntries(WHATSAPP_REQUIRED.map((name) => [name, environment[name]?.trim() ?? ''])) as Record<typeof WHATSAPP_REQUIRED[number], string>
+  const missing = WHATSAPP_REQUIRED.filter((name) => values[name] === '')
+  if (missing.length === WHATSAPP_REQUIRED.length) return undefined
+  if (missing.length > 0) {
+    errors.push(`WhatsApp is partly configured; also set ${missing.join(', ')} (or clear every WHATSAPP_* value).`)
+    return undefined
+  }
+  const language = environment.WHATSAPP_TEMPLATE_LANGUAGE?.trim() || 'en'
+  const graphVersion = environment.WHATSAPP_GRAPH_VERSION?.trim() || 'v23.0'
+  const before = errors.length
+  if (!/^\d{5,32}$/.test(values.WHATSAPP_PHONE_NUMBER_ID)) errors.push('WHATSAPP_PHONE_NUMBER_ID must be the numeric phone number ID from Meta.')
+  if (!/^[a-z0-9_]{1,512}$/.test(values.WHATSAPP_OTP_TEMPLATE)) errors.push('WHATSAPP_OTP_TEMPLATE must be a template name (lowercase letters, digits, underscores).')
+  if (!/^[a-z]{2,3}(_[A-Z]{2})?$/.test(language)) errors.push('WHATSAPP_TEMPLATE_LANGUAGE must be a template language code such as en or en_US.')
+  if (!/^v\d{1,3}\.\d{1,2}$/.test(graphVersion)) errors.push('WHATSAPP_GRAPH_VERSION must look like v23.0.')
+  if (values.WHATSAPP_WEBHOOK_VERIFY_TOKEN.length < 16) errors.push('WHATSAPP_WEBHOOK_VERIFY_TOKEN must be at least 16 characters.')
+  if (values.WHATSAPP_APP_SECRET.length < 16) errors.push('WHATSAPP_APP_SECRET looks too short; copy the App Secret from the Meta app settings.')
+  if (errors.length > before) return undefined
+  return {
+    accessToken: values.WHATSAPP_ACCESS_TOKEN,
+    phoneNumberId: values.WHATSAPP_PHONE_NUMBER_ID,
+    appSecret: values.WHATSAPP_APP_SECRET,
+    verifyToken: values.WHATSAPP_WEBHOOK_VERIFY_TOKEN,
+    otpTemplate: values.WHATSAPP_OTP_TEMPLATE,
+    templateLanguage: language,
+    graphVersion,
+  }
+}
+
 function optionalString(name: string, raw: string | undefined): string | undefined {
   const value = raw?.trim()
   return value === undefined || value === '' ? undefined : value
@@ -186,6 +363,17 @@ export function loadConfig(environment: Environment = process.env): AppConfig {
   }
 
   const apiDocsEnabledFlag = parseBooleanFlag('API_DOCS_ENABLED', environment.API_DOCS_ENABLED, errors)
+  const corsAllowedOrigins = parseCorsOrigins(environment.CORS_ALLOWED_ORIGINS, errors)
+  const trustProxy = parseTrustProxy(environment.TRUST_PROXY, errors)
+  const corsAllowNgrok = parseBooleanFlag('CORS_ALLOW_NGROK', environment.CORS_ALLOW_NGROK, errors) ?? false
+  const ngrokApiUrl = parseNgrokApiUrl(environment.NGROK_API_URL, errors)
+  const mfaEncryptionKey = parseEncryptionKey(environment.MFA_ENCRYPTION_KEY, errors)
+  const adminAccessTokenTtlSeconds = parseTtlSeconds('ADMIN_ACCESS_TOKEN_TTL', environment.ADMIN_ACCESS_TOKEN_TTL, errors)
+  const adminSessionMaxSeconds = parseTtlSeconds('ADMIN_SESSION_MAX_SECONDS', environment.ADMIN_SESSION_MAX_SECONDS, errors)
+  const adminIdleTimeoutSeconds = parseTtlSeconds('ADMIN_IDLE_TIMEOUT_SECONDS', environment.ADMIN_IDLE_TIMEOUT_SECONDS, errors)
+  const adminMfaRequired = parseBooleanFlag('ADMIN_MFA_REQUIRED', environment.ADMIN_MFA_REQUIRED, errors)
+  const emailDelivery = parseEmailDelivery(environment.EMAIL_DELIVERY, rawNodeEnv, errors)
+  const whatsapp = parseWhatsApp(environment, errors)
 
   if (errors.length > 0) {
     throw new Error(`Invalid configuration: ${errors.join(' ')}`)
@@ -198,7 +386,23 @@ export function loadConfig(environment: Environment = process.env): AppConfig {
     databaseUrl: databaseUrl ?? '',
     // Docs surface is a development convenience; production must opt in.
     apiDocsEnabled: apiDocsEnabledFlag ?? nodeEnv !== 'production',
+    corsAllowedOrigins,
+    corsAllowNgrok,
+    ngrokApiUrl,
+    adminAccessTokenTtlSeconds: adminAccessTokenTtlSeconds ?? 600,
+    adminSessionMaxSeconds: adminSessionMaxSeconds ?? 8 * 60 * 60,
+    adminIdleTimeoutSeconds: adminIdleTimeoutSeconds ?? 30 * 60,
+    adminMfaRequired: adminMfaRequired ?? false,
+    emailDelivery,
   }
+  if (mfaEncryptionKey !== undefined) config.mfaEncryptionKey = mfaEncryptionKey
+  const authCodePepper = optionalString('AUTH_CODE_PEPPER', environment.AUTH_CODE_PEPPER)
+  if (authCodePepper !== undefined) config.authCodePepper = authCodePepper
+  if (trustProxy !== undefined) config.trustProxy = trustProxy
+  if (whatsapp !== undefined) config.whatsapp = whatsapp
+  const firebaseServiceAccountPath = optionalString('FIREBASE_SERVICE_ACCOUNT_PATH', environment.FIREBASE_SERVICE_ACCOUNT_PATH)
+    ?? (nodeEnv === 'development' && existsSync(DEV_FIREBASE_SERVICE_ACCOUNT) ? DEV_FIREBASE_SERVICE_ACCOUNT : undefined)
+  if (firebaseServiceAccountPath !== undefined) config.firebaseServiceAccountPath = firebaseServiceAccountPath
 
   const jwtSecret = optionalString('JWT_SECRET', environment.JWT_SECRET)
   if (jwtSecret !== undefined) config.jwtSecret = jwtSecret
@@ -220,6 +424,16 @@ export function loadConfig(environment: Environment = process.env): AppConfig {
 
   if (environment.MEDIA_AUTO_APPROVE?.trim().toLowerCase() === 'true') {
     config.mediaAutoApprove = true
+  }
+
+  // Email codes must never be written to production logs.
+  if (config.nodeEnv === 'production' && config.emailDelivery === 'log') {
+    throw new Error("Invalid configuration: EMAIL_DELIVERY=log is not allowed when NODE_ENV=production.")
+  }
+
+  // Tunnels are a testing aid; production lists its origins explicitly.
+  if (config.nodeEnv === 'production' && config.corsAllowNgrok) {
+    throw new Error('Invalid configuration: CORS_ALLOW_NGROK is not allowed when NODE_ENV=production.')
   }
 
   // Hard safety rule: the mock provider stores no real binaries and fabricates

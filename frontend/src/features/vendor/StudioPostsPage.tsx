@@ -4,18 +4,20 @@
  * hide, show and delete controls. Paginated.
  */
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation } from '@tanstack/react-query'
 import { Icon } from '../../components/icons.tsx'
+import { LazyVideo } from '../../components/LazyVideo.tsx'
 import { EmptyBlock, ErrorBlock } from '../../components/ui.tsx'
 import { compactNumber, timeAgo } from '../../components/format.ts'
 import { useToast } from '../../components/toast-context.ts'
 import { useVendor } from '../../app/vendor-context.ts'
 import { qk, queryClient } from '../../app/query.ts'
-import { useInfiniteFeed } from '../../app/use-infinite-feed.ts'
-import { InfiniteSentinel } from '../../app/infinite.tsx'
-import { deleteVendorPost, listVendorPosts, setVendorPostStatus } from '../api.ts'
+import { usePagedList } from '../../app/use-paged-list.ts'
+import { PagedListFooter } from '../../components/PagedListFooter.tsx'
+import { ApiError } from '../../app/api.ts'
+import { deleteVendorPost, listVendorPosts, repostVendorStatus, setVendorPostStatus } from '../api.ts'
 import { PLACEMENT_LABELS, type Post, type PostPlacement } from '../types.ts'
 
 const FILTERS: { value: PostPlacement | ''; label: string }[] = [
@@ -43,6 +45,11 @@ function PostRow({ post, storeId }: { post: Post; storeId: string }) {
     onSuccess: (_data, next) => { refresh(); toast(next === 'hidden' ? 'Post hidden from shoppers.' : 'Post visible again.', 'success') },
     onError: () => toast('Could not change visibility.', 'error'),
   })
+  const repost = useMutation({
+    mutationFn: () => repostVendorStatus(storeId, post.id),
+    onSuccess: () => { refresh(); toast('Status reposted. It is live for the next 24 hours.', 'success') },
+    onError: (error) => toast(error instanceof ApiError ? error.message : 'Could not repost the status.', 'error'),
+  })
   const remove = useMutation({
     mutationFn: () => deleteVendorPost(storeId, post.id),
     onSuccess: () => { refresh(); toast('Post deleted.', 'success') },
@@ -52,7 +59,7 @@ function PostRow({ post, storeId }: { post: Post; storeId: string }) {
   return (
     <li className="studio-post">
       <span className={`studio-post__media${media ? '' : ` status-bg--${post.background ?? 'graphite'}`}`}>
-        {media?.kind === 'video' ? <video src={media.secure_url} muted preload="metadata" /> : media ? <img src={media.secure_url} alt="" loading="lazy" /> : <span className="studio-post__text">{post.body.slice(0, 60)}</span>}
+        {media?.kind === 'video' ? <LazyVideo src={media.secure_url} muted preload="metadata" /> : media ? <img src={media.secure_url} alt="" loading="lazy" /> : <span className="studio-post__text">{post.body.slice(0, 60)}</span>}
         {media?.kind === 'video' ? <span className="upload-tile__kind"><Icon name="video" size={12} /></span> : null}
       </span>
       <div className="studio-post__main">
@@ -70,6 +77,17 @@ function PostRow({ post, storeId }: { post: Post; storeId: string }) {
         </p>
       </div>
       <div className="studio-post__actions">
+        {expired ? (
+          <button
+            type="button"
+            className="btn btn--primary btn--sm"
+            disabled={repost.isPending}
+            onClick={() => repost.mutate()}
+            title="Share this status again for 24 hours"
+          >
+            <Icon name="refresh" size={14} /> {repost.isPending ? 'Reposting…' : 'Repost'}
+          </button>
+        ) : null}
         <button
           type="button"
           className="btn btn--secondary btn--sm"
@@ -96,12 +114,18 @@ export function StudioPostsPage() {
   const vendor = useVendor()
   const store = vendor.activeStore
   const storeId = store?.id ?? ''
-  const [filter, setFilter] = useState<PostPlacement | ''>('')
-  const feed = useInfiniteFeed<Post>({
+  const [filter, setFilterState] = useState<PostPlacement | ''>('')
+  const anchor = useRef<HTMLUListElement>(null)
+  const feed = usePagedList<Post>({
     queryKey: qk.vendorPosts(storeId, filter || undefined),
     fetchPage: (page) => listVendorPosts(storeId, page, 12, filter ? { placement: filter } : {}),
     enabled: storeId !== '',
   })
+  const setFilter = (next: PostPlacement | '') => {
+    if (next === filter) return
+    setFilterState(next)
+    feed.setPage(1)
+  }
 
   return (
     <div className="studio-page">
@@ -133,11 +157,25 @@ export function StudioPostsPage() {
         ) : feed.items.length === 0 ? (
           <EmptyBlock icon="megaphone" title="Nothing posted yet" body="Share new arrivals, offers or behind-the-scenes moments. Followers see them in Updates." action={<Link to="/create/post" className="btn btn--primary btn--sm">Create a post</Link>} />
         ) : (
-          <ul className="studio-posts">
+          <ul ref={anchor} className="studio-posts paged-list" aria-busy={feed.isPlaceholderData || undefined}>
             {feed.items.map((post) => <PostRow key={post.id} post={post} storeId={storeId} />)}
           </ul>
         )}
-        <InfiniteSentinel hasNextPage={feed.hasNextPage} isFetchingNextPage={feed.isFetchingNextPage} fetchNextPage={feed.fetchNextPage} />
+        {feed.items.length > 0 ? (
+          <div className="studio-card__pager">
+            <PagedListFooter
+              page={feed.page}
+              totalPages={feed.totalPages}
+              total={feed.total}
+              pageSize={feed.pageSize}
+              shown={feed.items.length}
+              noun="posts"
+              onChange={feed.setPage}
+              anchor={anchor}
+              busy={feed.isPlaceholderData}
+            />
+          </div>
+        ) : null}
       </section>
     </div>
   )

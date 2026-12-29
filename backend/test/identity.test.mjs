@@ -280,26 +280,33 @@ dbTest('deactivate revokes sessions and blocks further access', async () => {
 dbTest('forgot/reset password flow resets credentials and revokes sessions', async () => {
   const { tokens, email } = await registerAndLogin()
 
-  // Capture the dev-only reset token from structured logs.
+  // EMAIL_DELIVERY=log (test default): capture the 8-digit code from the
+  // dev-only email log line. The code is sent just after the reply.
   const lines = []
   const originalLog = console.log
   console.log = (...args) => { lines.push(args.join(' ')) }
   let forgot
+  let emailLine
   try {
     forgot = await api('POST', '/api/v1/auth/forgot-password', { body: { identifier: email } })
+    for (let waited = 0; waited < 2000 && emailLine === undefined; waited += 25) {
+      await new Promise((resolve) => setTimeout(resolve, 25))
+      emailLine = lines
+        .map((line) => { try { return JSON.parse(line) } catch { return null } })
+        .find((entry) => entry?.event === 'email_dev_only' && entry.to === email)
+    }
   } finally {
-    await new Promise((resolve) => setTimeout(resolve, 25))
     console.log = originalLog
   }
   assert.equal(forgot.status, 200)
-  assert.deepEqual(forgot.body, { status: 'ok' })
+  assert.equal(forgot.body.status, 'ok')
+  assert.ok(emailLine, 'expected a dev-only email log entry')
+  const code = /\b(\d{8})\b/.exec(emailLine.text)?.[1]
+  assert.ok(code, 'the email carries an 8-digit code')
 
-  const resetLine = lines
-    .map((line) => { try { return JSON.parse(line) } catch { return null } })
-    .find((entry) => entry?.event === 'password_reset_token_dev_only')
-  assert.ok(resetLine, 'expected a dev-only reset token log entry')
-  const resetToken = resetLine.reset_token
-  assert.ok(typeof resetToken === 'string' && resetToken.length > 20)
+  const verified = await api('POST', '/api/v1/auth/reset-password/verify', { body: { identifier: email, code } })
+  assert.equal(verified.status, 200, JSON.stringify(verified.body))
+  const resetToken = verified.body.reset_token
 
   // Old session must die after reset.
   const reset = await api('POST', '/api/v1/auth/reset-password', {

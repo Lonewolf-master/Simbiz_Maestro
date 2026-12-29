@@ -24,7 +24,7 @@ export function RatingStars({ value = 0, count, size = 16, onChange, label }: Ra
       {stars.map((star) => {
         const filled = star <= Math.round(display)
         const icon = (
-          <Icon name="star" size={size} fill={filled ? 'currentColor' : 'none'} />
+          <Icon name="star" size={size} filled={filled} />
         )
         if (!interactive) {
           return (

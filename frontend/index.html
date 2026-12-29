@@ -14,8 +14,8 @@
       // Apply saved display preferences before first paint to avoid a flash.
       (function () {
         var root = document.documentElement;
-        var themes = ['midnight', 'light', 'fox', 'graphite', 'ocean', 'rose'];
-        var colors = { midnight: '#07070a', light: '#f6f6f8', fox: '#f2f0e4', graphite: '#111113', ocean: '#060b14', rose: '#0d080a' };
+        var themes = ['midnight', 'light', 'fox', 'graphite', 'ocean', 'rose', 'clarity-light', 'clarity-dark'];
+        var colors = { midnight: '#07070a', light: '#f6f6f8', fox: '#f2f0e4', graphite: '#111113', ocean: '#060b14', rose: '#0d080a', 'clarity-light': '#ffffff', 'clarity-dark': '#131314' };
         var prefs = {};
         try {
           prefs = JSON.parse(localStorage.getItem('simbiz-prefs') || '{}') || {};
@@ -23,8 +23,10 @@
         } catch (e) { prefs = {}; }
         var theme = themes.indexOf(prefs.theme) >= 0 ? prefs.theme : 'midnight';
         root.dataset.theme = theme;
+        root.dataset.tone = ['light', 'fox', 'clarity-light'].indexOf(theme) >= 0 ? 'light' : 'dark';
         root.dataset.textScale = prefs.textScale === 'large' || prefs.textScale === 'larger' ? prefs.textScale : 'default';
         root.dataset.reduceMotion = prefs.reduceMotion === true ? 'true' : 'false';
+        root.dataset.sidebar = prefs.sidebarCollapsed === true ? 'collapsed' : 'expanded';
         var meta = document.querySelector('meta[name="theme-color"]');
         if (meta) meta.setAttribute('content', colors[theme]);
       })();

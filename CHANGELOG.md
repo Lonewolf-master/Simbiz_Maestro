@@ -4,6 +4,109 @@ This file summarizes workspace changes. Detailed historical project delivery not
 [`docs/08-delivery/CHANGELOG.md`](./docs/08-delivery/CHANGELOG.md). Entries here describe repository changes only;
 they do not imply product approval or tester acceptance.
 
+## 2026-12-29 — Google sign-in: the 502 explained, clearer errors, end-to-end tests
+
+Follows the product owner's report that Google sign-in closed with "502, resource not found" (FR-0200, FR-0201; DEC-0043 unchanged).
+
+- **Cause.** The 502 came from the Vite dev proxy, not from the Google endpoints. The API was not running at the time: the dev database has no record of any real Google attempt, and the API process had been restarted only later. `node --watch` does not restart a crashed API until a file changes. Checked against the real setup: the Firebase service account works, Google's signing keys can be fetched, the web and server Firebase projects match, the dev database is migrated, and the endpoint answers through the dev proxy and the ngrok tunnel.
+- **Clearer errors.** When the API is down, the dev proxy of both apps now answers `503 API_UNREACHABLE` with a readable message, and prints a hint in the terminal, instead of a bare 502 (`tooling/vite/api-proxy.ts`). The web app and the portal show "The SiMBBiZ server can’t be reached right now" for 502/503/504 answers without a body, and the web app says "Couldn’t reach SiMBBiZ" when the connection fails outright.
+- **Server log.** A rejected Google token now logs Firebase's error code (never the token), so a wrong project, a clock problem or an outage can be told apart. Firebase's own internal and quota errors now answer 503 "Google sign-in is not available right now" instead of 401.
+- **Tests.** New `backend/test/google-firebase.test.mjs`, which runs the real firebase-admin verifier against a local stand-in for the Firebase Auth emulator, so nothing reaches Google. Covered: a valid token; wrong project, disabled, revoked and deleted users; non-Google providers; old sign-ins; Firebase errors and dropped connections; and through the API, sign-in without an account (404), sign-up with the second-device check (202 → approve → 201), sign-up on one device only, sign-in after sign-up (200), linking to an existing password account, and outage (503). Backend suite: 167 of 167 pass.
+
+## 2026-12-29 — Google Sans in the web app, pill Follow buttons, Explore filter layout
+
+Follows the product owner's request of the same day (DEC-0050; NFR-0088; FR-0161 and FR-0202 amended).
+
+- **Font.** The web app now uses Google Sans (OFL 1.1), set once in the shared theme so the web app and the portal match. Sizes and weights are unchanged; Geist is removed.
+- **Follow button.** The Follow, Following and "Your store" buttons on Home store tiles are fully rounded pills.
+- **Explore filters.** Category, Availability and Price now share one left edge and the same label-to-control spacing (the Availability and Price headings had been 2 px off). Reset filters is a full-width button at the foot of the panel, above "Show results" on phones.
+
+## 2026-12-29 — Google Material look for the admin portal, bright and dark mode
+
+Follows the product owner's request for a Google-style portal (DEC-0049; FR-0203, NFR-0087). The specific font, icon style, colours, motion values and mode names are Proposed.
+
+- **Material look in every theme.** Flat sidebar and top bar (the bar tints on scroll), Gmail-style navigation pills, 40 px pill buttons with hover and press layers and a ripple, round icon buttons, chips for badges, filled 48 px fields, M3 switches, segmented controls with a check mark, plain table headers and borderless cards.
+- **Icons and font.** The portal now uses Material Symbols **Outlined**, filled when selected (`@simbiz/ui-theme/icons-outlined`, same icon names), and Google Sans (OFL 1.1) instead of Geist. Neither app ever used lucide-react: the web app keeps Material Symbols Rounded.
+- **Sign-in.** Borderless and centred, without the panel and glow, like the web app's sign-in.
+- **Dialogs and notices.** Rounder dialogs that animate in and out, and snackbars at the bottom left.
+- **Motion.** Material easing for page entry, the drawer, menus, dialogs, snackbars and charts; all of it is off when the device asks for reduced motion.
+- **Layout.** Appearance and My account now line up with the other pages; Overview tiles no longer break "(24 h)"; on phones the top bar shows the logo and the avatar only (the name had been squeezing the bar).
+- **Bright and dark mode.** Appearance has Bright, Dark and Match device. Match device follows the device setting live. The colour themes remain below.
+- **Flag.** The Appearance subtitle mentions "Google's Material colours". Using the brand name in the UI is Proposed.
+
+## 2026-12-29 — Portal password sign-in, portal over ngrok, shared wordmark, Home store tiles
+
+Follows the product owner's second request of the day (DEC-0046 to DEC-0048; FR-0202; NFR-0079 and NFR-0084 amended).
+
+- **Password sign-in for the portal.** Staff without an authenticator app now sign in with email and password. They can turn the app on from the Security page ("Your two-step sign-in"): current password, scan the QR code, enter a code, save 10 recovery codes. Once on, every sign-in needs a code. New endpoints `POST /admin/auth/mfa/setup` and `/admin/auth/mfa/setup/confirm`. `ADMIN_MFA_REQUIRED=true` makes the app mandatory again (default `false`). This departs from SRS NFR-SEC-003 at the product owner's request; flagged in DEC-0046.
+- **Portal through ngrok.** `ngrok http 5174` works with no URL in any file: the portal accepts localhost and the tunnels live on this machine, like the web app. The shared plugin moved to `tooling/vite/ngrok-access.ts`. Both apps' dev proxies read `SIMBIZ_API_PROXY_TARGET`.
+- **Portal logo.** The portal uses the web app's SiMBBiZ wordmark (now in `@simbiz/ui-theme/wordmark`) with an "ADMIN" tag styled like the Studio tag, in the sidebar, sign-in and loading screens.
+- **Home store tiles.** Popular stores on Home are centred tiles: round logo, bold name, @handle and a full-width Follow button (Following, sign-in for guests, "Your store" for owners). Explore keeps the directory card. The web app's store list type now carries the store `id` the API already sent.
+- **Tests.** Two new portal sign-in tests (password-only sign-in, set-up with password and code, set-up lockout) and a config test; the earlier portal tests run with `ADMIN_MFA_REQUIRED=true`.
+
+## 2026-12-29 — Admin portal, staff and ambassador accounts, 8-digit codes, WhatsApp, Google sign-in, light glass
+
+Follows the product owner's request "Admin portal [complete build-up] and frontend enhancements" and their answers of the same day (DEC-0040 to DEC-0045; FR-0192 to FR-0201, NFR-0082 to NFR-0086). Items marked Proposed in the decision log still need approval.
+
+- **Admin portal.** A separate app in `admin/` (dev server on port 5174) with a sign-in screen only. Only Super Admins and Admins can sign in. Every portal account uses an authenticator app (6-digit TOTP, enrolled at first sign-in, 10 recovery codes). Sessions: 10-minute access token kept in memory, rotating refresh cookie (`simbiz_admin_rt`, HttpOnly, SameSite=Strict) with reuse detection, 8-hour limit and 30-minute idle timeout (values Proposed).
+- **Portal pages.** Overview and Analytics with high-definition charts (accounts, engagement, content, catalogue; table view for every chart); Accounts with activity, sign-ins and sessions, and actions to suspend, reactivate, unlock or sign out everywhere; Audit log with filters; Stores, Categories (moved here from the web app), Reports, Media and Settings; Register staff (Super Admin only); Appearance with the web app's eight themes, shared through `packages/ui-theme`.
+- **Staff and ambassador accounts.** Only the Super Admin creates Admin and Ambassador accounts. The new account gets an 8-digit activation code by email (valid 24 hours) and must set its own password before first use; the Super Admin sees a confirmation. Ambassadors use the web app with every feature except opening a store; their own features show "Coming soon".
+- **8-digit codes.** Forgot password in the web app and the portal: choose email or WhatsApp, enter the code, set a new password. Codes come from a cryptographic source, are stored only as keyed hashes, last 10 minutes, allow 5 attempts, and have a 60-second resend timer and hourly and daily caps. The answer is the same whether or not an account exists.
+- **WhatsApp.** Codes are sent as an approved authentication template through the WhatsApp Cloud API. New webhook `/api/v1/webhooks/whatsapp` answers Meta's handshake and accepts signed delivery statuses. No code, phone number or message text is stored; inbound messages are not stored. **Not live**: needs Meta credentials and an approved template.
+- **Email.** Activation and reset emails are written to the API log in development (`EMAIL_DELIVERY=log`). **No email provider is connected yet.**
+- **Google sign-in.** "Continue with Google" on sign-in and sign-up, verified by the API through Firebase Admin (Google provider, verified email, sign-in within 5 minutes, revoked tokens refused). A Google account with no SiMBBiZ account is told "No account was found for this Google account in this system" unless it signs up. A matching account is linked by email. A first Google sign-up asks the person to pick the shown number on another signed-in device, or to continue on one device. `backend/firebase-admin/initializeFirebase.js` was replaced by a typed loader; `frontend/firebase/` is no longer used.
+- **Light glass.** Frosted top bar, bottom bar, Studio bar, dialogs, drawers, menus and toasts; borders are transparent, with fills and soft lift telling surfaces apart; fallbacks for reduced transparency and forced colours (DEC-0044).
+- **95% scale.** Tablets and desktops now render at 95% instead of 90% (DEC-0045, supersedes DEC-0032).
+- **Removed.** The web app's category admin page (`frontend/src/features/admin/`); categories are managed in the portal.
+- **Database.** Migrations 0022 (staff, MFA, admin sessions, one-time codes), 0023 (`outbound_messages`) and 0024 (`auth_identities`, `google_signup_challenges`).
+- **Tests.** New `admin-auth`, `administration`, `messaging` and `google-auth` test files; staff, recovery and ambassador cases in the existing suites; backend suite 157 of 157 pass.
+- **Configuration.** New settings in `backend/.env.example` and `frontend/.env.example`, described in `docs/06-operations/configuration.md`. Firebase's authorized domains must list every host that serves the web app.
+
+## 2026-12-28 — Numbered pages, wider desktop, Clarity themes, collapsible sidebar, Material Symbols icons
+
+Follows the product owner's request for pagination, a wider desktop layout, Google-style themes and icons, and a sidebar toggle (DEC-0039; FR-0188 to FR-0191, NFR-0081).
+
+- **Numbered pages.** Updates → New products (12 per page) and Posts (10 per page) now have a numbered pager with "Showing 13–24 of 102 products" instead of one endless list. The page is in the URL, so reload and Back keep it; switching tab or Following/Everyone goes back to page 1; the previous page stays dimmed while the next loads and the next page is prefetched. The same pager is used on Explore (products and stores), the storefront (products and posts), Saved and Studio → Posts & status. Reels, comments, notifications and the home page keep continuous loading. New `usePagedList` hook and `PagedListFooter`, built on the existing `Pagination` component.
+- **Wider desktop.** At 1200 px and wider the content column is 10% wider (76rem → 83.6rem), as are the Updates feed, notifications, storefront posts, search field and Studio content. Product grids keep 4 columns on desktop (previously 5 from 1440 px), with larger title, price and store text and a larger save button; desktop product rails use 248 px tiles.
+- **Clarity Light and Clarity Dark.** Two new themes in Appearance with the colours of Google's Material 3 products (blue on white; pale blue on charcoal). All text meets WCAG AA contrast. Named generically so no third-party brand appears in the UI.
+- **Collapsible sidebar.** On desktop a menu button after the logo collapses the sidebar to the icon rail and back. The choice is remembered on the device and applied before the first paint. Tablets keep the icon rail. Vendor Studio's sidebar is unchanged.
+- **Icons.** All 82 icons are now Google Material Symbols (Rounded), inlined as SVG under the Apache License 2.0 (`frontend/third-party/material-symbols-LICENSE.txt`); names in code are unchanged. Active navigation items, pressed like/save buttons and ratings show the filled glyph. The stroke-width rules for the old icons were removed.
+
+## 2026-12-28 — Repost expired statuses; multi-photo reels; lazy-loaded media
+
+Follows the product owner's requests for the Studio, Reels and performance (FR-0186, FR-0187, NFR-0080).
+
+- **Repost.** Expired statuses in Studio → Posts & status have a Repost button. It creates a new status with the same caption, background and media, live for 24 hours; the expired status stays with its views. New endpoint `POST /vendor/stores/{storeId}/posts/{postId}/repost` (owner, approved store, expired statuses only; `STATUS_STILL_LIVE`, `NOT_A_STATUS`, `NOTHING_TO_REPOST`), documented in Swagger, with an integration test.
+- **Reels carousel.** A post with several photos or videos is a horizontal carousel inside its reel: swipe sideways, use the side arrows or ← and →, with dots and an "n / total" counter. Only the item in view plays.
+- **Lazy loading.** Reels mount media only for the reel in view and its neighbours (and, within a reel, the item in view and its neighbours), release it when they scroll away, and fetch 6 reels per page instead of 10. The Reels page's code loads on demand. Videos in the community feed, the home page reels row and the Studio list download nothing until they come near the screen.
+
+## 2026-12-28 — Full view for post and product photos and videos
+
+Follows the product owner's request to see post and product media in full (FR-0185).
+
+- **Viewer.** A full-screen viewer shows the whole photo or video on a dark backdrop, never cropped. The X at the top left closes it, as do Escape and a tap outside the media. With several items: arrows, the ← and → keys, swiping and an "n / total" counter. The page behind does not scroll, focus moves to the X and returns afterwards, and a file that fails to load shows a message.
+- **Community posts.** Tapping a post photo opens it; an expand button on each photo or video does the same (a video's own controls keep working). The inline video pauses while the full view plays. Closing leaves the post on the item last viewed.
+- **Product page.** Tapping the hero photo opens all product photos at the current one; the gallery follows the photo viewed.
+- **Code.** Dialog keyboard and focus handling moved from `Modal.tsx` into `dialog-behavior.ts` so the viewer shares it; new `expand` icon.
+
+## 2026-12-28 — ngrok tunnels allowed without entering their URL
+
+Follows the product owner's requests that the server and the web app allow the ngrok URL currently being served instead of a fixed URL (DEC-0038, NFR-0079).
+
+- **API.** `CORS_ALLOW_NGROK=true` makes the API read the live tunnels from the local ngrok agent (`http://127.0.0.1:4040/api/tunnels`) and allow exactly those origins. A new URL after an ngrok restart works at once; old URLs and other ngrok sites are refused. The agent is asked only for an unknown ngrok origin or a list older than a minute, at most once every 3 seconds. Development only: refused when `NODE_ENV=production`.
+- **Web app.** Vite (`dev` and `preview`) does the same: a plugin reads the live tunnels from the ngrok agent and accepts exactly those host names, plus localhost and IP addresses, and allows CORS from them. It replaces the fixed list that accepted every ngrok domain; other ngrok sites now get 403.
+- **Local setup.** `backend/.env` now uses `CORS_ALLOW_NGROK=true` instead of the fixed tunnel URL.
+- **Note.** The tunnel must point at the port Vite is using. Another app had taken port 5173, so SiMBBiZ's Vite was on 5174 while ngrok still forwarded to 5173.
+
+## 2026-12-26 — Sharing the web app through ngrok; CORS allowlist
+
+Follows the product owner's request to serve the frontend through ngrok and allow CORS for the tunnel URL (DEC-0038, NFR-0079).
+
+- **API.** `CORS_ALLOWED_ORIGINS` lists exact origins that may call the API from another site. They get CORS headers and preflights are answered; other origins get none, and credentials are never allowed. `TRUST_PROXY=loopback` keeps rate limits per visitor behind Vite or the ngrok agent; before, every tunnel visitor shared one limit.
+- **Web app.** Vite (`dev` and `preview`) accepts ngrok host names. API calls to an ngrok host send `ngrok-skip-browser-warning`, so ngrok's warning page does not answer them. Optional `VITE_API_ORIGIN` points the app at an API on another origin.
+- **Sharing.** `npm run share:web` builds and serves the production preview on port 4173, the recommended target for a free tunnel. Through the tunnel the development server's first page (about 87 requests) lost connections and stayed blank in a test browser; the build needs about 27.
+- **Local setup.** `backend/.env` sets `TRUST_PROXY=loopback` (git-ignored); see the 2026-12-28 entry for the tunnel origin.
+
 ## 2026-12-26 — Grid/table toggle in Studio products and Overview
 
 Follows the product owner's request for a choice of layout in the Studio product catalogue and the Overview (FR-0184).

@@ -16,7 +16,7 @@ import { Button } from '../../components/Button.tsx'
 import { Input } from '../../components/FormControls.tsx'
 import { LoadingBlock } from '../../components/Feedback.tsx'
 import { ApiError } from '../../app/api.ts'
-import { useAuth } from '../../app/auth-context.ts'
+import { canOpenStore, useAuth } from '../../app/auth-context.ts'
 import { getOnboardingStatus, submitVendorOnboarding } from '../api.ts'
 import type { OnboardingStatus } from '../api.ts'
 
@@ -67,7 +67,7 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 export function VendorOnboardingPage() {
-  const { status, isVendor, vendorStatus, refreshUser } = useAuth()
+  const { status, isVendor, vendorStatus, permissions, refreshUser } = useAuth()
   const vendor = useVendor()
   const [existing, setExisting] = useState<OnboardingStatus | null>(null)
   const [statusChecked, setStatusChecked] = useState(false)
@@ -87,16 +87,16 @@ export function VendorOnboardingPage() {
 
   // If the account already has a vendor row, show its status instead of the form.
   useEffect(() => {
-    if (status !== 'authenticated' || isVendor) return
+    if (status !== 'authenticated' || isVendor || !permissions.includes('vendor.onboard')) return
     let cancelled = false
     getOnboardingStatus()
       .then((s) => { if (!cancelled) setExisting(s) })
       .catch(() => { /* 404 = no vendor yet */ })
       .finally(() => { if (!cancelled) setStatusChecked(true) })
     return () => { cancelled = true }
-  }, [status, isVendor])
+  }, [status, isVendor, permissions])
 
-  const checkingStatus = status === 'authenticated' && !isVendor && !statusChecked
+  const checkingStatus = status === 'authenticated' && !isVendor && permissions.includes('vendor.onboard') && !statusChecked
   if (status === 'loading' || checkingStatus) {
     return <LoadingBlock label="Loading…" />
   }
@@ -126,6 +126,19 @@ export function VendorOnboardingPage() {
           <p>Sign in or create an account, then tell us about your business.</p>
           <Link to="/auth/sign-up?from=/vendor/onboarding" className="btn btn--primary btn--lg btn--block">{COPY.ctaSignUp}</Link>
           <Link to="/auth/sign-in?from=/vendor/onboarding" className="btn btn--secondary btn--lg btn--block">{COPY.ctaSignIn}</Link>
+        </div>
+      </div>
+    )
+  }
+
+  if (!canOpenStore({ status, isVendor, permissions })) {
+    return (
+      <div className="onboard">
+        {intro}
+        <div className="onboard__panel onboard__panel--center">
+          <h2>Stores can’t be opened from this account</h2>
+          <p>Ambassador accounts have every shopping and community feature, but they can’t open a store. Ambassador tools are coming soon.</p>
+          <Link to="/" className="btn btn--secondary btn--lg btn--block">Back to Home</Link>
         </div>
       </div>
     )

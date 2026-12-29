@@ -1,0 +1,159 @@
+/*
+ * Light glassmorphism and transparent borders (DEC-0044).
+ *
+ * - Borders keep their width but are transparent: surfaces are told apart by
+ *   their fill and a soft shadow, never an outline. Transparent borders still
+ *   draw in Windows high-contrast (forced colours), so outlines come back
+ *   there for free.
+ * - Thin separators between rows use --color-divider (a hairline, not a box).
+ * - Functional outlines that carry meaning (toggle tracks, radio checks,
+ *   dashed upload zones, chart axes, progress steps) use --color-outline.
+ * - Fixed chrome (top bar, bottom bar, studio bar) and floating panels
+ *   (dialogs, drawers, menus, toasts) are frosted glass: a see-through tint of
+ *   the theme with blur and extra saturation, in the style of product pages.
+ * - Without backdrop-filter support, or when the person asks for less
+ *   transparency, everything falls back to solid theme colours.
+ *
+ * Loaded last (main.tsx), so these rules win over the base component styles.
+ */
+
+:root,
+html[data-theme] {
+  --color-border: transparent;
+  --color-border-strong: transparent;
+  --color-divider: color-mix(in srgb, var(--color-text) 9%, transparent);
+  --color-outline: color-mix(in srgb, var(--color-text) 32%, transparent);
+  --color-fill: color-mix(in srgb, var(--color-text) 6%, transparent);
+  --color-fill-hover: color-mix(in srgb, var(--color-text) 10%, transparent);
+
+  --glass-chrome: color-mix(in srgb, var(--color-bg) 70%, transparent);
+  --glass-panel: color-mix(in srgb, var(--color-surface-raised) 80%, transparent);
+  --glass-filter: saturate(180%) blur(20px);
+  --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.06);
+  --card-lift: 0 1px 2px rgb(0 0 0 / 0.35);
+}
+
+html[data-tone='light'] {
+  --glass-chrome: color-mix(in srgb, var(--color-bg) 72%, transparent);
+  --glass-panel: color-mix(in srgb, var(--color-surface-raised) 78%, transparent);
+  --glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.7);
+  --card-lift: 0 1px 2px rgb(20 20 30 / 0.04), 0 4px 16px rgb(20 20 30 / 0.04);
+}
+
+/* ---------- Frosted chrome and panels ---------- */
+
+html .shell-top,
+html .bottom-bar,
+html .studio-top {
+  background: var(--glass-chrome);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  box-shadow: var(--glass-highlight);
+}
+html .shell-top { border-bottom-color: var(--color-divider); }
+
+html .modal,
+html .drawer,
+html .dropdown__menu,
+html .toast {
+  background: var(--glass-panel);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+}
+html .modal,
+html .dropdown__menu { box-shadow: var(--glass-highlight), var(--shadow-lg); }
+
+/* ---------- Surfaces: fill and a soft lift instead of outlines ---------- */
+
+html .card,
+html .stile { box-shadow: var(--card-lift); }
+html .stile__btn--quiet { background: var(--color-fill); }
+html .stile__btn--quiet:hover:not(:disabled) { background: var(--color-fill-hover); filter: none; }
+html .card--interactive:hover { border-color: transparent; }
+
+/* Controls that used to be outlined get a fill instead. */
+html .field__control,
+html .select-pill select,
+html .thread__input {
+  border-color: transparent;
+  background: var(--color-fill);
+}
+html .field__control:hover:not(:disabled),
+html .select-pill select:hover,
+html .thread__input:hover {
+  border-color: transparent;
+  background: var(--color-fill-hover);
+}
+html .field__control:focus,
+html .thread__input:focus {
+  background: var(--color-surface);
+  border-color: var(--color-primary);
+}
+html .field__control--error { border-color: var(--color-danger); }
+
+html .btn--secondary,
+html .studio .btn--secondary {
+  border-color: transparent;
+  background: var(--color-fill);
+}
+html .btn--secondary:hover:not(:disabled),
+html .studio .btn--secondary:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--color-fill-hover);
+}
+
+html .chip,
+html .pill,
+html .eyebrow-chip,
+html .engage-btn,
+html .review-toolbar__filter,
+html .brand__tag,
+html .badge--outline {
+  border-color: transparent;
+  background: var(--color-fill);
+}
+
+/* Meaningful outlines stay visible. */
+html .switch { border-color: var(--color-outline); }
+html .placement-option__check { border-color: var(--color-outline); }
+html .toast--success { border-color: var(--color-success); }
+html .toast--error { border-color: var(--color-danger); }
+
+/* ---------- Fallbacks ---------- */
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html .shell-top,
+  html .bottom-bar,
+  html .studio-top { background: var(--color-chrome); }
+  html .modal,
+  html .drawer,
+  html .dropdown__menu,
+  html .toast { background: var(--color-surface-raised); }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  html .shell-top,
+  html .bottom-bar,
+  html .studio-top,
+  html .modal,
+  html .drawer,
+  html .dropdown__menu,
+  html .toast {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  html .shell-top,
+  html .bottom-bar,
+  html .studio-top { background: var(--color-bg); }
+  html .modal,
+  html .drawer,
+  html .dropdown__menu,
+  html .toast { background: var(--color-surface-raised); }
+}
+
+@media (forced-colors: active) {
+  html .field__control,
+  html .btn--secondary,
+  html .chip,
+  html .card { border-color: CanvasText; }
+}

@@ -1,19 +1,19 @@
 /**
  * Saved (`/saved`, signed-in only): products the user bookmarked, as product
- * cards in an infinite grid. Removing un-saves through the shared engagement
+ * cards in numbered pages (FR-0188). Removing un-saves through the shared engagement
  * toggle so every other screen's bookmark state stays in step.
  */
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Icon } from '../../components/icons.tsx'
 import { EmptyBlock, ErrorBlock, ProductGridSkeleton } from '../../components/ui.tsx'
 import { useToast } from '../../components/toast-context.ts'
 import { qk } from '../../app/query.ts'
-import { useInfiniteFeed } from '../../app/use-infinite-feed.ts'
-import { InfiniteSentinel } from '../../app/infinite.tsx'
+import { usePagedList } from '../../app/use-paged-list.ts'
+import { PagedListFooter } from '../../components/PagedListFooter.tsx'
 import { listSaved } from '../api.ts'
-import { AVAILABILITY_LABELS, formatPrice, type SavedItem, type SavedPage as SavedPageData } from '../types.ts'
+import { AVAILABILITY_LABELS, formatPrice, type SavedItem } from '../types.ts'
 import { useEngagementToggle } from '../social/engagement.ts'
 
 function SavedCard({ item }: { item: SavedItem }) {
@@ -73,11 +73,12 @@ function SavedCard({ item }: { item: SavedItem }) {
 }
 
 export function SavedPage() {
-  const feed = useInfiniteFeed<SavedItem>({
+  const anchor = useRef<HTMLDivElement>(null)
+  const feed = usePagedList<SavedItem>({
     queryKey: [...qk.saved, 'list'],
     fetchPage: (page) => listSaved(page, 24),
   })
-  const total = (feed.data?.pages[0] as SavedPageData | undefined)?.pagination.total
+  const total = feed.data !== undefined ? feed.total : undefined
 
   return (
     <div className="saved-page">
@@ -100,10 +101,20 @@ export function SavedPage() {
       ) : null}
       {feed.items.length > 0 ? (
         <>
-          <div className="product-grid">
+          <div ref={anchor} className="product-grid paged-list" aria-busy={feed.isPlaceholderData || undefined}>
             {feed.items.map((item) => <SavedCard key={item.id} item={item} />)}
           </div>
-          <InfiniteSentinel hasNextPage={feed.hasNextPage} isFetchingNextPage={feed.isFetchingNextPage} fetchNextPage={feed.fetchNextPage} />
+          <PagedListFooter
+            page={feed.page}
+            totalPages={feed.totalPages}
+            total={feed.total}
+            pageSize={feed.pageSize}
+            shown={feed.items.length}
+            noun="saved products"
+            onChange={feed.setPage}
+            anchor={anchor}
+            busy={feed.isPlaceholderData}
+          />
         </>
       ) : null}
     </div>

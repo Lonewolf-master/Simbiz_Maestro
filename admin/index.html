@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#07070a" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <title>SiMBBiZ Admin</title>
+    <script>
+      // Apply saved display preferences before first paint to avoid a flash.
+      // Keep the theme list in step with packages/ui-theme/src/themes.ts.
+      (function () {
+        var root = document.documentElement;
+        var themes = ['midnight', 'light', 'fox', 'graphite', 'ocean', 'rose', 'clarity-light', 'clarity-dark'];
+        var colors = { midnight: '#07070a', light: '#f6f6f8', fox: '#f2f0e4', graphite: '#111113', ocean: '#060b14', rose: '#0d080a', 'clarity-light': '#ffffff', 'clarity-dark': '#131314' };
+        var prefs = {};
+        try { prefs = JSON.parse(localStorage.getItem('simbiz-admin-prefs') || '{}') || {}; } catch (e) { prefs = {}; }
+        var theme = themes.indexOf(prefs.theme) >= 0 ? prefs.theme : 'midnight';
+        // "Match device" picks the bright or dark mode from the device setting.
+        if (prefs.followDevice === true) {
+          theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'clarity-dark' : 'clarity-light';
+        }
+        root.dataset.theme = theme;
+        root.dataset.tone = ['light', 'fox', 'clarity-light'].indexOf(theme) >= 0 ? 'light' : 'dark';
+        root.dataset.textScale = prefs.textScale === 'large' || prefs.textScale === 'larger' ? prefs.textScale : 'default';
+        root.dataset.reduceMotion = prefs.reduceMotion === true ? 'true' : 'false';
+        root.dataset.sidebar = prefs.sidebarCollapsed === true ? 'collapsed' : 'expanded';
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) meta.setAttribute('content', colors[theme]);
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

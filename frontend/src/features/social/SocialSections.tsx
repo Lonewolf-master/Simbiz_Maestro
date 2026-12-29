@@ -194,7 +194,7 @@ export function LikeButton({
 
   return (
     <button type="button" className="engage-btn engage-btn--like" onClick={onClick} disabled={toggle.isPending} aria-pressed={liked}>
-      <Icon name="heart" size={17} fill={liked ? 'currentColor' : 'none'} />
+      <Icon name="heart" size={17} filled={liked} />
       <span>{liked ? COPY.liked : COPY.like}</span>
       {likeCount !== null ? <span className="engage-btn__count nums">{likeCount}</span> : null}
     </button>

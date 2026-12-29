@@ -5,23 +5,24 @@
  *    through their active store; shoppers are invited to open a store — D1),
  *    then followed stores with a live status, unseen first.
  * 2. Community: "New products" (grouped by day) and "Posts", each scoped to
- *    Following or Everyone, paginated.
+ *    Following or Everyone, split into numbered pages (FR-0188) so readers
+ *    jump between pages instead of scrolling one endless list.
  *
  * Notifications moved to their own page (`/notifications`). There are no
  * chats: SiMBBiZ is business-only and contact happens through the store's own
  * channels (BR-013, D1).
  */
 
-import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useMemo, useRef, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Icon } from '../../components/icons.tsx'
 import { Avatar, EmptyBlock, ErrorBlock, ProductGridSkeleton } from '../../components/ui.tsx'
 import { useAuth } from '../../app/auth-context.ts'
 import { useVendor } from '../../app/vendor-context.ts'
 import { qk } from '../../app/query.ts'
-import { useInfiniteFeed } from '../../app/use-infinite-feed.ts'
-import { InfiniteSentinel } from '../../app/infinite.tsx'
+import { usePagedList } from '../../app/use-paged-list.ts'
+import { PagedListFooter } from '../../components/PagedListFooter.tsx'
 import {
   listFollowingPosts,
   listFollowingProducts,
@@ -142,10 +143,14 @@ function StatusRail() {
   )
 }
 
+const PRODUCTS_PER_PAGE = 12
+const POSTS_PER_PAGE = 10
+
 function CommunityProducts({ scope }: { scope: Scope }) {
-  const feed = useInfiniteFeed<ProductListItem>({
+  const anchor = useRef<HTMLDivElement>(null)
+  const feed = usePagedList<ProductListItem>({
     queryKey: scope === 'following' ? [...qk.followingProducts, 'updates'] : [...qk.products({ sort: 'newest' }), 'updates'],
-    fetchPage: (page) => (scope === 'following' ? listFollowingProducts(page, 12) : listProducts({ sort: 'newest', page, limit: 12 })),
+    fetchPage: (page) => (scope === 'following' ? listFollowingProducts(page, PRODUCTS_PER_PAGE) : listProducts({ sort: 'newest', page, limit: PRODUCTS_PER_PAGE })),
   })
   const groups = useMemo(() => groupByDay(feed.items), [feed.items])
 
@@ -160,22 +165,34 @@ function CommunityProducts({ scope }: { scope: Scope }) {
   }
   return (
     <>
-      {groups.map((group) => (
-        <div key={group.label} className="day-group">
-          <h3 className="day-group__label">{group.label}</h3>
-          <ProductGrid items={group.items} />
-        </div>
-      ))}
-      <InfiniteSentinel hasNextPage={feed.hasNextPage} isFetchingNextPage={feed.isFetchingNextPage} fetchNextPage={feed.fetchNextPage} />
-      {!feed.hasNextPage ? <p className="end-note">You’re all caught up.</p> : null}
+      <div ref={anchor} className="paged-list" aria-busy={feed.isPlaceholderData || undefined}>
+        {groups.map((group) => (
+          <div key={group.label} className="day-group">
+            <h3 className="day-group__label">{group.label}</h3>
+            <ProductGrid items={group.items} />
+          </div>
+        ))}
+      </div>
+      <PagedListFooter
+        page={feed.page}
+        totalPages={feed.totalPages}
+        total={feed.total}
+        pageSize={feed.pageSize}
+        shown={feed.items.length}
+        noun="products"
+        onChange={feed.setPage}
+        anchor={anchor}
+        busy={feed.isPlaceholderData}
+      />
     </>
   )
 }
 
 function CommunityPosts({ scope }: { scope: Scope }) {
-  const feed = useInfiniteFeed<Post>({
+  const anchor = useRef<HTMLDivElement>(null)
+  const feed = usePagedList<Post>({
     queryKey: scope === 'following' ? [...qk.followingPosts] : [...qk.communityPosts],
-    fetchPage: (page) => (scope === 'following' ? listFollowingPosts(page, 10) : listPosts({ placement: 'community', page, limit: 10 })),
+    fetchPage: (page) => (scope === 'following' ? listFollowingPosts(page, POSTS_PER_PAGE) : listPosts({ placement: 'community', page, limit: POSTS_PER_PAGE })),
   })
   if (feed.isPending) return <PostFeedSkeleton />
   if (feed.isError) return <ErrorBlock message="Posts could not be loaded." onRetry={() => void feed.refetch()} />
@@ -188,9 +205,20 @@ function CommunityPosts({ scope }: { scope: Scope }) {
   }
   return (
     <>
-      <PostFeed items={feed.items} />
-      <InfiniteSentinel hasNextPage={feed.hasNextPage} isFetchingNextPage={feed.isFetchingNextPage} fetchNextPage={feed.fetchNextPage} />
-      {!feed.hasNextPage ? <p className="end-note">You’re all caught up.</p> : null}
+      <div ref={anchor} className="paged-list" aria-busy={feed.isPlaceholderData || undefined}>
+        <PostFeed items={feed.items} />
+      </div>
+      <PagedListFooter
+        page={feed.page}
+        totalPages={feed.totalPages}
+        total={feed.total}
+        pageSize={feed.pageSize}
+        shown={feed.items.length}
+        noun="posts"
+        onChange={feed.setPage}
+        anchor={anchor}
+        busy={feed.isPlaceholderData}
+      />
     </>
   )
 }
@@ -198,9 +226,19 @@ function CommunityPosts({ scope }: { scope: Scope }) {
 export function UpdatesPage() {
   const { status } = useAuth()
   const signedIn = status === 'authenticated'
-  const [tab, setTab] = useState<Tab>('products')
-  const [scopeChoice, setScope] = useState<Scope>('following')
+  const [tab, setTabState] = useState<Tab>('products')
+  const [scopeChoice, setScopeState] = useState<Scope>('following')
   const scope: Scope = signedIn ? scopeChoice : 'everyone'
+  const [, setParams] = useSearchParams()
+
+  // A new tab or scope starts again at page 1.
+  const resetPage = () => setParams((current) => {
+    const updated = new URLSearchParams(current)
+    updated.delete('page')
+    return updated
+  }, { replace: true })
+  const setTab = (next: Tab) => { if (next !== tab) { setTabState(next); resetPage() } }
+  const setScope = (next: Scope) => { if (next !== scopeChoice) { setScopeState(next); resetPage() } }
 
   return (
     <div className="updates">

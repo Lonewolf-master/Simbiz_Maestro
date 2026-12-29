@@ -9,18 +9,19 @@ import { HomePage } from '../features/discovery/HomePage.tsx'
 import { ExplorePage } from '../features/discovery/ExplorePage.tsx'
 import { UpdatesPage } from '../features/discovery/UpdatesPage.tsx'
 import { NotificationsPage } from '../features/discovery/NotificationsPage.tsx'
-import { ReelsPage } from '../features/discovery/ReelsPage.tsx'
 import { SearchPage } from '../features/discovery/SearchPage.tsx'
 import { SavedPage } from '../features/discovery/SavedPage.tsx'
 import { CategoryPage } from '../features/catalogue/CategoryPage.tsx'
 import { ProductPage } from '../features/catalogue/ProductPage.tsx'
 import { StorePage } from '../features/catalogue/StorePage.tsx'
-import { SignInPage, SignUpPage, ForgotPasswordPage, ResetPasswordPage } from '../features/auth/AuthPages.tsx'
+import { SignInPage, SignUpPage } from '../features/auth/AuthPages.tsx'
 import { NotFoundPage } from './pages/NotFoundPage.tsx'
 import { LoadingBlock } from '../components/Feedback.tsx'
 
 /* Route-level code splitting: studio, settings, composers and admin load on
    demand so the first paint of Home/Explore ships a smaller bundle. */
+// Reels is a full-screen media feed few visits start on: load its code on demand.
+const ReelsPage = lazy(() => import('../features/discovery/ReelsPage.tsx').then((m) => ({ default: m.ReelsPage })))
 const AccountPage = lazy(() => import('../features/auth/AccountPage.tsx').then((m) => ({ default: m.AccountPage })))
 const PostComposerPage = lazy(() => import('../features/social/ComposerPages.tsx').then((m) => ({ default: m.PostComposerPage })))
 const StatusComposerPage = lazy(() => import('../features/social/ComposerPages.tsx').then((m) => ({ default: m.StatusComposerPage })))
@@ -33,7 +34,9 @@ const StudioPostsPage = lazy(() => import('../features/vendor/StudioPostsPage.ts
 const StoreManagePage = lazy(() => import('../features/vendor/StoreManagePage.tsx').then((m) => ({ default: m.StoreManagePage })))
 const ProductsPage = lazy(() => import('../features/vendor/ProductsPage.tsx').then((m) => ({ default: m.ProductsPage })))
 const ProductFormPage = lazy(() => import('../features/vendor/ProductFormPage.tsx').then((m) => ({ default: m.ProductFormPage })))
-const TaxonomyAdminPage = lazy(() => import('../features/admin/TaxonomyAdminPage.tsx').then((m) => ({ default: m.TaxonomyAdminPage })))
+const ForgotPasswordPage = lazy(() => import('../features/auth/RecoveryPages.tsx').then((m) => ({ default: m.ForgotPasswordPage })))
+const ActivateAccountPage = lazy(() => import('../features/auth/RecoveryPages.tsx').then((m) => ({ default: m.ActivateAccountPage })))
+const GoogleConfirmPage = lazy(() => import('../features/auth/GoogleConfirmPage.tsx').then((m) => ({ default: m.GoogleConfirmPage })))
 
 function Lazy({ children }: { children: ReactNode }) {
   return <Suspense fallback={<LoadingBlock />}>{children}</Suspense>
@@ -58,8 +61,11 @@ function App() {
                       standalone entry screens and must not inherit product navigation. */}
                   <Route path="auth/sign-in" element={<SignInPage />} />
                   <Route path="auth/sign-up" element={<SignUpPage />} />
-                  <Route path="auth/forgot-password" element={<ForgotPasswordPage />} />
-                  <Route path="auth/reset-password" element={<ResetPasswordPage />} />
+                  <Route path="auth/forgot-password" element={<Lazy><ForgotPasswordPage /></Lazy>} />
+                  {/* Reset links are no longer sent (codes replaced them); old links land on the code flow. */}
+                  <Route path="auth/reset-password" element={<Navigate to="/auth/forgot-password" replace />} />
+                  <Route path="auth/activate" element={<Lazy><ActivateAccountPage /></Lazy>} />
+                  <Route path="auth/google/confirm" element={<Lazy><GoogleConfirmPage /></Lazy>} />
                   <Route element={<AppShell />}>
                     <Route index element={<HomePage />} />
                     <Route path="explore" element={<ExplorePage />} />
@@ -70,7 +76,7 @@ function App() {
                     <Route path="stores/:slug" element={<LegacyRedirect to="store" />} />
                     <Route path="search" element={<SearchPage />} />
                     <Route path="updates" element={<UpdatesPage />} />
-                    <Route path="reels" element={<ReelsPage />} />
+                    <Route path="reels" element={<Lazy><ReelsPage /></Lazy>} />
                     <Route path="status/:storeId" element={<Lazy><StatusViewerPage /></Lazy>} />
                     <Route path="notifications" element={<RequireAuth><NotificationsPage /></RequireAuth>} />
                     <Route path="saved" element={<RequireAuth><SavedPage /></RequireAuth>} />
@@ -88,7 +94,6 @@ function App() {
                       <Route path="products/:productId" element={<Lazy><ProductFormPage /></Lazy>} />
                       <Route path="posts" element={<Lazy><StudioPostsPage /></Lazy>} />
                     </Route>
-                    <Route path="admin/categories" element={<Lazy><TaxonomyAdminPage /></Lazy>} />
                     <Route path="*" element={<NotFoundPage />} />
                   </Route>
                 </Routes>

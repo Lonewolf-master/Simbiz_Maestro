@@ -18,6 +18,7 @@ import type { TokenPair } from './api.ts'
 import { LoadingBlock } from '../components/Feedback.tsx'
 import {
   AuthContext,
+  canOpenStore,
   useAuth,
   type AuthContextValue,
   type AuthStatus,
@@ -181,7 +182,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 
 /** Vendor-area guard: requires an active vendor account (T12 fills the area). */
 export function RequireVendor({ children }: { children: ReactNode }) {
-  const { status, isVendor } = useAuth()
+  const { status, isVendor, permissions } = useAuth()
   const location = useLocation()
 
   if (status === 'loading') return <LoadingBlock label={AUTH_COPY.loading} />
@@ -189,6 +190,7 @@ export function RequireVendor({ children }: { children: ReactNode }) {
     return <Navigate to="/auth/sign-in" state={{ from: `${location.pathname}${location.search}` }} replace />
   }
   if (!isVendor) {
+    if (!canOpenStore({ status, isVendor, permissions })) return <Navigate to="/" replace />
     return <Navigate to="/vendor/onboarding" state={{ from: `${location.pathname}${location.search}` }} replace />
   }
   return <>{children}</>

@@ -31,6 +31,7 @@ export interface PostsRouterDeps {
  * - POST   /vendor/stores/:storeId/posts
  * - PATCH  /vendor/stores/:storeId/posts/:postId   (body/media_ids/status)
  * - POST   /vendor/stores/:storeId/posts/:postId/status  {published|hidden}
+ * - POST   /vendor/stores/:storeId/posts/:postId/repost  expired status → new 24 h status
  * - DELETE /vendor/stores/:storeId/posts/:postId
  *
  * Route-order note: `/posts/reels` is registered BEFORE `/posts/:id` so the
@@ -70,6 +71,7 @@ export function createPostsRouter(deps: PostsRouterDeps) {
   router.post('/vendor/stores/:storeId/posts', ...vendorGuard(controller.createPost))
   router.patch('/vendor/stores/:storeId/posts/:postId', authGuard, requirePermission(authz, PERMISSIONS.storeManage), writeLimiter('post-write'), controller.updatePost)
   router.post('/vendor/stores/:storeId/posts/:postId/status', authGuard, requirePermission(authz, PERMISSIONS.storeManage), writeLimiter('post-write'), controller.setPostStatus)
+  router.post('/vendor/stores/:storeId/posts/:postId/repost', ...vendorGuard(controller.repostStatus))
   router.delete('/vendor/stores/:storeId/posts/:postId', authGuard, requirePermission(authz, PERMISSIONS.storeManage), writeLimiter('post-write'), controller.deletePost)
 
   return router

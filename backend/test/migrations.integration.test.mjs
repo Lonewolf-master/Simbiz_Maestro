@@ -85,7 +85,7 @@ test('applied schema contains all pilot tables and seeded configuration', async 
     const roles = await pool.query('SELECT key FROM roles ORDER BY key')
     assert.deepEqual(
       roles.rows.map((row) => row.key),
-      ['admin', 'moderator', 'super_admin', 'support', 'user', 'vendor'],
+      ['admin', 'ambassador', 'moderator', 'super_admin', 'support', 'user', 'vendor'],
     )
 
     // audit_log must reject mutation (append-only). A probe row is inserted to

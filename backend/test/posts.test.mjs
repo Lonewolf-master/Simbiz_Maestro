@@ -399,3 +399,71 @@ dbTest('post engagement: like/save target_type=post via social endpoints', async
   assert.equal(unlike.status, 200)
 })
 
+
+dbTest('repost: an expired status comes back as a new 24-hour status', async () => {
+  const { token, storeId } = await seedActiveStore()
+  const imageId = await insertMediaAsset({ storeId, kind: 'image' })
+  const created = await api('POST', `/api/v1/vendor/stores/${storeId}/posts`, {
+    token,
+    body: { body: 'Weekend sale', media_ids: [imageId], placements: ['status'], background: 'sunset' },
+  })
+  assert.equal(created.status, 201, JSON.stringify(created.body))
+  const statusId = created.body.post.id
+  const repostUrl = `/api/v1/vendor/stores/${storeId}/posts/${statusId}/repost`
+
+  // Still live: nothing to repost yet.
+  const live = await api('POST', repostUrl, { token })
+  assert.equal(live.status, 409)
+  assert.equal(live.body.error.code, 'STATUS_STILL_LIVE')
+
+  await pool.query(`UPDATE posts SET status_expires_at = now() - interval '1 minute' WHERE id = $1`, [statusId])
+
+  // Only the owner can repost.
+  const stranger = await seedActiveStore()
+  const foreign = await api('POST', `/api/v1/vendor/stores/${stranger.storeId}/posts/${statusId}/repost`, { token: stranger.token })
+  assert.equal(foreign.status, 404)
+  assert.equal((await api('POST', repostUrl)).status, 401)
+
+  const reposted = await api('POST', repostUrl, { token })
+  assert.equal(reposted.status, 201, JSON.stringify(reposted.body))
+  const post = reposted.body.post
+  assert.equal(reposted.body.reposted_from, statusId)
+  assert.notEqual(post.id, statusId)
+  assert.equal(post.body, 'Weekend sale')
+  assert.deepEqual(post.placements, ['status'])
+  assert.equal(post.background, 'sunset')
+  assert.deepEqual(post.media.map((item) => item.id), [imageId])
+  const opensFor = new Date(post.status_expires_at).getTime() - Date.now()
+  assert.ok(opensFor > 23.9 * 3600_000 && opensFor <= 24 * 3600_000, `open for ${opensFor} ms`)
+
+  // Shoppers see the new status; the expired one stays in the Studio list.
+  const open = await api('GET', `/api/v1/statuses?store_id=${storeId}`)
+  assert.equal(open.status, 200)
+  const openIds = (open.body.items ?? open.body.statuses ?? []).map((item) => item.id)
+  assert.ok(openIds.includes(post.id), JSON.stringify(open.body))
+  assert.ok(!openIds.includes(statusId))
+  const studio = await api('GET', `/api/v1/vendor/stores/${storeId}/posts?placement=status`, { token })
+  const studioIds = studio.body.items.map((item) => item.id)
+  assert.ok(studioIds.includes(statusId) && studioIds.includes(post.id))
+
+  // The caption alone comes back when its photo was deleted.
+  await pool.query(`UPDATE posts SET status_expires_at = now() - interval '1 minute' WHERE id = $1`, [post.id])
+  await pool.query('UPDATE media_assets SET deleted_at = now() WHERE id = $1', [imageId])
+  const captionOnly = await api('POST', `/api/v1/vendor/stores/${storeId}/posts/${post.id}/repost`, { token })
+  assert.equal(captionOnly.status, 201, JSON.stringify(captionOnly.body))
+  assert.deepEqual(captionOnly.body.post.media, [])
+
+  // No caption and no remaining media: nothing to repost. (Set up in SQL:
+  // these writes share the 20-per-minute post-write limit with other tests.)
+  const emptyId = captionOnly.body.post.id
+  await pool.query(`UPDATE posts SET body = '', status_expires_at = now() - interval '1 minute' WHERE id = $1`, [emptyId])
+  const nothing = await api('POST', `/api/v1/vendor/stores/${storeId}/posts/${emptyId}/repost`, { token })
+  assert.equal(nothing.status, 409)
+  assert.equal(nothing.body.error.code, 'NOTHING_TO_REPOST')
+
+  // A post that is not a status cannot be reposted.
+  await pool.query(`UPDATE posts SET placements = ARRAY['community']::text[], status_expires_at = NULL WHERE id = $1`, [statusId])
+  const notStatus = await api('POST', repostUrl, { token })
+  assert.equal(notStatus.status, 400)
+  assert.equal(notStatus.body.error.code, 'NOT_A_STATUS')
+})

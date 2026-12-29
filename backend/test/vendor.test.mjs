@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import test, { after, before } from 'node:test'
 import { resolveTestDatabaseUrl as resolveDatabaseUrl } from './support/database.mjs'
+import { adminTokenFor } from './support/admin-session.mjs'
 import { createApp } from '../dist/app.js'
 import { loadConfig } from '../dist/platform/config/config.js'
 import { createDatabasePool } from '../dist/platform/database/pool.js'
@@ -305,13 +306,16 @@ dbTest('store approval, admin status changes and vendor visibility (DEC-0034)', 
   assert.equal((await patchStore({ city: 'Douala' })).status, 200)
 
   // Admin store endpoints are for holders of admin.stores_manage only.
-  assert.equal((await api('GET', '/api/v1/admin/stores', { token: vendorToken })).status, 403)
-  assert.equal((await api('PATCH', `/api/v1/admin/stores/${main.id}`, { token: vendorToken, body: { status: 'active' } })).status, 403)
+  assert.equal((await api('GET', '/api/v1/admin/stores', { token: vendorToken })).status, 401)
+  const vendorPortalToken = await adminTokenFor(pool, TEST_JWT_SECRET, user.id)
+  assert.equal((await api('GET', '/api/v1/admin/stores', { token: vendorPortalToken })).status, 403)
+  assert.equal((await api('PATCH', `/api/v1/admin/stores/${main.id}`, { token: vendorPortalToken, body: { status: 'active' } })).status, 403)
   assert.equal((await api('GET', '/api/v1/admin/stores')).status, 401)
 
   const { user: adminUser, tokens: adminTokens } = await registerAndLogin()
   await makeSuperAdmin(adminUser.id)
-  const adminToken = adminTokens.access_token
+  const adminToken = await adminTokenFor(pool, TEST_JWT_SECRET, adminUser.id)
+  assert.ok(adminTokens.access_token)
   const adminPatch = (body) => api('PATCH', `/api/v1/admin/stores/${main.id}`, { token: adminToken, body })
 
   const pending = await api('GET', `/api/v1/admin/stores?status=pending&q=${encodeURIComponent(storeName)}`, { token: adminToken })

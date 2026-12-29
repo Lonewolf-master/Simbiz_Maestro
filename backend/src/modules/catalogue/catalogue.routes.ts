@@ -1,5 +1,5 @@
 import { Router } from 'express'
-import { requireAuth, requirePermission, type AuthzService } from '../../platform/authz/authz.ts'
+import { requireAdminAuth, requireAuth, requirePermission, type AuthzService } from '../../platform/authz/authz.ts'
 import { PERMISSIONS } from '../../platform/authz/permissions.ts'
 import { createRateLimiter } from '../../platform/http/rate-limit.ts'
 import type { CatalogueController } from './catalogue.controller.ts'
@@ -33,7 +33,7 @@ export function createCatalogueRouter(deps: CatalogueRouterDeps) {
   router.get('/categories/:slug', controller.getCategory)
 
   // Admin taxonomy management.
-  const adminGuard = [authGuard, requirePermission(authz, PERMISSIONS.adminCatalogueManage)]
+  const adminGuard = [requireAdminAuth(authz), requirePermission(authz, PERMISSIONS.adminCatalogueManage)]
   router.get('/admin/categories', ...adminGuard, controller.adminListCategories)
   router.get('/admin/categories/:id', ...adminGuard, controller.adminGetCategory)
   router.post('/admin/categories', ...adminGuard, controller.adminCreateCategory)

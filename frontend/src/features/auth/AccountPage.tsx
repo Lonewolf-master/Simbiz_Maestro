@@ -24,7 +24,7 @@ import { Avatar, EmptyBlock } from '../../components/ui.tsx'
 import { compactNumber, timeAgo } from '../../components/format.ts'
 import { useToast } from '../../components/toast-context.ts'
 import { ApiError, getStoredRefreshToken } from '../../app/api.ts'
-import { useAuth } from '../../app/auth-context.ts'
+import { useAuth, useCanOpenStore } from '../../app/auth-context.ts'
 import { useVendor } from '../../app/vendor-context.ts'
 import { qk, queryClient } from '../../app/query.ts'
 import { THEMES, usePreferences, type TextScale } from '../../app/theme.ts'
@@ -540,6 +540,7 @@ const PANELS: Record<Section, () => ReactNode> = {
 
 export function AccountPage() {
   const vendor = useVendor()
+  const canOpen = useCanOpenStore()
   const [params, setParams] = useSearchParams()
   const requested = params.get('section') as Section | null
   const section: Section | null = requested !== null && requested in PANELS ? requested : null
@@ -562,13 +563,13 @@ export function AccountPage() {
             <span className="settings-row__text"><strong>Vendor Studio</strong><small>Manage {vendor.activeStore?.name ?? 'your store'}, products and posts</small></span>
             <Icon name="chevron-right" size={18} />
           </Link>
-        ) : (
+        ) : canOpen ? (
           <Link to="/vendor/onboarding" className="settings-callout">
             <span className="settings-row__icon"><Icon name="store-front" size={18} /></span>
             <span className="settings-row__text"><strong>Open a store</strong><small>Sell to local shoppers — free to start</small></span>
             <Icon name="chevron-right" size={18} />
           </Link>
-        )}
+        ) : null}
 
         <nav aria-label="Settings" className="settings-nav">
           {SECTIONS.map((item) => (
