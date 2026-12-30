@@ -45,6 +45,7 @@ export function createAdministrationRouter(deps: AdministrationRouterDeps) {
 
   router.get('/admin/reports', ...can(PERMISSIONS.moderationReview), controller.listReports)
   router.patch('/admin/reports/:id', ...can(PERMISSIONS.moderationReview), actionLimiter('report-action'), controller.updateReport)
+  router.post('/admin/reports/delete', ...can(PERMISSIONS.moderationReview), actionLimiter('report-delete'), controller.deleteReports)
 
   router.get('/admin/settings', ...can(PERMISSIONS.configManage), controller.listSettings)
   router.patch('/admin/settings/:key', ...can(PERMISSIONS.configManage), actionLimiter('settings'), controller.updateSetting)

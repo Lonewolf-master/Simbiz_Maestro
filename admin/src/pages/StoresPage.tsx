@@ -8,7 +8,7 @@ import { Badge, Button, Card, Dialog, Empty, ErrorNote, Loading, Note, PageHeade
 import { usePageSize } from '../components/use-page-size.ts'
 import { useToast } from '../components/toast-context.ts'
 import { BulkDeleteDialog, SelectAllCell, SelectionBar, SelectRowCell, type BulkItem } from '../components/BulkDelete.tsx'
-import { useRowSelection } from '../components/use-row-selection.ts'
+import { allMatchingOf, useRowSelection } from '../components/use-row-selection.ts'
 import { useDebounced } from './use-debounced.ts'
 
 type Change = { store: AdminStore; status: 'active' | 'suspended' | 'closed' } | null
@@ -45,7 +45,9 @@ export default function StoresPage() {
   // Bulk delete (DEC-0054): press and hold a store, or use "Select".
   const client = useQueryClient()
   const items = query.data?.items ?? []
-  const selection = useRowSelection(items.map((store) => store.id))
+  // "Select all N" covers every page of the current search and filter (DEC-0060).
+  const filters = { status: status === 'all' ? '' : status, q }
+  const selection = useRowSelection(items.map((store) => store.id), undefined, undefined, { total: query.data?.total ?? 0, scope: JSON.stringify(filters) })
   const [deleting, setDeleting] = useState<BulkItem[] | null>(null)
 
   return (
@@ -66,7 +68,7 @@ export default function StoresPage() {
       <SelectionBar
         selection={selection}
         noun={NOUN}
-        onDelete={() => setDeleting(items.filter((store) => selection.selected.includes(store.id)).map((store) => ({ id: store.id, name: store.name })))}
+        onDelete={() => setDeleting(selection.allMatching ? [] : items.filter((store) => selection.selected.includes(store.id)).map((store) => ({ id: store.id, name: store.name })))}
       />
 
       <Card padded={false}>
@@ -139,6 +141,7 @@ export default function StoresPage() {
       <BulkDeleteDialog
         open={deleting !== null}
         items={deleting ?? []}
+        all={allMatchingOf(selection, filters)}
         noun={NOUN}
         warning={<>The stores and their products leave SiMBBiZ for good. Each owner is told, with your reason. A store with sub-stores is deleted only if its sub-stores are selected too.</>}
         reasonHint="Shown to the store owner and kept in the audit log."

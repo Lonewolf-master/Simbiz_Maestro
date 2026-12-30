@@ -435,8 +435,11 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
 
     async listFollowing(userId, page, limit) {
       const where = 'WHERE f.user_id = $1 AND f.deleted_at IS NULL'
+      // Count only stores that still exist, as the list below shows them.
       const countResult = await pool.query<{ count: string }>(
-        `SELECT count(*)::text AS count FROM follows f ${where}`,
+        `SELECT count(*)::text AS count FROM follows f
+         JOIN stores s ON s.id = f.store_id AND s.deleted_at IS NULL
+         ${where}`,
         [userId],
       )
       const total = Number(countResult.rows[0]?.count ?? 0)
@@ -515,7 +518,10 @@ export function createSocialRepository(pool: Pick<Pool, 'query'>): SocialReposit
     },
 
     async listSaved(userId, page, limit) {
-      const where = `WHERE s.user_id = $1 AND s.deleted_at IS NULL`
+      // Saves of deleted products leave the list and its count. A product that
+      // still exists but is not listed stays, shown as unavailable.
+      const where = `WHERE s.user_id = $1 AND s.deleted_at IS NULL
+        AND (s.target_type <> 'product' OR EXISTS (SELECT 1 FROM products live WHERE live.id = s.target_id AND live.deleted_at IS NULL))`
       const countResult = await pool.query<{ count: string }>(
         `SELECT count(*)::text AS count FROM saves s ${where}`,
         [userId],

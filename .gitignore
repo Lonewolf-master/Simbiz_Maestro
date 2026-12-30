@@ -22,3 +22,6 @@ Thumbs.db
 
 # Firebase Admin service-account credentials (private key). Never commit.
 backend/firebase-admin/*.json
+
+# Local database backups (pg_dump). Never commit.
+backend/db/backups/

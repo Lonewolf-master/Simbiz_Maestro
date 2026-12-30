@@ -321,3 +321,105 @@ dbTest('bulk account delete: role rules, vendor stores go too, email freed, audi
   const listed = await api('GET', `/api/v1/admin/users?q=${encodeURIComponent(plain.email)}`, { token: superAdmin.token })
   assert.ok(listed.body.items.every((item) => item.id !== plain.user.id))
 })
+
+/** A staff account made directly in the database (sign-up is rate limited, and this file signs up many). */
+async function insertedStaff(role) {
+  seq += 1
+  const inserted = await pool.query('INSERT INTO users (email, display_name) VALUES ($1, $2) RETURNING id', [`admpt-db-${role}-${Date.now()}-${seq}@example.test`, `Staff ${seq}`])
+  const user = { id: inserted.rows[0].id }
+  await pool.query('INSERT INTO user_roles (user_id, role_key, granted_by) VALUES ($1, $2, $1)', [user.id, role])
+  return { user, token: await adminTokenFor(pool, TEST_JWT_SECRET, user.id) }
+}
+
+dbTest('select all matching: deletes every account the filters show, guarded by the count (DEC-0060)', async () => {
+  const admin = await insertedStaff('admin')
+  const superAdmin = await insertedStaff('super_admin')
+  const remove = (token, body) => api('POST', '/api/v1/admin/users/delete', { token, body })
+  const tag = `allmode${Date.now()}`
+  const made = []
+  // Inserted directly: sign-up is rate limited and this file already signs up many.
+  for (let index = 0; index < 3; index++) {
+    const inserted = await pool.query('INSERT INTO users (email, display_name) VALUES ($1, $2) RETURNING id', [`${tag}-${index}@example.test`, `All Mode ${index}`])
+    made.push(inserted.rows[0].id)
+  }
+  const shown = await api('GET', `/api/v1/admin/users?q=${tag}`, { token: admin.token })
+  assert.equal(shown.body.total, 3)
+
+  // Bad requests: both ids and all, no count, an unknown status filter.
+  assert.equal((await remove(admin.token, { all: true, ids: [made[0]], filters: { q: tag }, expected: 3, reason: 'Spam wave' })).status, 400)
+  assert.equal((await remove(admin.token, { all: true, filters: { q: tag }, reason: 'Spam wave' })).status, 400)
+  assert.equal((await remove(admin.token, { all: true, filters: { q: tag, status: 'nope' }, expected: 3, reason: 'Spam wave' })).status, 400)
+
+  // More match than the person was shown: refused, nothing deleted.
+  const changed = await remove(admin.token, { all: true, filters: { q: tag }, expected: 2, reason: 'Spam wave' })
+  assert.equal(changed.status, 409, JSON.stringify(changed.body))
+  assert.equal(changed.body.error.code, 'SELECTION_CHANGED')
+  assert.equal((await api('GET', `/api/v1/admin/users?q=${tag}`, { token: admin.token })).body.total, 3)
+
+  // One request deletes every match, page size does not matter.
+  const result = await remove(admin.token, { all: true, filters: { q: tag }, expected: 3, reason: 'Spam wave' })
+  assert.equal(result.status, 200, JSON.stringify(result.body))
+  assert.deepEqual([...result.body.deleted].sort(), [...made].sort())
+  assert.equal((await api('GET', `/api/v1/admin/users?q=${tag}`, { token: admin.token })).body.total, 0)
+
+  // The same rules apply: a Super Admin and yourself are skipped, never deleted.
+  const staffTag = `allstaff${Date.now()}`
+  await pool.query('UPDATE users SET display_name = $1 WHERE id = ANY($2::uuid[])', [`${staffTag} member`, [admin.user.id, superAdmin.user.id]])
+  const staff = await remove(admin.token, { all: true, filters: { q: staffTag, scope: 'staff' }, expected: 2, reason: 'Team clean-up' })
+  assert.equal(staff.status, 200, JSON.stringify(staff.body))
+  assert.deepEqual(staff.body.deleted, [])
+  assert.equal(staff.body.skipped.length, 2)
+})
+
+dbTest('reports: delete by ids or every report the list shows; a soft delete that keeps the history (DEC-0061)', async () => {
+  const staff = await insertedStaff('admin')
+  const remove = (body) => api('POST', '/api/v1/admin/reports/delete', { token: staff.token, body })
+  const reporter = await pool.query('INSERT INTO users (email, display_name) VALUES ($1, $2) RETURNING id', [`rptdel-${Date.now()}@example.test`, 'Reporter'])
+  const reporterId = reporter.rows[0].id
+  const fileReport = async (targetType, status = 'open') => (await pool.query(
+    `INSERT INTO reports (reporter_user_id, target_type, target_id, reason, status) VALUES ($1, $2, gen_random_uuid(), 'spam', $3) RETURNING id`,
+    [reporterId, targetType, status],
+  )).rows[0].id
+
+  // By ids: an in-review report leaves the list, keeps its row and closes its case.
+  const one = await fileReport('comment')
+  assert.equal((await api('PATCH', `/api/v1/admin/reports/${one}`, { token: staff.token, body: { status: 'in_review' } })).status, 200)
+  assert.equal((await remove({ ids: [one] })).status, 400, 'a reason is required')
+  const done = await remove({ ids: [one], reason: 'Duplicate of an older report' })
+  assert.equal(done.status, 200)
+  assert.deepEqual(done.body, { deleted: [one], skipped: [] })
+  const row = (await pool.query('SELECT deleted_at, deleted_by, delete_reason, status FROM reports WHERE id = $1', [one])).rows[0]
+  assert.ok(row.deleted_at !== null)
+  assert.equal(row.deleted_by, staff.user.id)
+  assert.equal(row.delete_reason, 'Duplicate of an older report')
+  assert.equal(row.status, 'in_review', 'the report itself is kept as it was')
+  const cases = await pool.query(`SELECT state FROM moderation_cases WHERE report_id = $1`, [one])
+  assert.ok(cases.rows.length > 0 && cases.rows.every((item) => item.state === 'resolved'))
+  const audited = await pool.query(`SELECT metadata FROM audit_log WHERE action = 'report.deleted' AND target_id = $1`, [one])
+  assert.equal(audited.rows[0]?.metadata.reason, 'Duplicate of an older report')
+  const inReview = await api('GET', '/api/v1/admin/reports?status=in_review&target_type=comment&limit=100', { token: staff.token })
+  assert.ok(inReview.body.items.every((item) => item.id !== one))
+  assert.equal((await api('PATCH', `/api/v1/admin/reports/${one}`, { token: staff.token, body: { status: 'dismissed' } })).status, 404)
+  const again = await remove({ ids: [one], reason: 'Duplicate of an older report' })
+  assert.deepEqual(again.body.skipped, [{ id: one, reason: 'This report no longer exists.' }])
+
+  // Every report the list shows (status and content type), guarded by the count.
+  for (let index = 0; index < 3; index++) await fileReport('store_review', 'dismissed')
+  const path = '/api/v1/admin/reports?status=dismissed&target_type=store_review'
+  const shown = await api('GET', path, { token: staff.token })
+  const total = shown.body.total
+  assert.ok(total >= 3)
+  const filters = { status: 'dismissed', target_type: 'store_review' }
+  assert.equal((await remove({ all: true, filters: { status: 'closed' }, expected: total, reason: 'Old dismissed reports' })).status, 400)
+  assert.equal((await remove({ all: true, filters: { target_type: 'store' }, expected: total, reason: 'Old dismissed reports' })).status, 400)
+  const changed = await remove({ all: true, filters, expected: total - 1, reason: 'Old dismissed reports' })
+  assert.equal(changed.status, 409)
+  assert.equal(changed.body.error.code, 'SELECTION_CHANGED')
+  assert.equal((await api('GET', path, { token: staff.token })).body.total, total, 'nothing was deleted')
+  const all = await remove({ all: true, filters, expected: total, reason: 'Old dismissed reports' })
+  assert.equal(all.status, 200)
+  assert.equal(all.body.deleted.length, total)
+  assert.equal((await api('GET', path, { token: staff.token })).body.total, 0)
+  const after = await api('GET', '/api/v1/admin/reports?status=dismissed', { token: staff.token })
+  assert.ok(!('dismissed' in after.body.counts) || after.body.counts.dismissed === after.body.total, 'counts leave deleted reports out')
+})

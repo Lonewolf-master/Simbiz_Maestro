@@ -7,7 +7,7 @@ import {
   resolveActorUserId,
   type EventEmitter,
 } from '../../platform/events.ts'
-import { readBulkIds, readReason } from '../../platform/http/bulk.ts'
+import { collectMatchingIds, readBulkTarget, readReason } from '../../platform/http/bulk.ts'
 import { sendApiError } from '../../platform/http/errors.ts'
 import type {
   NotificationInput,
@@ -1059,15 +1059,36 @@ export function createVendorController(deps: VendorControllerDeps) {
         return
       }
       const body = (request.body ?? {}) as Record<string, unknown>
-      const ids = readBulkIds(body)
-      if ('error' in ids) {
-        sendApiError(response, 400, 'VALIDATION_ERROR', ids.error, request.requestId)
+      const target = readBulkTarget(body)
+      if ('error' in target) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', target.error, request.requestId)
         return
       }
       const reason = readReason(body)
       if ('error' in reason) {
         sendApiError(response, 400, 'VALIDATION_ERROR', reason.error, request.requestId)
         return
+      }
+      // Every store the list shows with its filters (DEC-0060).
+      let ids: { ids: string[] }
+      if ('all' in target) {
+        const { status, visibility, q } = target.all.filters
+        if ((status !== undefined && !isStoreStatus(status)) || (visibility !== undefined && !isStoreVisibility(visibility))) {
+          sendApiError(response, 400, 'VALIDATION_ERROR', 'filters.status or filters.visibility is not a known value.', request.requestId)
+          return
+        }
+        await liftExpired()
+        const found = await collectMatchingIds(target.all, async (page, limit) => {
+          const result = await repository.listAdminStores({ status, visibility, q: q?.slice(0, 100), page, limit })
+          return { ids: result.items.map((store) => store.id), total: result.total }
+        })
+        if ('code' in found) {
+          sendApiError(response, found.status, found.code, found.message, request.requestId)
+          return
+        }
+        ids = found
+      } else {
+        ids = target
       }
       const skipped: { id: string; reason: string }[] = []
       const found: AdminStoreItem[] = []

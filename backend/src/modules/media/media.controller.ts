@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express'
-import { readBulkIds, readReason } from '../../platform/http/bulk.ts'
+import { collectMatchingIds, readBulkTarget, readReason } from '../../platform/http/bulk.ts'
 import { sendApiError } from '../../platform/http/errors.ts'
 import type { MediaProvider, UploadTicket } from './media.provider.ts'
 import type { MediaRepository, MediaStatus } from './media.repository.ts'
@@ -451,9 +451,9 @@ export function createMediaController(deps: MediaControllerDeps) {
       return
     }
     const body = (request.body ?? {}) as Record<string, unknown>
-    const ids = readBulkIds(body)
-    if ('error' in ids) {
-      sendError(response, request, 400, 'VALIDATION_ERROR', ids.error)
+    const target = readBulkTarget(body)
+    if ('error' in target) {
+      sendError(response, request, 400, 'VALIDATION_ERROR', target.error)
       return
     }
     const reason = readReason(body)
@@ -461,8 +461,33 @@ export function createMediaController(deps: MediaControllerDeps) {
       sendError(response, request, 400, 'VALIDATION_ERROR', reason.error)
       return
     }
+    // Every file the review list shows with its status filter (DEC-0060).
+    let ids: { ids: string[] }
+    if ('all' in target) {
+      const statusFilter = target.all.filters.status
+      if (statusFilter !== undefined && !MEDIA_STATUSES.includes(statusFilter as MediaStatus)) {
+        sendError(response, request, 400, 'VALIDATION_ERROR', `filters.status must be one of: ${MEDIA_STATUSES.join(', ')}.`)
+        return
+      }
+      const status = statusFilter as MediaStatus | undefined
+      const found = await collectMatchingIds(target.all, async (page, limit) => {
+        const [items, total] = await Promise.all([
+          repository.listMediaAssetsForModeration({ status, limit, offset: (page - 1) * limit }),
+          repository.countMediaAssetsForModeration(status),
+        ])
+        return { ids: items.map((asset) => asset.id), total }
+      })
+      if ('code' in found) {
+        sendError(response, request, found.status, found.code, found.message)
+        return
+      }
+      ids = found
+    } else {
+      ids = target
+    }
     const deleted: string[] = []
     const skipped: { id: string; reason: string }[] = []
+    const cleanup: { publicId: string; kind: 'image' | 'video' }[] = []
     for (const id of ids.ids) {
       const asset = await repository.findMediaAssetById(id)
       const removed = asset === null ? null : await repository.softDeleteMediaAsset(id)
@@ -473,10 +498,16 @@ export function createMediaController(deps: MediaControllerDeps) {
       deleted.push(id)
       const linkedCount = await repository.countLinkedProducts(id)
       await audit(moderatorId, 'media.deleted', id, { provider: asset.provider, by_owner: false, by: 'admin', reason: reason.reason, linked_products: linkedCount })
-      // Best-effort remote cleanup; never fails the request.
-      await provider.destroyAsset(asset.provider_public_id, asset.kind === 'video' ? 'video' : 'image')
+      cleanup.push({ publicId: asset.provider_public_id, kind: asset.kind === 'video' ? 'video' : 'image' })
     }
     response.status(200).json({ deleted, skipped })
+    // Best-effort remote cleanup after answering, four at a time, so a large
+    // delete does not wait on the media host; it never fails the request.
+    void (async () => {
+      for (let start = 0; start < cleanup.length; start += 4) {
+        await Promise.allSettled(cleanup.slice(start, start + 4).map((file) => provider.destroyAsset(file.publicId, file.kind)))
+      }
+    })()
   }
 
   // ------------------------------------------------------------------

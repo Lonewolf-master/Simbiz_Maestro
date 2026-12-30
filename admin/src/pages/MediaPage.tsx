@@ -7,7 +7,7 @@ import { Badge, Button, Card, Dialog, Empty, ErrorNote, Loading, Note, PageHeade
 import { usePageSize } from '../components/use-page-size.ts'
 import { useToast } from '../components/toast-context.ts'
 import { BulkDeleteDialog, SelectBox, SelectionBar, type BulkItem } from '../components/BulkDelete.tsx'
-import { useRowSelection } from '../components/use-row-selection.ts'
+import { allMatchingOf, useRowSelection } from '../components/use-row-selection.ts'
 
 const NOUN = { one: 'file', many: 'files' }
 
@@ -33,7 +33,9 @@ export default function MediaPage() {
   const total = query.data?.total ?? 0
 
   // Bulk delete (DEC-0055): press and hold a file, or use "Select".
-  const selection = useRowSelection(items.map((asset) => asset.id))
+  // "Select all N" covers every page of this status (DEC-0060).
+  const filters = { status }
+  const selection = useRowSelection(items.map((asset) => asset.id), undefined, undefined, { total, scope: status })
   const [deleting, setDeleting] = useState<BulkItem[] | null>(null)
 
   const approve = useMutation({
@@ -58,7 +60,7 @@ export default function MediaPage() {
       <SelectionBar
         selection={selection}
         noun={NOUN}
-        onDelete={() => setDeleting(items.filter((asset) => selection.selected.includes(asset.id)).map((asset) => ({ id: asset.id, name: `${asset.kind === 'video' ? 'Video' : 'Image'} from ${formatDateTime(asset.created_at)}` })))}
+        onDelete={() => setDeleting(selection.allMatching ? [] : items.filter((asset) => selection.selected.includes(asset.id)).map((asset) => ({ id: asset.id, name: `${asset.kind === 'video' ? 'Video' : 'Image'} from ${formatDateTime(asset.created_at)}` })))}
       />
       {query.isError ? (
         <ErrorNote error={query.error} onRetry={() => void query.refetch()} />
@@ -113,6 +115,7 @@ export default function MediaPage() {
       <BulkDeleteDialog
         open={deleting !== null}
         items={deleting ?? []}
+        all={allMatchingOf(selection, filters)}
         noun={NOUN}
         warning={<>The files are removed from SiMBBiZ and from storage. Products and posts that show them lose those images or videos.</>}
         reasonHint="Kept in the audit log."

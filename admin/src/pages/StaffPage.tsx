@@ -9,7 +9,7 @@ import { Badge, Button, Card, Dialog, Empty, ErrorNote, FilterSelect, Loading, N
 import { usePageSize } from '../components/use-page-size.ts'
 import { useToast } from '../components/toast-context.ts'
 import { BulkDeleteDialog, SelectAllCell, SelectionBar, SelectRowCell, type BulkItem } from '../components/BulkDelete.tsx'
-import { useRowSelection } from '../components/use-row-selection.ts'
+import { allMatchingOf, useRowSelection } from '../components/use-row-selection.ts'
 import { useDebounced } from './use-debounced.ts'
 
 type Pending = { kind: 'mfa' | 'revoke'; staff: StaffRow; role?: 'admin' | 'ambassador' } | null
@@ -73,7 +73,9 @@ export default function StaffPage() {
     const row = items.find((item) => item.id === id)
     return row !== undefined && row.id !== me.id && !row.roles.includes('super_admin')
   }
-  const selection = useRowSelection(items.map((row) => row.id), deletable)
+  // "Select all N" covers every page of the current search and filters (DEC-0060).
+  const filters = { q, role, status, scope: 'staff' }
+  const selection = useRowSelection(items.map((row) => row.id), deletable, undefined, { total: query.data?.total ?? 0, scope: JSON.stringify(filters) })
   const [deleting, setDeleting] = useState<BulkItem[] | null>(null)
 
   return (
@@ -97,7 +99,7 @@ export default function StaffPage() {
       <SelectionBar
         selection={selection}
         noun={NOUN}
-        onDelete={() => setDeleting(items.filter((row) => selection.selected.includes(row.id)).map((row) => ({ id: row.id, name: row.display_name })))}
+        onDelete={() => setDeleting(selection.allMatching ? [] : items.filter((row) => selection.selected.includes(row.id)).map((row) => ({ id: row.id, name: row.display_name })))}
       />
 
       <Card padded={false}>
@@ -174,6 +176,7 @@ export default function StaffPage() {
       <BulkDeleteDialog
         open={deleting !== null}
         items={deleting ?? []}
+        all={allMatchingOf(selection, filters)}
         noun={NOUN}
         warning={<>Their accounts are deleted: they can no longer sign in to the portal or the web app, and their email can be used again. This cannot be undone from the portal.</>}
         reasonHint="Kept in the audit log."

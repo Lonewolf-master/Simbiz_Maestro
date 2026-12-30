@@ -26,7 +26,7 @@ import { Badge, Button, Card, Dialog, Empty, ErrorNote, IconButton, Loading, Not
 import { useToast } from '../components/toast-context.ts'
 import { usePageSize } from '../components/use-page-size.ts'
 import { BulkDeleteDialog, SelectBox, SelectionBar, type BulkItem } from '../components/BulkDelete.tsx'
-import { useRowSelection, type RowSelection } from '../components/use-row-selection.ts'
+import { allMatchingOf, useRowSelection, type RowSelection } from '../components/use-row-selection.ts'
 
 const NOUN = { one: 'category', many: 'categories' }
 
@@ -98,7 +98,8 @@ export default function CataloguePage() {
   // category's subcategories are ticked with it, since they go together.
   const allItems = list.data?.items
   const subcategories = useCallback((id: string) => [...descendantIds(allItems ?? [], id)].filter((each) => each !== id), [allItems])
-  const selection = useRowSelection(visible.map((category) => category.id), undefined, subcategories)
+  // "Select all N" covers every category in the tree, on every page (DEC-0060).
+  const selection = useRowSelection(visible.map((category) => category.id), undefined, subcategories, { total: allItems?.length ?? 0, scope: 'all' })
   const [deleting, setDeleting] = useState<BulkItem[] | null>(null)
 
   const remove = useMutation({
@@ -135,7 +136,7 @@ export default function CataloguePage() {
       <SelectionBar
         selection={selection}
         noun={NOUN}
-        onDelete={() => setDeleting(visible.filter((category) => selection.selected.includes(category.id)).map((category) => ({ id: category.id, name: localizedName(category.names, category.slug) })))}
+        onDelete={() => setDeleting(selection.allMatching ? [] : visible.filter((category) => selection.selected.includes(category.id)).map((category) => ({ id: category.id, name: localizedName(category.names, category.slug) })))}
       />
       {items.length === 0 ? (
         <Card><Empty icon="layers" title="No categories yet">Create the first category to get started.</Empty></Card>
@@ -247,6 +248,7 @@ export default function CataloguePage() {
       <BulkDeleteDialog
         open={deleting !== null}
         items={deleting ?? []}
+        all={allMatchingOf(selection, {})}
         noun={NOUN}
         warning={<>The categories and their attributes are erased. A category that products or stores still use is kept, and so is a parent whose subcategories are kept.</>}
         reasonHint="Kept in the audit log."

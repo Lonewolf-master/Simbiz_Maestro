@@ -219,8 +219,11 @@ export interface BulkDeleteResult {
   products_removed?: number
 }
 
-export const deleteUsers = (ids: string[], reason: string) =>
-  api<BulkDeleteResult>('/admin/users/delete', { method: 'POST', body: { ids, reason } })
+/** Some items by id, or every item a list shows with its filters (DEC-0060). */
+export type BulkTarget = { ids: string[] } | { all: true; filters: Record<string, string>; expected: number }
+
+export const deleteUsers = (target: BulkTarget, reason: string) =>
+  api<BulkDeleteResult>('/admin/users/delete', { method: 'POST', body: { ...target, reason } })
 
 export const suspendUser = (id: string, reason: string, days: number | null) =>
   api<{ status: 'suspended'; suspended_until: string | null }>(`/admin/users/${encodeURIComponent(id)}/suspend`, {
@@ -294,6 +297,9 @@ export interface ReportRow {
 
 export const listReports = (params: { status?: string; target_type?: string; page?: number; limit?: number }) =>
   api<Paged<ReportRow> & { counts: Record<string, number> }>(`/admin/reports${qs(params)}`)
+/** Deletes reports (DEC-0061): a soft delete; the reported content stays as it is. */
+export const deleteReports = (target: BulkTarget, reason: string) =>
+  api<BulkDeleteResult>('/admin/reports/delete', { method: 'POST', body: { ...target, reason } })
 export const updateReport = (id: string, body: { status: string; action: string; note?: string }) =>
   api<{ id: string; status: string; action: string; content_updated: boolean }>(`/admin/reports/${encodeURIComponent(id)}`, { method: 'PATCH', body })
 
@@ -369,8 +375,8 @@ export interface AdminStore {
 
 export const listStores = (params: { status?: string; visibility?: string; q?: string; page?: number; limit?: number }) =>
   api<Paged<AdminStore>>(`/admin/stores${qs(params)}`)
-export const deleteStores = (ids: string[], reason: string) =>
-  api<BulkDeleteResult>('/admin/stores/delete', { method: 'POST', body: { ids, reason } })
+export const deleteStores = (target: BulkTarget, reason: string) =>
+  api<BulkDeleteResult>('/admin/stores/delete', { method: 'POST', body: { ...target, reason } })
 export const updateStore = (id: string, body: { status: 'active' | 'suspended' | 'closed'; reason?: string; duration_days?: number }) =>
   api<AdminStore>(`/admin/stores/${encodeURIComponent(id)}`, { method: 'PATCH', body })
 
@@ -395,7 +401,7 @@ export interface MediaAsset {
 
 export const listMedia = (status: string, offset: number, limit: number) =>
   api<{ items: MediaAsset[]; total: number }>(`/admin/media${qs({ status, offset, limit })}`)
-export const deleteMedia = (ids: string[], reason: string) =>
-  api<BulkDeleteResult>('/admin/media/delete', { method: 'POST', body: { ids, reason } })
+export const deleteMedia = (target: BulkTarget, reason: string) =>
+  api<BulkDeleteResult>('/admin/media/delete', { method: 'POST', body: { ...target, reason } })
 export const moderateMedia = (id: string, action: 'approve' | 'reject', reason?: string) =>
   api<unknown>(`/admin/media/${encodeURIComponent(id)}`, { method: 'PATCH', body: reason === undefined ? { action } : { action, reason } })

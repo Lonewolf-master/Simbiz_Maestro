@@ -412,3 +412,28 @@ dbTest('admin media list is paged with a total; bulk delete removes files (DEC-0
   assert.equal(audit.rows[0].metadata.by, 'admin')
   assert.equal(audit.rows[0].metadata.reason, 'Spam upload')
 })
+
+dbTest('media review: select all matching deletes every file with that status (DEC-0060)', async () => {
+  const { user } = await registerAndLogin()
+  await makeAdmin(user.id)
+  const adminTok = await adminTokenFor(pool, TEST_JWT_SECRET, user.id)
+  for (let index = 0; index < 3; index++) {
+    await pool.query(
+      `INSERT INTO media_assets (provider, provider_public_id, secure_url, owner_user_id, kind, status)
+       VALUES ('cloudinary', $1, $2, $3, 'image', 'pending')`,
+      [`all-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 8)}`, 'https://res.cloudinary.com/test/image/upload/all.jpg', user.id],
+    )
+  }
+  const shown = await api('GET', '/api/v1/admin/media?status=pending&limit=10', { token: adminTok })
+  const total = shown.body.total
+  assert.ok(total >= 3)
+  const remove = (body) => api('POST', '/api/v1/admin/media/delete', { token: adminTok, body })
+  assert.equal((await remove({ all: true, filters: { status: 'lost' }, expected: total, reason: 'Spam wave' })).status, 400)
+  assert.equal((await remove({ all: true, filters: { status: 'pending' }, expected: total - 1, reason: 'Spam wave' })).status, 409)
+
+  const result = await remove({ all: true, filters: { status: 'pending' }, expected: total, reason: 'Spam wave' })
+  assert.equal(result.status, 200, JSON.stringify(result.body))
+  assert.equal(result.body.deleted.length, total)
+  const after = await api('GET', '/api/v1/admin/media?status=pending', { token: adminTok })
+  assert.equal(after.body.total, 0)
+})
