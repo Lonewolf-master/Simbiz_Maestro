@@ -20,7 +20,7 @@ function agentFetch(state) {
 test('allows the live tunnel and picks up a new URL after ngrok restarts', async () => {
   let clock = 0
   const state = { calls: 0, urls: ['https://first-1.ngrok-free.app'] }
-  const origins = createNgrokOrigins({ apiUrl: 'http://127.0.0.1:4040', fetch: agentFetch(state), now: () => clock })
+  const origins = createNgrokOrigins({ apiUrls: ['http://127.0.0.1:4040'], fetch: agentFetch(state), now: () => clock })
 
   assert.equal(await origins.allows('https://first-1.ngrok-free.app'), true)
   assert.equal(await origins.allows('https://first-1.ngrok-free.app'), true)
@@ -36,7 +36,7 @@ test('allows the live tunnel and picks up a new URL after ngrok restarts', async
 test('refuses other ngrok sites and non-ngrok origins without flooding the agent', async () => {
   let clock = 0
   const state = { calls: 0, urls: ['https://mine.ngrok-free.app'] }
-  const origins = createNgrokOrigins({ apiUrl: 'http://127.0.0.1:4040', fetch: agentFetch(state), now: () => clock })
+  const origins = createNgrokOrigins({ apiUrls: ['http://127.0.0.1:4040'], fetch: agentFetch(state), now: () => clock })
 
   assert.equal(await origins.allows('https://example.com'), false)
   assert.equal(await origins.allows('http://mine.ngrok-free.app'), false, 'tunnels are https')
@@ -52,9 +52,30 @@ test('refuses other ngrok sites and non-ngrok origins without flooding the agent
 test('allows nothing when the ngrok agent is not running', async () => {
   const errors = []
   const state = { calls: 0, urls: [], down: true }
-  const origins = createNgrokOrigins({ apiUrl: 'http://127.0.0.1:4040', fetch: agentFetch(state), onError: (error) => errors.push(error) })
+  const origins = createNgrokOrigins({ apiUrls: ['http://127.0.0.1:4040'], fetch: agentFetch(state), onError: (error) => errors.push(error) })
   assert.equal(await origins.allows('https://mine.ngrok-free.app'), false)
   assert.equal(errors.length, 1)
+})
+
+test('reads every local agent: the web app and admin portal tunnels are both allowed', async () => {
+  const errors = []
+  const agents = {
+    'http://127.0.0.1:4040/api/tunnels': [{ public_url: 'https://web-1.ngrok-free.app', config: { addr: 'http://localhost:5173' } }],
+    'http://127.0.0.1:4041/api/tunnels': [{ public_url: 'https://admin-2.ngrok-free.app', config: { addr: 'http://localhost:5174' } }],
+  }
+  const fetchAgents = async (url) => {
+    const tunnels = agents[String(url)]
+    if (tunnels === undefined) throw new Error('connect ECONNREFUSED')
+    return new Response(JSON.stringify({ tunnels }))
+  }
+  const origins = createNgrokOrigins({
+    apiUrls: ['http://127.0.0.1:4040', 'http://127.0.0.1:4041', 'http://127.0.0.1:4042'],
+    fetch: fetchAgents,
+    onError: (error) => errors.push(error),
+  })
+  assert.equal(await origins.allows('https://web-1.ngrok-free.app'), true)
+  assert.equal(await origins.allows('https://admin-2.ngrok-free.app'), true)
+  assert.equal(errors.length, 0, 'an unused agent port is not an error while another agent answers')
 })
 
 test('CORS_ALLOW_NGROK allows the tunnel the local agent reports, end to end', async () => {

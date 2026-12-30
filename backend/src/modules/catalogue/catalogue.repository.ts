@@ -370,6 +370,10 @@ export interface CatalogueRepository {
     validation: Record<string, unknown>
   }>): Promise<void>
   deleteAttributeDefinition(id: string): Promise<void>
+  /** Live products and live stores that use each category (DEC-0055). */
+  categoryUsage(ids: string[]): Promise<Map<string, { products: number; stores: number }>>
+  /** Erases a category (no deleted_at on categories); its attributes go with it. */
+  deleteCategory(id: string): Promise<boolean>
 
   // Ownership / cross-module reads
   findStoreWithVendor(storeId: string): Promise<OwnedStoreContext | null>
@@ -652,6 +656,22 @@ export function createCatalogueRepository(pool: Pick<Pool, 'query' | 'connect'>)
         'DELETE FROM category_attribute_definitions WHERE id = $1',
         [id],
       )
+    },
+
+    async categoryUsage(ids) {
+      const result = await pool.query<{ id: string; products: string; stores: string }>(
+        `SELECT c.id,
+                (SELECT count(*) FROM products p WHERE p.category_id = c.id AND p.deleted_at IS NULL)::text AS products,
+                (SELECT count(*) FROM stores s WHERE s.category_id = c.id AND s.deleted_at IS NULL)::text AS stores
+         FROM categories c WHERE c.id = ANY($1::uuid[])`,
+        [ids],
+      )
+      return new Map(result.rows.map((row) => [row.id, { products: Number(row.products), stores: Number(row.stores) }]))
+    },
+
+    async deleteCategory(id) {
+      const result = await pool.query('DELETE FROM categories WHERE id = $1', [id])
+      return (result.rowCount ?? 0) === 1
     },
 
     async findStoreWithVendor(storeId) {

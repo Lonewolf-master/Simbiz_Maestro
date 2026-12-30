@@ -37,6 +37,7 @@ const ProductFormPage = lazy(() => import('../features/vendor/ProductFormPage.ts
 const ForgotPasswordPage = lazy(() => import('../features/auth/RecoveryPages.tsx').then((m) => ({ default: m.ForgotPasswordPage })))
 const ActivateAccountPage = lazy(() => import('../features/auth/RecoveryPages.tsx').then((m) => ({ default: m.ActivateAccountPage })))
 const GoogleConfirmPage = lazy(() => import('../features/auth/GoogleConfirmPage.tsx').then((m) => ({ default: m.GoogleConfirmPage })))
+const VerifyEmailPage = lazy(() => import('../features/auth/EmailVerification.tsx').then((m) => ({ default: m.VerifyEmailPage })))
 
 function Lazy({ children }: { children: ReactNode }) {
   return <Suspense fallback={<LoadingBlock />}>{children}</Suspense>
@@ -66,6 +67,7 @@ function App() {
                   <Route path="auth/reset-password" element={<Navigate to="/auth/forgot-password" replace />} />
                   <Route path="auth/activate" element={<Lazy><ActivateAccountPage /></Lazy>} />
                   <Route path="auth/google/confirm" element={<Lazy><GoogleConfirmPage /></Lazy>} />
+                  <Route path="auth/verify-email" element={<Lazy><VerifyEmailPage /></Lazy>} />
                   <Route element={<AppShell />}>
                     <Route index element={<HomePage />} />
                     <Route path="explore" element={<ExplorePage />} />

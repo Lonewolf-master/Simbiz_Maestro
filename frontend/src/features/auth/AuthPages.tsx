@@ -7,10 +7,14 @@
 import { useCallback, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '../../components/Button.tsx'
-import { Input, Select } from '../../components/FormControls.tsx'
+import { Input, PhoneInput, Select, type PhoneValue } from '../../components/FormControls.tsx'
+import { DEFAULT_PHONE_COUNTRY, isPhoneComplete, phoneLengthMessage, toInternational } from '@simbiz/ui-theme/phone'
 import { ApiError } from '../../app/api.ts'
 import { useAuth } from '../../app/auth-context.ts'
+import type { TokenPair } from '../../app/api.ts'
+import type { EmailVerification } from '../../app/email-verification.ts'
 import type { GoogleChallenge, GoogleSignedIn } from '../../app/google.ts'
+import { EmailVerifyWaiting } from './EmailVerification.tsx'
 import { isSafePath } from './auth-paths.ts'
 import { AuthScreen, PasswordInput } from './AuthScreen.tsx'
 import { GoogleAuthButton, GoogleSignUpWaiting } from './GoogleAuth.tsx'
@@ -34,8 +38,7 @@ const COPY = {
   displayNameLabel: 'Display name',
   displayNamePlaceholder: 'Amina Ngono',
   phoneLabel: 'Phone (WhatsApp)',
-  phoneHint: 'Vendors reach you here; we never share it publicly.',
-  phonePlaceholder: '+237 6XX XX XX XX',
+  phoneHint: 'Pick your country code, then type your number. Vendors reach you here; we never share it publicly.',
   emailLabel: 'Email',
   emailPlaceholder: 'you@example.com',
   passwordHint: 'At least 10 characters, including a letter and a number.',
@@ -81,6 +84,16 @@ function useGoogleFinish(redirectTo: string) {
   }, [adoptTokens, navigate, redirectTo])
 }
 
+/** After email verification (DEC-0057): adopt the session the check returned, go on. */
+function useVerifiedFinish(redirectTo: string) {
+  const { adoptTokens } = useAuth()
+  const navigate = useNavigate()
+  return useCallback(async (tokens: TokenPair) => {
+    await adoptTokens(tokens)
+    navigate(redirectTo, { replace: true })
+  }, [adoptTokens, navigate, redirectTo])
+}
+
 function OrDivider() {
   return <div className="auth-divider" role="separator"><span>{COPY.orEmail}</span></div>
 }
@@ -97,19 +110,30 @@ export function SignInPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [verification, setVerification] = useState<EmailVerification | null>(null)
   const finishGoogle = useGoogleFinish(redirectTo)
+  const finishVerified = useVerifiedFinish(redirectTo)
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     setError(null)
     setLoading(true)
     try {
-      await login(identifier.trim(), password)
+      const pending = await login(identifier.trim(), password)
+      if (pending !== null) {
+        setVerification(pending)
+        setLoading(false)
+        return
+      }
       navigate(redirectTo, { replace: true })
     } catch (err) {
       setError(errorMessage(err))
       setLoading(false)
     }
+  }
+
+  if (verification !== null) {
+    return <EmailVerifyWaiting verification={verification} onSignedIn={finishVerified} onCancel={() => { setVerification(null); setPassword('') }} />
   }
 
   return (
@@ -160,7 +184,8 @@ export function SignUpPage() {
   const redirectTo = useRedirectTarget()
   const [displayName, setDisplayName] = useState('')
   const [email, setEmail] = useState('')
-  const [phone, setPhone] = useState('')
+  const [phone, setPhone] = useState<PhoneValue>({ country: DEFAULT_PHONE_COUNTRY, number: '' })
+  const [phoneError, setPhoneError] = useState<string | null>(null)
   const [locale, setLocale] = useState<'en' | 'fr'>('en')
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -168,25 +193,39 @@ export function SignUpPage() {
   const [fieldError, setFieldError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [challenge, setChallenge] = useState<GoogleChallenge | null>(null)
+  const [verification, setVerification] = useState<EmailVerification | null>(null)
   const finishGoogle = useGoogleFinish(redirectTo)
+  const finishVerified = useVerifiedFinish(redirectTo)
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     setError(null)
     setFieldError(null)
+    setPhoneError(null)
+    const hasPhone = phone.number.trim() !== ''
+    if (hasPhone && !isPhoneComplete(phone.country, phone.number)) {
+      setPhoneError(phoneLengthMessage(phone.country))
+      return
+    }
     if (password !== confirm) {
       setFieldError(COPY.passwordMismatch)
       return
     }
     setLoading(true)
     try {
-      await register({
+      const pending = await register({
         email: email.trim(),
         password,
         display_name: displayName.trim(),
-        ...(phone.trim() !== '' ? { phone: phone.trim() } : {}),
+        ...(hasPhone ? { phone: toInternational(phone.country, phone.number) } : {}),
         locale,
       })
+      // New email accounts confirm their email first (DEC-0057).
+      if (pending !== null) {
+        setVerification(pending)
+        setLoading(false)
+        return
+      }
       navigate(redirectTo, { replace: true })
     } catch (err) {
       setError(errorMessage(err))
@@ -196,6 +235,10 @@ export function SignUpPage() {
 
   if (challenge !== null) {
     return <GoogleSignUpWaiting challenge={challenge} onSignedIn={finishGoogle} onCancel={() => setChallenge(null)} />
+  }
+  if (verification !== null) {
+    // The account exists now; cancelling goes to sign-in, where a new link can be sent.
+    return <EmailVerifyWaiting verification={verification} onSignedIn={finishVerified} onCancel={() => navigate('/auth/sign-in', { replace: true, state: { from: redirectTo } })} />
   }
 
   return (
@@ -220,15 +263,13 @@ export function SignUpPage() {
           value={email}
           onChange={(e) => setEmail(e.target.value)}
         />
-        <Input
+        <PhoneInput
           label={COPY.phoneLabel}
-          type="tel"
-          autoComplete="tel"
           optional
           hint={COPY.phoneHint}
-          placeholder={COPY.phonePlaceholder}
+          error={phoneError ?? undefined}
           value={phone}
-          onChange={(e) => setPhone(e.target.value)}
+          onChange={(next) => { setPhone(next); setPhoneError(null) }}
         />
         <PasswordInput
           label={COPY.passwordLabel}

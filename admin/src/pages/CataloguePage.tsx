@@ -4,13 +4,14 @@
  * admin.catalogue_manage and an admin-portal session.
  */
 
-import { useMemo, useState, type FormEvent } from 'react'
+import { useCallback, useMemo, useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '../lib/api.ts'
 import {
   createAttribute,
   createCategory,
   deleteAttribute,
+  deleteCategories,
   getCategory,
   listCategories,
   localizedName,
@@ -21,8 +22,17 @@ import {
   type AttributeInput,
   type CategoryInput,
 } from '../lib/catalogue.ts'
-import { Badge, Button, Card, Dialog, Empty, ErrorNote, IconButton, Loading, Note, PageHeader, SelectField, TextArea, TextField } from '../components/ui.tsx'
+import { Badge, Button, Card, Dialog, Empty, ErrorNote, IconButton, Loading, Note, PageHeader, Pager, SelectField, TextArea, TextField } from '../components/ui.tsx'
 import { useToast } from '../components/toast-context.ts'
+import { usePageSize } from '../components/use-page-size.ts'
+import { BulkDeleteDialog, SelectBox, SelectionBar, type BulkItem } from '../components/BulkDelete.tsx'
+import { useRowSelection, type RowSelection } from '../components/use-row-selection.ts'
+
+const NOUN = { one: 'category', many: 'categories' }
+
+function flatten(nodes: TreeNode[]): AdminCategory[] {
+  return nodes.flatMap((node) => [node.category, ...flatten(node.children)])
+}
 
 const ATTRIBUTE_TYPES = ['string', 'integer', 'decimal', 'boolean', 'enum', 'list'] as const
 
@@ -76,6 +86,21 @@ export default function CataloguePage() {
   const detail = useQuery({ queryKey: ['category', selectedId], queryFn: () => getCategory(selectedId ?? ''), enabled: selectedId !== null })
   const tree = useMemo(() => buildTree(list.data?.items ?? []), [list.data])
 
+  // The tree pages by top-level category (DEC-0055), so it never runs long.
+  const [treePage, setTreePage] = useState(1)
+  const [pageSize, setPageSize] = usePageSize()
+  const pageCount = Math.max(1, Math.ceil(tree.length / pageSize))
+  const currentPage = Math.min(treePage, pageCount)
+  const pageNodes = tree.slice((currentPage - 1) * pageSize, currentPage * pageSize)
+  const visible = flatten(pageNodes)
+
+  // Bulk delete (DEC-0055): press and hold a category, or use "Select". A
+  // category's subcategories are ticked with it, since they go together.
+  const allItems = list.data?.items
+  const subcategories = useCallback((id: string) => [...descendantIds(allItems ?? [], id)].filter((each) => each !== id), [allItems])
+  const selection = useRowSelection(visible.map((category) => category.id), undefined, subcategories)
+  const [deleting, setDeleting] = useState<BulkItem[] | null>(null)
+
   const remove = useMutation({
     mutationFn: (attribute: AttributeDefinition) => deleteAttribute(attribute.category_id, attribute.id),
     onSuccess: () => {
@@ -99,15 +124,28 @@ export default function CataloguePage() {
     <div className="page">
       <PageHeader
         title="Categories"
-        description="Product categories and the details vendors fill in for each. Subcategories inherit their parents’ attributes."
-        actions={<Button variant="primary" icon="plus" onClick={() => setCategoryEdit({ mode: 'create' })}>New category</Button>}
+        description="Product categories and the details vendors fill in for each. Subcategories inherit their parents’ attributes. Press and hold a category to select several and delete them."
+        actions={
+          <>
+            {!selection.active && visible.length > 0 && <Button variant="ghost" icon="check" onClick={() => selection.start()} title="Or press and hold a category">Select</Button>}
+            <Button variant="primary" icon="plus" onClick={() => setCategoryEdit({ mode: 'create' })}>New category</Button>
+          </>
+        }
+      />
+      <SelectionBar
+        selection={selection}
+        noun={NOUN}
+        onDelete={() => setDeleting(visible.filter((category) => selection.selected.includes(category.id)).map((category) => ({ id: category.id, name: localizedName(category.names, category.slug) })))}
       />
       {items.length === 0 ? (
         <Card><Empty icon="layers" title="No categories yet">Create the first category to get started.</Empty></Card>
       ) : (
         <div className="split">
-          <Card title="Tree" className="split__side">
-            <CategoryTree nodes={tree} selectedId={selectedId} onSelect={setSelectedId} />
+          <Card title="Tree" subtitle={`${tree.length} top-level, ${items.length} in all`} className="split__side" padded={false}>
+            <div className="pad">
+              <CategoryTree nodes={pageNodes} selectedId={selectedId} onSelect={setSelectedId} selection={selection} />
+            </div>
+            <Pager page={currentPage} totalPages={pageCount} total={tree.length} noun="top-level categories" onPage={setTreePage} pageSize={pageSize} onPageSize={setPageSize} />
           </Card>
           <div className="split__main">
             {selectedId === null ? (
@@ -206,30 +244,49 @@ export default function CataloguePage() {
         <p>“{removing?.key}” is removed from this category. Products that already use it keep their stored values.</p>
         {remove.isError && <Note tone="danger">{errorMessage(remove.error)}</Note>}
       </Dialog>
+      <BulkDeleteDialog
+        open={deleting !== null}
+        items={deleting ?? []}
+        noun={NOUN}
+        warning={<>The categories and their attributes are erased. A category that products or stores still use is kept, and so is a parent whose subcategories are kept.</>}
+        reasonHint="Kept in the audit log."
+        run={deleteCategories}
+        onClose={() => setDeleting(null)}
+        onDone={(result) => {
+          selection.stop()
+          if (selectedId !== null && result.deleted.includes(selectedId)) setSelectedId(null)
+          refresh()
+        }}
+      />
     </div>
   )
 }
 
-function CategoryTree({ nodes, selectedId, onSelect, depth = 0 }: { nodes: TreeNode[]; selectedId: string | null; onSelect: (id: string) => void; depth?: number }) {
+function CategoryTree({ nodes, selectedId, onSelect, selection, depth = 0 }: { nodes: TreeNode[]; selectedId: string | null; onSelect: (id: string) => void; selection: RowSelection; depth?: number }) {
   return (
     <ul className="tree" role={depth === 0 ? 'tree' : 'group'} aria-label={depth === 0 ? 'Categories' : undefined}>
-      {nodes.map(({ category, children }) => (
-        <li key={category.id} role="treeitem" aria-selected={category.id === selectedId}>
-          <button
-            type="button"
-            className={`tree__item${category.id === selectedId ? ' is-selected' : ''}`}
-            style={{ paddingLeft: `${0.6 + depth * 1.1}rem` }}
-            onClick={() => onSelect(category.id)}
-          >
-            <span>
-              {localizedName(category.names, category.slug)}
-              {!category.is_active && <span className="muted small"> (inactive)</span>}
-            </span>
-            <span className="muted small">{category.slug}</span>
-          </button>
-          {children.length > 0 && <CategoryTree nodes={children} selectedId={selectedId} onSelect={onSelect} depth={depth + 1} />}
-        </li>
-      ))}
+      {nodes.map(({ category, children }) => {
+        const name = localizedName(category.names, category.slug)
+        return (
+          <li key={category.id} role="treeitem" aria-selected={category.id === selectedId}>
+            <div className="tree__row" style={{ paddingLeft: `${depth * 1.1}rem` }} {...selection.rowProps(category.id)}>
+              {selection.active && <SelectBox checked={selection.isSelected(category.id)} label={`Select ${name}`} onChange={() => selection.toggle(category.id)} />}
+              <button
+                type="button"
+                className={`tree__item${category.id === selectedId ? ' is-selected' : ''}`}
+                onClick={() => onSelect(category.id)}
+              >
+                <span>
+                  {name}
+                  {!category.is_active && <span className="muted small"> (inactive)</span>}
+                </span>
+                <span className="muted small">{category.slug}</span>
+              </button>
+            </div>
+            {children.length > 0 && <CategoryTree nodes={children} selectedId={selectedId} onSelect={onSelect} selection={selection} depth={depth + 1} />}
+          </li>
+        )
+      })}
     </ul>
   )
 }

@@ -55,6 +55,8 @@ This document defines the REST API contracts for the Local Goods Discovery & Ven
 | `X-Request-ID` | Optional | Client-generated UUID for tracing |
 | `If-None-Match` | Optional | ETag for conditional requests |
 | `X-PWA-Version` | Optional | PWA client version for analytics |
+| `X-Time-Zone` | Optional | IANA time zone of the device (e.g. `Africa/Douala`). Picks the bright or dark email tone (DEC-0057); invalid values are ignored |
+| `x-simbiz-admin` | Optional | `1` on admin-portal requests, so emails link to the portal |
 
 ---
 
@@ -223,6 +225,49 @@ Register a new user account. Public, rate-limited (20 req/min/IP).
 }
 ```
 
+**Response (202, email verification, DEC-0057):** when email verification is on
+(`EMAIL_VERIFICATION`, default on whenever email delivery is on), no session is
+issued yet. The account is created and a link is emailed:
+
+```json
+{
+  "status": "verification_required",
+  "verification": {
+    "id": "uuid",
+    "token": "base64url-opaque",
+    "number": 42,
+    "email": "u***@example.com",
+    "email_sent": true,
+    "expires_in_seconds": 1800,
+    "resend_in_seconds": 60
+  }
+}
+```
+
+The screen shows `number` and keeps `token` (the device token) to watch the check
+(see *Email verification* below). The welcome email goes out after the check, or at
+once (with the 201 above) when verification is off.
+
+#### Email verification (DEC-0057) — implemented
+
+| Route | Who | Body / header | Answer |
+|-------|-----|---------------|--------|
+| `GET /api/v1/auth/email-verifications/{id}` | sign-up screen | header `x-verification-token: <token>` | `{ status: "pending" \| "approved" \| "denied" \| "completed" \| "superseded" \| "expired", expires_in_seconds, resend_in_seconds }` |
+| `POST …/{id}/resend` | sign-up screen | `{ token }` | `200 { status: "sent", resend_in_seconds }`; `429 TOO_SOON` (with `Retry-After`) within 60 s; `502 EMAIL_NOT_SENT` |
+| `POST …/{id}/choices` | emailed link | `{ token }` (link token, `t` in the link) | `{ choices: [n, n, n], email (masked), expires_in_seconds }` |
+| `POST …/{id}/confirm` | emailed link | `{ token, number }` | `{ status: "approved" \| "denied", message }`; one pick only |
+| `POST …/{id}/complete` | sign-up screen | `{ token }` | `{ user, tokens }` (signed in) and the welcome email; `409 VERIFICATION_PENDING`, `403 VERIFICATION_DENIED` |
+
+On the sign-up screen routes an unknown id or wrong device token gets `404`. On the
+link routes a wrong link token, or a check that is finished or expired, gets
+`410 VERIFICATION_EXPIRED`.
+Both tokens are stored as SHA-256 hashes; a check lasts 30 minutes and a new link
+replaces the old one. The emailed link is `{web app}/auth/verify-email?c={id}&t={link token}`.
+
+#### GET `/api/v1/brand/email/{file}` — implemented
+`wordmark-light.png` and `wordmark-dark.png`: the SiMBBiZ wordmark used in emails
+(public, cached, `Cross-Origin-Resource-Policy: cross-origin`).
+
 #### POST `/api/v1/auth/login` — implemented
 Authenticate with `identifier` (email **or** phone) + `password`. Public,
 rate-limited. Unknown account and wrong password return the same
@@ -238,6 +283,10 @@ rate-limited. Unknown account and wrong password return the same
 ```
 
 **Response (200):** same `{ user, tokens }` shape as register.
+
+**Response (202):** an account created with email verification that has not been
+confirmed yet gets the same `verification_required` answer as register, with a new
+link (DEC-0057). The sign-in is recorded as blocked (`email_unverified`).
 
 #### POST `/api/v1/auth/refresh` — implemented
 Rotate the refresh token (opaque, SHA-256-hashed at rest, 30-day TTL).
@@ -264,10 +313,35 @@ Revoke a refresh session. Idempotent: unknown/revoked tokens still return 200.
 ```
 
 #### POST `/api/v1/auth/forgot-password` — implemented
-Always returns `200 { "status": "ok" }` (no account enumeration). Issues a
-single-use reset token (30-minute TTL, hash stored in `password_reset_tokens`).
-No email/SMS provider is approved yet; in non-production the token is logged
-under `password_reset_token_dev_only` for local development only.
+Sends an 8-digit reset code (DEC-0041, DEC-0042, DEC-0051, DEC-0057). Body:
+`{ "identifier": "...", "channel": "email" | "sms" | "whatsapp" }`.
+
+- `channel: "whatsapp"`: `identifier` must be a phone number in international
+  format; an email or anything else gets `400 VALIDATION_ERROR`. The number is
+  matched against the digits of the stored phone, and the code goes to that
+  stored number. Nothing is sent when no account, or more than one, matches.
+- WhatsApp in reply mode (the default, DEC-0052): `202 { status: "awaiting_message",
+  delivery: "reply", request_id, request_token, business_number, prefilled_text,
+  whatsapp_url, expires_in_seconds }`, the same for every number. The person sends
+  the ready-made message from that number; the webhook replies with the code.
+  Watch it with `GET /api/v1/auth/whatsapp-requests/{request_id}` and the header
+  `x-request-token: <request_token>`: `{ status: "waiting" | "answered" | "expired" | "replaced", message }`
+  (404 for an unknown id or a wrong token; 120 requests per minute).
+  `503 CHANNEL_UNAVAILABLE` when the business number is not known.
+- `channel: "email"` (the default): `identifier` is the email address. The code
+  is emailed through Brevo in the Clarity template, bright or dark by the
+  reader's time zone (DEC-0057).
+- `channel: "sms"`: like WhatsApp, `identifier` must be a phone number in
+  international format, matched by digits; the code is sent by text message
+  through Brevo. Off unless `SMS_DELIVERY=brevo` (DEC-0057).
+- `503 CHANNEL_UNAVAILABLE` when the channel is switched off platform-wide.
+- Otherwise always `200 { status, channel, code_length, expires_in_seconds, message }`,
+  the same whether or not an account matches (no account enumeration).
+
+`GET /api/v1/auth/recovery-options` says which channels are on
+(`channels: { email, sms, whatsapp }`).
+`POST /api/v1/auth/reset-password/verify` with `{ identifier, code }` exchanges a
+valid code for a 10-minute `reset_token`; a phone identifier is matched by digits.
 
 #### POST `/api/v1/auth/reset-password` — implemented
 Consume a reset token and set a new password (same policy as register).
@@ -546,6 +620,10 @@ Changes a store's `status`. Body: `{ "status": "active|suspended|closed", "reaso
 
 
 
+#### POST `/api/v1/admin/stores/delete` (super admin)
+
+Deletes several stores at once (DEC-0054). Body: `{ "ids": [uuid, …] (1–100), "reason": string (5–500) }`. Soft delete (DEC-0014), like an owner deleting their own store: each store and its products leave every public surface. A store with live sub-stores is skipped unless its sub-stores are in the same request; they are removed first. Answer `200 { deleted: [id], skipped: [{ id, reason }], products_removed }`. Each deletion is audited (`store.deleted`, `by: 'admin'`, with the reason), and the owner gets a `store.deleted` notification with the reason. `400 VALIDATION_ERROR` for a bad list or reason. Rate limited to 30 a minute.
+
 #### GET `/api/v1/stores/{slug}` (public, anonymous)
 
 Public storefront projection, visible only when `store.status='active'`, `store.visibility='published'` **and** the owning vendor is `active`; otherwise `404`. Sub-stores additionally require `feature.substores` enabled. Returns name, slug, description, `is_main`, category (`id`, `slug`, `names`), location, branding URLs, WhatsApp contact, vendor business name, and `published_product_count`.
@@ -643,6 +721,9 @@ Paginated product responses include `total`, `page`, `limit`, `total_pages`, and
 The implemented `GET /api/v1/stores` endpoint searches public stores by name, seller, city, or locality and returns the same pagination metadata plus a published product count. It is read-only and does not expose vendor administration.
 
 The implemented `GET /api/v1/categories/{slug}` endpoint (task T6) exposes active category metadata, its attribute definitions (with an `is_filterable` subset for future public filtering), active children, and i18n names; `GET /api/v1/categories` returns the active product-eligible tree and `GET /api/v1/categories/{slug}/attributes` returns the definition list. Admin category/attribute writes exist under `/api/v1/admin/categories` guarded by `admin.catalogue_manage`; the full admin portal remains Wave K.
+
+#### POST `/api/v1/admin/categories/delete` (`admin.catalogue_manage`)
+Deletes several categories at once (DEC-0055). Body: `{ "ids": [uuid, …] (1–100), "reason": string (5–500) }`. Categories have no soft delete, so a deleted category is erased with its attribute definitions and discovery metrics. Skipped, with the reason: ids that no longer exist; a category still used by live products or stores ("N products and M stores still use it. Move them to another category first."); a parent whose subcategories are not all being deleted. Deepest categories are erased first. Answer `200 { deleted: [id], skipped: [{ id, reason }] }`. Audited as `admin.category_deleted` with the slug, names and reason. Rate limited to 30 a minute.
 
 Product filtering accepts either the category display name or the canonical category slug returned by category metadata.
 Category-specific scalar attribute filtering is available with `attribute=key:value` when a category is selected, for example `GET /api/v1/products?category=Fashion&attribute=color:blue`. The public read contract rejects attribute filters without a category, rejects schema properties not explicitly marked `filterable`, excludes array-valued fields from exact-match filtering, and does not expose arbitrary SQL/JSON expressions.
@@ -746,6 +827,17 @@ Same filters as `/products` minus `store`; same visibility gate as `GET /stores/
 
 #### GET `/api/v1/collections/{kind}` (implemented, anonymous)
 `kind` = `new` (`published_at` desc) or `trending` (placeholder — same ordering until engagement signals exist, TODO-0051). Returns `{collection, rule, sponsored_slots_reserved, items[]}` with `sponsored:false` per item; `limit` max 50, default 12.
+
+#### GET `/api/v1/link-preview?path=…` (implemented, anonymous, DEC-0059)
+What a shared link shows in WhatsApp and other apps. `path` is `/product/{slug}` or
+`/store/{slug}`. Answers `{ kind: "product" | "store", path, title, description,
+image: { url, width, height, alt } | null }`. Public items only (same rules as the
+public pages); anything else, including other paths, is `404 NOT_FOUND`. A product
+uses its main image, else the store cover, else the store logo; a store uses its
+cover, else its logo. Cloudinary images come cut to 1200 × 630 (logos 600 × 600)
+JPEG; `image: null` means the web server uses the SiMBBiZ card.
+`Cache-Control: public, max-age=300`; 240 requests a minute. Read by the web server,
+which writes the Open Graph tags into `/product/…` and `/store/…` pages.
 
 #### GET `/api/v1/feed/for-you`
 Get personalized For You feed (authenticated).
@@ -1137,6 +1229,11 @@ Reject generated content.
 > `media_assets` row, `GET /media/mine`, `GET /media/:id` (approved only,
 > public), `DELETE /media/:id` (owner soft-delete), and the moderation queue
 > `GET /admin/media` + `PATCH /admin/media/:id` guarded by `media.moderate`.
+> `GET /admin/media` takes `status`, `limit` and `offset` and answers `{ items, total }`
+> (DEC-0055). `POST /admin/media/delete` (`media.moderate`) takes `{ ids (1–100),
+> reason (5–500) }`, soft-deletes each file like an owner deletion, removes it from
+> Cloudinary on a best-effort basis, and answers `{ deleted, skipped: [{ id, reason }] }`;
+> audited as `media.deleted` with `by: 'admin'` and the reason; 30 a minute.
 > When `CLOUDINARY_*` credentials are absent a labelled non-production **mock
 > provider** is used (`provider='mock'`, fabricated metadata, no binaries).
 > See `docs/03-interfaces/media-content.md` §11 and
@@ -1294,6 +1391,9 @@ List users (admin, paginated, filterable).
 
 #### PATCH `/api/v1/admin/users/{user_id}`
 Admin update user (suspend, verify, etc.).
+
+#### POST `/api/v1/admin/users/delete` (admin portal, `users.manage`)
+Deletes several accounts at once (DEC-0054). Body: `{ "ids": [uuid, …] (1–100), "reason": string (5–500) }`. Skipped, with the reason: your own account, Super Admin accounts, other admins unless the caller holds `staff.manage`, and ids that no longer exist. The rest are soft-deleted (DEC-0014): they can no longer sign in, tokens stop working, the email and phone become free, and their posts, comments, likes, saves, follows and reviews are removed. A vendor's profile, stores, products and store posts go too. Answer `200 { deleted: [id], skipped: [{ id, reason }], stores_removed, products_removed }`. Audited as `user.deleted_by_admin` with the reason. Rate limited to 30 a minute.
 
 #### GET `/api/v1/admin/vendors`
 List vendors with verification status.

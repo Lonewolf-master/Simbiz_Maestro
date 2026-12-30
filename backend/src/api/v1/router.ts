@@ -26,11 +26,15 @@ export function createApiV1Router(readinessRepository: ReadinessRepository, serv
     })
     router.use(messaging.router)
     const whatsapp = services.messaging?.whatsapp ?? messaging.whatsappCodes
-    router.use(createIdentityModule({
+    const identity = createIdentityModule({
       ...services,
       ...(services.messaging?.email !== undefined ? { email: services.messaging.email } : {}),
+      ...(services.messaging?.sms !== undefined ? { sms: services.messaging.sms } : {}),
       ...(whatsapp !== undefined ? { whatsapp } : {}),
-    }).router)
+    })
+    // Messages people send to the business number answer code requests (DEC-0052).
+    messaging.onInboundMessage(identity.whatsappInbound)
+    router.use(identity.router)
     router.use(createVendorModule(services).router)
     router.use(createCatalogueModule(services).router)
     router.use(createDiscoveryModule(services).router)

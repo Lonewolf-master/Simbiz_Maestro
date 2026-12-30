@@ -90,6 +90,10 @@ html .thread__input:focus {
   border-color: var(--color-primary);
 }
 html .field__control--error { border-color: var(--color-danger); }
+html .phone-field__country:focus-within {
+  background: var(--color-surface);
+  border-color: var(--color-primary);
+}
 
 html .btn--secondary,
 html .studio .btn--secondary {

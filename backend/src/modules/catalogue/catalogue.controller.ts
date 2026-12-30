@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import type { Request, Response } from 'express'
 import type { AnalyticsEventInput, EventEmitter } from '../../platform/events.ts'
+import { readBulkIds, readReason } from '../../platform/http/bulk.ts'
 import { sendApiError } from '../../platform/http/errors.ts'
 import { validateAttributes, type AttributeDefinition } from './attributes.ts'
 import type {
@@ -717,6 +718,81 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
         metadata: { attribute_id: attributeId, key: attribute.key },
       })
       response.status(200).json({ id: attributeId, deleted: true })
+    },
+
+    /**
+     * POST /admin/categories/delete — deletes several categories (DEC-0055):
+     * { ids, reason }. A category is deleted only when no live product or
+     * store uses it and every subcategory is deleted with it; the rest are
+     * listed in `skipped`. Categories have no soft delete: the row and its
+     * attribute definitions are erased, and the audit log keeps the names.
+     */
+    async adminDeleteCategories(request: Request, response: Response) {
+      const userId = await requireAuthUser(request, response)
+      if (userId === null) return
+      const body = (request.body ?? {}) as Record<string, unknown>
+      const ids = readBulkIds(body)
+      if ('error' in ids) {
+        sendError(response, request, 400, 'VALIDATION_ERROR', ids.error)
+        return
+      }
+      const reason = readReason(body)
+      if ('error' in reason) {
+        sendError(response, request, 400, 'VALIDATION_ERROR', reason.error)
+        return
+      }
+      const all = await repository.listAllCategories()
+      const byId = new Map(all.map((category) => [category.id, category]))
+      const skipped = new Map<string, string>()
+      const chosen = ids.ids.filter((id) => {
+        if (byId.has(id)) return true
+        skipped.set(id, 'This category no longer exists.')
+        return false
+      })
+      const usage = await repository.categoryUsage(chosen)
+      for (const id of chosen) {
+        const use = usage.get(id) ?? { products: 0, stores: 0 }
+        if (use.products > 0 || use.stores > 0) {
+          const parts = [use.products > 0 ? `${use.products} product${use.products === 1 ? '' : 's'}` : '', use.stores > 0 ? `${use.stores} store${use.stores === 1 ? '' : 's'}` : ''].filter(Boolean)
+          const single = parts.length === 1 && (use.products === 1 || use.stores === 1)
+          skipped.set(id, `${parts.join(' and ')} still ${single ? 'uses' : 'use'} it. Move ${single ? 'it' : 'them'} to another category first.`)
+        }
+      }
+      // A parent can go only if every subcategory goes too; repeat until stable.
+      for (let changed = true; changed;) {
+        changed = false
+        for (const id of chosen) {
+          if (skipped.has(id)) continue
+          const child = all.find((category) => category.parent_id === id && (!chosen.includes(category.id) || skipped.has(category.id)))
+          if (child !== undefined) {
+            skipped.set(id, 'It has subcategories that are not being deleted. Select them too.')
+            changed = true
+          }
+        }
+      }
+      const depth = (id: string): number => {
+        let level = 0
+        for (let parent = byId.get(id)?.parent_id ?? null; parent !== null && level < 50; parent = byId.get(parent)?.parent_id ?? null) level++
+        return level
+      }
+      const deletable = chosen.filter((id) => !skipped.has(id)).sort((a, b) => depth(b) - depth(a))
+      const deleted: string[] = []
+      for (const id of deletable) {
+        const category = byId.get(id) as CategoryRecord
+        if (!(await repository.deleteCategory(id))) {
+          skipped.set(id, 'This category no longer exists.')
+          continue
+        }
+        deleted.push(id)
+        await repository.insertAudit({
+          actorUserId: userId,
+          action: 'admin.category_deleted',
+          targetType: 'category',
+          targetId: id,
+          metadata: { slug: category.slug, names: category.names, parent_id: category.parent_id, reason: reason.reason },
+        })
+      }
+      response.status(200).json({ deleted, skipped: [...skipped].map(([id, why]) => ({ id, reason: why })) })
     },
 
     // ------------------------------------------------------------------

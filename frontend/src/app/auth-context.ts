@@ -39,8 +39,9 @@ export interface AuthContextValue {
   isVendor: boolean
   vendorStatus: string | null
   permissions: string[]
-  login: (identifier: string, password: string) => Promise<void>
-  register: (input: RegisterInput) => Promise<void>
+  /** Signs in; or, when the email still needs confirming (DEC-0057), the check to show. */
+  login: (identifier: string, password: string) => Promise<import('./email-verification.ts').EmailVerification | null>
+  register: (input: RegisterInput) => Promise<import('./email-verification.ts').EmailVerification | null>
   logout: () => Promise<void>
   refreshUser: () => Promise<void>
   updateMe: (patch: UpdateMeInput) => Promise<Me>

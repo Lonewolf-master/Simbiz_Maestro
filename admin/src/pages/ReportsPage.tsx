@@ -4,6 +4,7 @@ import { errorMessage } from '../lib/api.ts'
 import { listReports, updateReport, type ReportRow } from '../lib/endpoints.ts'
 import { formatDateTime, formatRelative, humanize } from '../lib/format.ts'
 import { Badge, Button, Card, Dialog, Empty, ErrorNote, FilterSelect, Loading, Note, PageHeader, Pager, Segmented, StatusBadge, TextArea, Toolbar } from '../components/ui.tsx'
+import { usePageSize } from '../components/use-page-size.ts'
 import { useToast } from '../components/toast-context.ts'
 
 const TARGET_LABELS: Record<string, string> = {
@@ -21,11 +22,12 @@ export default function ReportsPage() {
   const [status, setStatus] = useState<'open' | 'in_review' | 'resolved' | 'dismissed' | 'all'>('open')
   const [target, setTarget] = useState('')
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = usePageSize()
   const [decision, setDecision] = useState<Decision>(null)
 
   const query = useQuery({
-    queryKey: ['reports', { status, target, page }],
-    queryFn: () => listReports({ status: status === 'all' ? '' : status, target_type: target, page }),
+    queryKey: ['reports', { status, target, page, pageSize }],
+    queryFn: () => listReports({ status: status === 'all' ? '' : status, target_type: target, page, limit: pageSize }),
     placeholderData: keepPreviousData,
   })
   const counts = query.data?.counts ?? {}
@@ -100,7 +102,7 @@ export default function ReportsPage() {
               </Card>
             )
           })}
-          <Pager page={page} totalPages={query.data.total_pages} total={query.data.total} noun="reports" onPage={setPage} />
+          <Pager page={page} totalPages={query.data.total_pages} total={query.data.total} noun="reports" onPage={setPage} pageSize={pageSize} onPageSize={setPageSize} />
         </div>
       )}
 

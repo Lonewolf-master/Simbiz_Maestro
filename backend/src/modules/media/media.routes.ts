@@ -50,8 +50,10 @@ export function createMediaRouter(deps: MediaRouterDeps) {
   router.get('/media/:id', controller.getPublic)
   router.delete('/media/:id', authGuard, controller.remove)
 
+  const deleteLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 30 })
   const moderateGuard = [requireAdminAuth(authz), requirePermission(authz, PERMISSIONS.mediaModerate)]
   router.get('/admin/media', ...moderateGuard, controller.listForModeration)
+  router.post('/admin/media/delete', ...moderateGuard, perUser(deleteLimiter), controller.deleteForModeration)
   router.patch('/admin/media/:id', ...moderateGuard, controller.moderate)
 
   return router

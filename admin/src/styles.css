@@ -224,8 +224,8 @@ code, .mono { font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace; 
   gap: 1.5rem;
   animation: page-in var(--dur-3) var(--ease-out) both;
 }
-/* Narrow pages keep the same left edge as every other page; only their content is capped. */
-.page--narrow > * { width: 100%; max-width: 880px; }
+/* Narrow pages (Settings, Ambassadors, Appearance, My account) centre their capped content in the main area, like the wider pages (DEC-0056). */
+.page--narrow > * { width: 100%; max-width: 880px; margin-inline: auto; }
 @keyframes page-in { from { opacity: 0; transform: translateY(8px); } }
 
 .scrim { display: none; }
@@ -300,6 +300,38 @@ code, .mono { font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace; 
 .breadcrumb { font-size: 0.875rem; color: var(--color-text-muted); margin-bottom: -0.75rem; }
 .breadcrumb a { color: var(--color-text-muted); }
 .toolbar { display: flex; flex-wrap: wrap; gap: 0.5rem 0.75rem; align-items: center; }
+.toolbar__end { margin-left: auto; }
+
+/* Bulk selection (DEC-0054): press and hold a row, then tap to choose more. */
+.selection-bar {
+  position: sticky;
+  top: 0.5rem;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 0.75rem;
+  align-items: center;
+  padding: 0.5rem 0.75rem;
+  border-radius: var(--radius-full);
+  background: var(--m-container-high);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
+  animation: page-in var(--dur-2) var(--ease-out);
+}
+.selection-bar__count { flex: 1; min-width: 8rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.table .select-cell { width: 3rem; padding-right: 0; }
+.select-box { width: 18px; height: 18px; accent-color: var(--color-primary); cursor: pointer; vertical-align: middle; }
+.select-box:disabled { cursor: not-allowed; opacity: 0.4; }
+.table--selectable tbody tr { -webkit-touch-callout: none; }
+.table--selectable tbody tr[data-selected='true'] > * { background: color-mix(in srgb, var(--color-primary) 14%, transparent); }
+@media (pointer: coarse) {
+  .table--selectable tbody tr { user-select: none; -webkit-user-select: none; }
+}
+.media-card { position: relative; }
+.media-card__select { position: absolute; top: 0.5rem; left: 0.5rem; z-index: 2; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; background: var(--card-bg); box-shadow: 0 1px 3px rgb(0 0 0 / 0.3); }
+.media-card[data-selected='true'] { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.media-card { -webkit-touch-callout: none; }
+@media (pointer: coarse) { .media-card { user-select: none; -webkit-user-select: none; } }
+.bulk-list { margin: 0; padding-left: 1.25rem; display: grid; gap: 0.25rem; }
 .date-range { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--color-text-muted); font-size: 0.875rem; }
 .range-note { margin-top: -0.75rem; }
 
@@ -387,6 +419,25 @@ code, .mono { font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace; 
 .input:focus { outline: none; box-shadow: inset 0 0 0 2px var(--color-primary); }
 .input[aria-invalid='true'] { box-shadow: inset 0 0 0 2px var(--color-danger); }
 .input:disabled { opacity: 0.6; cursor: not-allowed; }
+/* Phone number with a country-code picker (DEC-0053). The native select
+   covers the "+237" chip, so the system picker opens on click. */
+.phone-field { display: flex; gap: 0.5rem; }
+.phone-field__country {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  width: auto;
+  padding: 0 0.75rem 0 1rem;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.phone-field__country select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.phone-field__country:hover:not(:focus-within) { background: var(--m-container-highest); }
+.phone-field__country:focus-within { box-shadow: inset 0 0 0 2px var(--color-primary); }
+.phone-field__country--invalid { box-shadow: inset 0 0 0 2px var(--color-danger); }
+.phone-field__number { flex: 1; min-width: 0; }
 .input--area { height: auto; min-height: 96px; padding: 0.75rem 1rem; resize: vertical; line-height: 1.5; }
 .input--select {
   appearance: none;
@@ -490,8 +541,9 @@ code, .mono { font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace; 
 @media (max-width: 860px) { .grid-2, .grid-3 { grid-template-columns: minmax(0, 1fr); } }
 .split { display: grid; grid-template-columns: minmax(260px, 1fr) minmax(0, 2fr); gap: 1.5rem; align-items: start; }
 .split__main { display: flex; flex-direction: column; gap: 1.5rem; min-width: 0; }
-.split__side { position: sticky; top: calc(var(--topbar-h) + 0.5rem); }
-@media (max-width: 860px) { .split { grid-template-columns: minmax(0, 1fr); } .split__side { position: static; } }
+/* The edit and manage panel stays put while the list beside it scrolls (DEC-0055). */
+.split__main { position: sticky; top: calc(var(--topbar-h) + 0.5rem); max-height: calc(100dvh - var(--topbar-h) - 1rem); overflow-y: auto; overscroll-behavior: contain; }
+@media (max-width: 860px) { .split { grid-template-columns: minmax(0, 1fr); } .split__main { position: static; max-height: none; overflow: visible; } }
 
 /* ---------- Badges (Material chips), notes, feedback ---------- */
 
@@ -566,6 +618,9 @@ code, .mono { font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace; 
 
 .pager { display: flex; align-items: center; justify-content: flex-end; gap: 1.5rem; padding: 0.5rem 1rem 0.5rem 1.5rem; font-size: 0.8125rem; color: var(--color-text-muted); box-shadow: inset 0 1px 0 var(--row-gap-line); }
 .pager__buttons { display: flex; gap: 0.25rem; }
+.pager__size { display: inline-flex; align-items: center; gap: 0.5rem; }
+.pager__size .input--sm { height: 32px; padding-left: 0.75rem; }
+.pager { flex-wrap: wrap; }
 .report-list .pager { box-shadow: none; padding: 0.25rem 0; }
 
 /* ---------- Key-values & lists ---------- */
@@ -712,6 +767,10 @@ code, .mono { font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace; 
 .theme-option__desc { font-size: 0.75rem; color: var(--color-text-muted); }
 
 .tree { list-style: none; margin: 0; padding: 0; }
+.tree__row { display: flex; align-items: center; gap: 0.5rem; border-radius: var(--radius-full); -webkit-touch-callout: none; }
+.tree__row[data-selected='true'] { background: color-mix(in srgb, var(--color-primary) 14%, transparent); }
+@media (pointer: coarse) { .tree__row { user-select: none; -webkit-user-select: none; } }
+.tree__row .select-box { flex: none; margin-left: 0.5rem; }
 .tree__item { position: relative; display: flex; justify-content: space-between; gap: 0.5rem; width: 100%; min-height: 36px; align-items: center; padding: 0 0.75rem; border: 0; border-radius: var(--radius-full); background: transparent; text-align: left; cursor: pointer; font-size: 0.875rem; overflow: hidden; transition: background-color var(--dur-1) var(--ease); }
 .tree__item:hover { background: var(--hover-bg); }
 .tree__item.is-selected { background: var(--color-primary-soft); color: var(--color-text); font-weight: 500; }
@@ -783,6 +842,51 @@ code, .mono { font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace; 
 .auth__footer { display: flex; gap: 0.75rem; justify-content: center; flex-wrap: wrap; font-size: 0.875rem; color: var(--color-text-muted); }
 .auth__footer a { font-weight: 500; }
 .auth__legal { display: inline-flex; align-items: center; gap: 0.375rem; font-size: 0.75rem; color: var(--color-text-muted); }
+
+/* Forgot password: channel choice and WhatsApp number (DEC-0051) */
+.auth:has(.recovery-step) { overflow-x: clip; }
+.recovery-step { animation: recovery-in-forward var(--dur-3) var(--ease-out) both; }
+.recovery-step--back { animation-name: recovery-in-back; }
+@keyframes recovery-in-forward { from { opacity: 0; transform: translateX(32px); } }
+@keyframes recovery-in-back { from { opacity: 0; transform: translateX(-32px); } }
+.recovery-methods { display: flex; flex-direction: column; gap: 0.75rem; }
+.recovery-method {
+  position: relative; display: flex; align-items: center; gap: 1rem; width: 100%; min-height: 72px; padding: 0.75rem 1rem;
+  border: 1px solid var(--m-outline-variant, var(--color-border)); border-radius: 16px; background: var(--m-container-low, var(--color-surface));
+  color: var(--color-text); font: inherit; text-align: left; cursor: pointer; overflow: hidden; isolation: isolate;
+  transition: border-color var(--dur-2) var(--ease), box-shadow var(--dur-2) var(--ease), transform var(--dur-1) var(--ease);
+}
+.recovery-method::before { content: ''; position: absolute; inset: 0; z-index: -1; background: currentColor; opacity: 0; transition: opacity var(--dur-1) var(--ease); }
+.recovery-method:hover:not(:disabled)::before { opacity: 0.06; }
+.recovery-method:hover:not(:disabled) { box-shadow: var(--elev-1); }
+.recovery-method:active:not(:disabled) { transform: scale(0.99); }
+.recovery-method:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.recovery-method:disabled { cursor: not-allowed; opacity: 0.55; }
+.recovery-method__icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 50%; }
+.recovery-method__icon--email { background: var(--m-container-high, var(--color-surface-sunken)); color: var(--color-text); }
+.recovery-method__icon--whatsapp { background: color-mix(in srgb, #25d366 14%, transparent); }
+.recovery-method__icon--sms { background: color-mix(in srgb, var(--color-primary) 12%, transparent); color: var(--color-primary); }
+.recovery-method__text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.recovery-method__title { font-weight: 500; font-size: 1rem; }
+.recovery-method__desc { color: var(--color-text-muted); font-size: 0.875rem; }
+.recovery-method__chevron { flex: none; color: var(--color-text-muted); }
+.recovery-number { display: flex; align-items: center; gap: 1rem; padding: 1rem; border-radius: 16px; background: var(--m-container, var(--color-surface-sunken)); }
+.recovery-number__logo { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: 50%; background: color-mix(in srgb, #25d366 14%, transparent); }
+.recovery-number__logo--sms { background: color-mix(in srgb, var(--color-primary) 12%, transparent); color: var(--color-primary); }
+.recovery-number__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.recovery-number__label { color: var(--color-text-muted); font-size: 0.75rem; font-weight: 500; letter-spacing: 0.06em; text-transform: uppercase; }
+.recovery-number__value { font-size: 1.375rem; font-weight: 500; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.recovery-sent { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 0.5rem; color: var(--color-text-muted); font-size: 0.875rem; }
+.recovery-sent strong { color: var(--color-text); font-weight: 500; font-variant-numeric: tabular-nums; }
+.recovery-steps { margin: 0; padding: 1rem 1rem 1rem 2.25rem; border-radius: 16px; background: var(--m-container, var(--color-surface-sunken)); display: flex; flex-direction: column; gap: 0.5rem; font-size: 0.875rem; line-height: 1.45; }
+.recovery-steps li::marker { color: var(--color-text-muted); font-weight: 500; }
+.recovery-steps strong { white-space: nowrap; }
+.recovery-wa-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; text-decoration: none; }
+.recovery-waiting { display: flex; align-items: center; justify-content: center; gap: 0.5rem; color: var(--color-text-muted); font-size: 0.875rem; }
+.recovery-waiting__dot { width: 8px; height: 8px; border-radius: 50%; background: #25d366; animation: recovery-pulse 1.4s ease-in-out infinite; }
+@keyframes recovery-pulse { 50% { opacity: 0.3; transform: scale(0.7); } }
+.recovery-tabular { font-variant-numeric: tabular-nums; }
+.recovery-soon { display: grid; place-items: center; width: 80px; height: 80px; margin: 0.5rem auto; border-radius: 50%; background: var(--m-container-high, var(--color-surface-sunken)); color: var(--color-text-muted); }
 .steps { margin: 0; padding-left: 1.25rem; font-size: 0.875rem; color: var(--color-text-secondary); }
 .qr { display: grid; place-items: center; padding: 0.75rem; border-radius: 16px; background: #fff; width: fit-content; margin: 0 auto; animation: pop-in var(--dur-3) var(--ease-out); }
 .qr img, .qr__placeholder { width: 220px; height: 220px; }

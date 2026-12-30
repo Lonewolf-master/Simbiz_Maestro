@@ -6,6 +6,7 @@ import { getUser, reactivateUser, revokeUserSessions, suspendUser, unlockUser, u
 import { describeAgent, formatDateTime, formatNumber, formatRelative, humanize } from '../lib/format.ts'
 import { PERMISSIONS, useCan, useStaff } from '../lib/session.ts'
 import { Badge, Button, Card, Dialog, Empty, ErrorNote, KeyValues, Loading, Note, PageHeader, Pager, Segmented, StatusBadge, TextArea, TextField } from '../components/ui.tsx'
+import { usePageSize } from '../components/use-page-size.ts'
 import { useToast } from '../components/toast-context.ts'
 import { describeAudit } from './audit-text.ts'
 
@@ -218,7 +219,8 @@ function ActionDialog({ user, action, onClose }: { user: UserDetail; action: Act
 
 function ActivityTab({ id }: { id: string }) {
   const [page, setPage] = useState(1)
-  const query = useQuery({ queryKey: ['user-activity', id, page], queryFn: () => userActivity(id, page), placeholderData: keepPreviousData })
+  const [pageSize, setPageSize] = usePageSize()
+  const query = useQuery({ queryKey: ['user-activity', id, page, pageSize], queryFn: () => userActivity(id, page, pageSize), placeholderData: keepPreviousData })
   if (query.isError) return <div className="pad"><ErrorNote error={query.error} /></div>
   if (query.data === undefined) return <div className="pad"><Loading /></div>
   if (query.data.items.length === 0) return <Empty title="No recorded activity" />
@@ -244,14 +246,15 @@ function ActivityTab({ id }: { id: string }) {
           </tbody>
         </table>
       </div>
-      <Pager page={page} totalPages={query.data.total_pages} total={query.data.total} noun="events" onPage={setPage} />
+      <Pager page={page} totalPages={query.data.total_pages} total={query.data.total} noun="events" onPage={setPage} pageSize={pageSize} onPageSize={setPageSize} />
     </>
   )
 }
 
 function SignInsTab({ id }: { id: string }) {
   const [page, setPage] = useState(1)
-  const query = useQuery({ queryKey: ['user-sign-ins', id, page], queryFn: () => userSignIns(id, page), placeholderData: keepPreviousData })
+  const [pageSize, setPageSize] = usePageSize()
+  const query = useQuery({ queryKey: ['user-sign-ins', id, page, pageSize], queryFn: () => userSignIns(id, page, pageSize), placeholderData: keepPreviousData })
   if (query.isError) return <div className="pad"><ErrorNote error={query.error} /></div>
   if (query.data === undefined) return <div className="pad"><Loading /></div>
   if (query.data.items.length === 0) return <Empty title="No sign-ins recorded" />
@@ -283,7 +286,7 @@ function SignInsTab({ id }: { id: string }) {
           </tbody>
         </table>
       </div>
-      <Pager page={page} totalPages={query.data.total_pages} total={query.data.total} noun="sign-ins" onPage={setPage} />
+      <Pager page={page} totalPages={query.data.total_pages} total={query.data.total} noun="sign-ins" onPage={setPage} pageSize={pageSize} onPageSize={setPageSize} />
     </>
   )
 }

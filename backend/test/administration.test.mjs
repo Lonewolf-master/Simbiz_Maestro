@@ -262,3 +262,62 @@ dbTest('platform settings: super admin only, allow-listed and validated', async 
   assert.deepEqual(audit.rows[0].metadata, { key: 'catalogue.free_listing_limit', from: original, to: original + 5 })
   await api('PATCH', '/api/v1/admin/settings/catalogue.free_listing_limit', { token: superAdmin.token, body: { value: original } })
 })
+
+dbTest('bulk account delete: role rules, vendor stores go too, email freed, audited (DEC-0054)', async () => {
+  const admin = await staffToken('admin')
+  const superAdmin = await staffToken('super_admin')
+  const otherAdmin = await staffToken('admin')
+  const plain = await register('gone')
+  const seller = await register('seller')
+  const onboarded = await api('POST', '/api/v1/vendor/onboarding', {
+    token: seller.tokens.access_token,
+    body: { business_name: `Bulk Delete Biz ${Date.now()}-${seq}`, business_description: 'Test', consents: { terms_accepted: true }, contact: { whatsapp_e164: '+237600000002' } },
+  })
+  assert.equal(onboarded.status, 201, JSON.stringify(onboarded.body))
+  const storeId = onboarded.body.main_store.id
+  const missing = '00000000-0000-4000-8000-000000000000'
+  const remove = (token, body) => api('POST', '/api/v1/admin/users/delete', { token, body })
+
+  // Portal token, a list of ids and a reason are required.
+  assert.equal((await remove(plain.tokens.access_token, { ids: [plain.user.id], reason: 'Spam account' })).status, 401)
+  assert.equal((await remove(admin.token, { ids: [], reason: 'Spam account' })).status, 400)
+  assert.equal((await remove(admin.token, { ids: ['not-a-uuid'], reason: 'Spam account' })).status, 400)
+  assert.equal((await remove(admin.token, { ids: [plain.user.id], reason: 'no' })).status, 400)
+
+  const result = await remove(admin.token, {
+    ids: [plain.user.id, seller.user.id, otherAdmin.user.id, superAdmin.user.id, admin.user.id, missing],
+    reason: 'Test clean-up',
+  })
+  assert.equal(result.status, 200, JSON.stringify(result.body))
+  assert.deepEqual([...result.body.deleted].sort(), [plain.user.id, seller.user.id].sort())
+  const skipped = Object.fromEntries(result.body.skipped.map((item) => [item.id, item.reason]))
+  assert.match(skipped[otherAdmin.user.id], /Only the Super Admin/)
+  assert.match(skipped[superAdmin.user.id], /Super Admin accounts cannot be changed/)
+  assert.match(skipped[admin.user.id], /your own account/)
+  assert.match(skipped[missing], /no longer exists/)
+  assert.equal(result.body.stores_removed, 1)
+
+  // Deleted accounts cannot sign in or use old tokens; the email is free again.
+  assert.equal((await api('POST', '/api/v1/auth/login', { body: { identifier: plain.email, password: PASSWORD } })).status, 401)
+  assert.equal((await api('GET', '/api/v1/auth/me', { token: plain.tokens.access_token })).status, 401)
+  const again = await api('POST', '/api/v1/auth/register', { body: { email: plain.email, password: PASSWORD, display_name: 'Back again', locale: 'en' } })
+  assert.equal(again.status, 201, JSON.stringify(again.body))
+
+  // The seller's vendor profile and store went with the account.
+  const store = await pool.query('SELECT deleted_at FROM stores WHERE id = $1', [storeId])
+  assert.notEqual(store.rows[0].deleted_at, null)
+  const vendor = await pool.query('SELECT deleted_at FROM vendors WHERE user_id = $1', [seller.user.id])
+  assert.notEqual(vendor.rows[0].deleted_at, null)
+  const users = await pool.query('SELECT status FROM users WHERE id = ANY($1::uuid[])', [[plain.user.id, seller.user.id]])
+  assert.deepEqual(users.rows.map((row) => row.status), ['deleted', 'deleted'])
+  const audit = await pool.query(`SELECT target_id, metadata FROM audit_log WHERE action = 'user.deleted_by_admin' AND actor_user_id = $1`, [admin.user.id])
+  assert.equal(audit.rowCount, 2)
+  assert.equal(audit.rows[0].metadata.reason, 'Test clean-up')
+
+  // Only the Super Admin may delete another admin.
+  const bySuper = await remove(superAdmin.token, { ids: [otherAdmin.user.id], reason: 'Left the team' })
+  assert.deepEqual(bySuper.body.deleted, [otherAdmin.user.id])
+  // Deleted accounts drop out of the account list.
+  const listed = await api('GET', `/api/v1/admin/users?q=${encodeURIComponent(plain.email)}`, { token: superAdmin.token })
+  assert.ok(listed.body.items.every((item) => item.id !== plain.user.id))
+})

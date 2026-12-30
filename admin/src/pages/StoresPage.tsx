@@ -2,16 +2,20 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '../lib/api.ts'
-import { listStores, updateStore, type AdminStore } from '../lib/endpoints.ts'
+import { deleteStores, listStores, updateStore, type AdminStore } from '../lib/endpoints.ts'
 import { formatDate, formatDateTime, formatNumber } from '../lib/format.ts'
 import { Badge, Button, Card, Dialog, Empty, ErrorNote, Loading, Note, PageHeader, Pager, SearchBox, Segmented, StatusBadge, TextArea, TextField, Toolbar } from '../components/ui.tsx'
+import { usePageSize } from '../components/use-page-size.ts'
 import { useToast } from '../components/toast-context.ts'
+import { BulkDeleteDialog, SelectAllCell, SelectionBar, SelectRowCell, type BulkItem } from '../components/BulkDelete.tsx'
+import { useRowSelection } from '../components/use-row-selection.ts'
 import { useDebounced } from './use-debounced.ts'
 
 type Change = { store: AdminStore; status: 'active' | 'suspended' | 'closed' } | null
 type StatusFilter = 'pending' | 'active' | 'suspended' | 'closed' | 'all'
 
 const FILTERS: StatusFilter[] = ['pending', 'active', 'suspended', 'closed', 'all']
+const NOUN = { one: 'store', many: 'stores' }
 
 export default function StoresPage() {
   const [params, setParams] = useSearchParams()
@@ -20,6 +24,7 @@ export default function StoresPage() {
   const [search, setSearch] = useState('')
   const q = useDebounced(search.trim())
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = usePageSize()
   const [change, setChange] = useState<Change>(null)
 
   useEffect(() => {
@@ -32,14 +37,20 @@ export default function StoresPage() {
   }, [status, setParams])
 
   const query = useQuery({
-    queryKey: ['stores', { status, q, page }],
-    queryFn: () => listStores({ status: status === 'all' ? '' : status, q, page }),
+    queryKey: ['stores', { status, q, page, pageSize }],
+    queryFn: () => listStores({ status: status === 'all' ? '' : status, q, page, limit: pageSize }),
     placeholderData: keepPreviousData,
   })
 
+  // Bulk delete (DEC-0054): press and hold a store, or use "Select".
+  const client = useQueryClient()
+  const items = query.data?.items ?? []
+  const selection = useRowSelection(items.map((store) => store.id))
+  const [deleting, setDeleting] = useState<BulkItem[] | null>(null)
+
   return (
     <div className="page">
-      <PageHeader title="Stores" description="New stores stay hidden until approved. Suspending hides a store for a set time; closing hides it until reopened. Nothing is deleted." />
+      <PageHeader title="Stores" description="New stores stay hidden until approved. Suspending hides a store for a set time; closing hides it until reopened. Press and hold a store to select several and delete them." />
       <Toolbar>
         <Segmented
           label="Status"
@@ -48,7 +59,15 @@ export default function StoresPage() {
           options={[{ value: 'pending', label: 'Waiting' }, { value: 'active', label: 'Approved' }, { value: 'suspended', label: 'Suspended' }, { value: 'closed', label: 'Closed' }, { value: 'all', label: 'All' }]}
         />
         <SearchBox label="Search stores" placeholder="Store or vendor name" value={search} onChange={(value) => { setSearch(value); setPage(1) }} />
+        {!selection.active && items.length > 0 && (
+          <Button size="sm" variant="ghost" icon="check" className="toolbar__end" onClick={() => selection.start()} title="Or press and hold a store">Select</Button>
+        )}
       </Toolbar>
+      <SelectionBar
+        selection={selection}
+        noun={NOUN}
+        onDelete={() => setDeleting(items.filter((store) => selection.selected.includes(store.id)).map((store) => ({ id: store.id, name: store.name })))}
+      />
 
       <Card padded={false}>
         {query.isError ? (
@@ -59,9 +78,10 @@ export default function StoresPage() {
           <Empty icon="store" title={status === 'pending' ? 'No stores waiting for approval' : 'No stores match'} />
         ) : (
           <div className="table-wrap">
-            <table className="table table--rows">
+            <table className="table table--rows table--selectable">
               <thead>
                 <tr>
+                  {selection.active && <SelectAllCell selection={selection} noun={NOUN.many} />}
                   <th scope="col">Store</th>
                   <th scope="col">Owner</th>
                   <th scope="col">Status</th>
@@ -73,7 +93,8 @@ export default function StoresPage() {
               </thead>
               <tbody>
                 {query.data.items.map((store) => (
-                  <tr key={store.id}>
+                  <tr key={store.id} {...selection.rowProps(store.id)}>
+                    {selection.active && <SelectRowCell selection={selection} id={store.id} name={store.name} />}
                     <th scope="row">
                       <span className="store-cell">
                         {store.logo_url !== null ? <img src={store.logo_url} alt="" width={36} height={36} loading="lazy" referrerPolicy="no-referrer" /> : <span className="store-cell__logo" aria-hidden="true">{store.name.charAt(0)}</span>}
@@ -99,7 +120,7 @@ export default function StoresPage() {
                     <td className="num">{formatNumber(store.follower_count)}</td>
                     <td>{formatDate(store.created_at)}</td>
                     <td className="actions-cell">
-                      <span className="row-actions">
+                      <span className="row-actions" hidden={selection.active}>
                         {store.status === 'pending' && <Button size="sm" variant="primary" icon="check" onClick={() => setChange({ store, status: 'active' })}>Approve</Button>}
                         {(store.status === 'suspended' || store.status === 'closed') && <Button size="sm" variant="primary" onClick={() => setChange({ store, status: 'active' })}>Reopen</Button>}
                         {(store.status === 'active' || store.status === 'suspended') && <Button size="sm" onClick={() => setChange({ store, status: 'suspended' })}>{store.status === 'suspended' ? 'Change suspension' : 'Suspend'}</Button>}
@@ -112,9 +133,23 @@ export default function StoresPage() {
             </table>
           </div>
         )}
-        {query.data !== undefined && <Pager page={page} totalPages={query.data.total_pages} total={query.data.total} noun="stores" onPage={setPage} />}
+        {query.data !== undefined && <Pager page={page} totalPages={query.data.total_pages} total={query.data.total} noun="stores" onPage={setPage} pageSize={pageSize} onPageSize={setPageSize} />}
       </Card>
       <ChangeDialog change={change} onClose={() => setChange(null)} />
+      <BulkDeleteDialog
+        open={deleting !== null}
+        items={deleting ?? []}
+        noun={NOUN}
+        warning={<>The stores and their products leave SiMBBiZ for good. Each owner is told, with your reason. A store with sub-stores is deleted only if its sub-stores are selected too.</>}
+        reasonHint="Shown to the store owner and kept in the audit log."
+        run={deleteStores}
+        onClose={() => setDeleting(null)}
+        onDone={() => {
+          selection.stop()
+          void client.invalidateQueries({ queryKey: ['stores'] })
+          void client.invalidateQueries({ queryKey: ['overview'] })
+        }}
+      />
     </div>
   )
 }

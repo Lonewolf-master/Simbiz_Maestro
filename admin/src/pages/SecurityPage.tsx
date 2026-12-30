@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { fetchSecurityEvents, fetchSecuritySummary, type SecuritySummary } from '../lib/endpoints.ts'
 import { describeAgent, formatDateTime, formatNumber, formatRelative, humanize } from '../lib/format.ts'
 import { Card, Empty, ErrorNote, FilterSelect, Loading, Note, PageHeader, Pager, Segmented, StatusBadge, Toolbar } from '../components/ui.tsx'
+import { usePageSize } from '../components/use-page-size.ts'
 import { TrendChart } from '../components/charts.tsx'
 import { STATUS_COLORS } from '../components/palette.ts'
 import { AuthenticatorCard } from './AuthenticatorCard.tsx'
@@ -132,9 +133,10 @@ function EventsCard() {
   const [surface, setSurface] = useState('')
   const [method, setMethod] = useState('')
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = usePageSize()
   const query = useQuery({
-    queryKey: ['security-events', { outcome, surface, method, page }],
-    queryFn: () => fetchSecurityEvents({ outcome, surface, method, page }),
+    queryKey: ['security-events', { outcome, surface, method, page, pageSize }],
+    queryFn: () => fetchSecurityEvents({ outcome, surface, method, page, limit: pageSize }),
     placeholderData: keepPreviousData,
   })
   const reset = (setter: (value: string) => void) => (value: string) => {
@@ -183,7 +185,7 @@ function EventsCard() {
           </table>
         </div>
       )}
-      {query.data !== undefined && <Pager page={page} totalPages={query.data.total_pages} total={query.data.total} noun="sign-ins" onPage={setPage} />}
+      {query.data !== undefined && <Pager page={page} totalPages={query.data.total_pages} total={query.data.total} noun="sign-ins" onPage={setPage} pageSize={pageSize} onPageSize={setPageSize} />}
     </Card>
   )
 }

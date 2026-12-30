@@ -6,6 +6,8 @@ import { createApiV1Router } from './api/v1/router.ts'
 import type { ReadinessRepository } from './modules/health/health.repository.ts'
 import type { AppConfig } from './platform/config/config.ts'
 import type { EmailSender } from './platform/messaging/email.ts'
+import type { SmsSender } from './platform/messaging/sms.ts'
+import { createBrandAssetsRouter } from './platform/http/brand-assets.ts'
 import type { CodeWhatsAppSender } from './modules/identity/one-time-codes.ts'
 import { WHATSAPP_WEBHOOK_PATH } from './modules/messaging/index.ts'
 import type { WhatsAppClient } from './platform/messaging/whatsapp.ts'
@@ -20,9 +22,11 @@ export interface AppServices {
   pool: Pick<Pool, 'query' | 'connect'>
   config: AppConfig
   /** Message channels; tests pass capturing fakes. Built from config when absent. */
-  messaging?: { email?: EmailSender; whatsapp?: CodeWhatsAppSender; whatsappClient?: WhatsAppClient }
+  messaging?: { email?: EmailSender; sms?: SmsSender; whatsapp?: CodeWhatsAppSender; whatsappClient?: WhatsAppClient }
   /** Google ID-token verifier; tests pass a fake. */
   googleVerifier?: GoogleTokenVerifier
+  /** Set by createApp: true for a live ngrok tunnel of this machine (links in emails). */
+  trustsOrigin?: (origin: string) => Promise<boolean>
 }
 
 let ngrokAgentWarned = false
@@ -46,11 +50,12 @@ export function createApp(readinessRepository: ReadinessRepository, services?: A
     app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(document, { customSiteTitle: 'SiMBBiZ API' }))
   }
   app.use(requestIdMiddleware)
+  const ngrokOrigins = services?.config.corsAllowNgrok === true
+    ? createNgrokOrigins({ apiUrls: services.config.ngrokApiUrls, onError: logNgrokAgentUnreachable })
+    : undefined
   app.use(createCorsMiddleware({
     allowedOrigins: services?.config.corsAllowedOrigins ?? [],
-    ...(services?.config.corsAllowNgrok === true
-      ? { allowsOrigin: createNgrokOrigins({ apiUrl: services.config.ngrokApiUrl, onError: logNgrokAgentUnreachable }).allows }
-      : {}),
+    ...(ngrokOrigins !== undefined ? { allowsOrigin: ngrokOrigins.allows } : {}),
   }))
   app.use(helmet())
   // The WhatsApp webhook signature covers the exact bytes Meta sent, so that
@@ -58,7 +63,11 @@ export function createApp(readinessRepository: ReadinessRepository, services?: A
   app.use(`/api/v1${WHATSAPP_WEBHOOK_PATH}`, express.raw({ type: () => true, limit: '1mb' }))
   app.use(express.json({ limit: '1mb' }))
   app.use(requestLoggerMiddleware)
-  app.use('/api/v1', createApiV1Router(readinessRepository, services))
+  // Logo images for emails (DEC-0057).
+  app.use('/api/v1', createBrandAssetsRouter())
+  app.use('/api/v1', createApiV1Router(readinessRepository, services === undefined
+    ? undefined
+    : { ...services, ...(services.trustsOrigin === undefined && ngrokOrigins !== undefined ? { trustsOrigin: ngrokOrigins.allows } : {}) }))
   app.use((request, response) => {
     response.status(404).json({
       error: {

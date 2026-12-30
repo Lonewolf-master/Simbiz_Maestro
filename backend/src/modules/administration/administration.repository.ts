@@ -448,6 +448,49 @@ export function createAdministrationRepository(pool: Pick<Pool, 'query' | 'conne
       })
     },
 
+    /**
+     * Deletes an account from the portal (DEC-0054), as a soft delete (DEC-0014):
+     * the account can no longer sign in, its email and phone become free again,
+     * and everything it published leaves the platform. A vendor's profile,
+     * stores and products go with it. Rows stay for the audit trail.
+     */
+    async deleteAccount(actorId: string, userId: string, reason: string): Promise<{ deleted: boolean; stores: number; products: number }> {
+      return withTransaction(async (client) => {
+        const updated = await client.query(
+          `UPDATE users SET status = 'deleted', deleted_at = now(), auth_epoch = auth_epoch + 1
+           WHERE id = $1 AND deleted_at IS NULL`,
+          [userId],
+        )
+        if ((updated.rowCount ?? 0) !== 1) return { deleted: false, stores: 0, products: 0 }
+        await client.query('UPDATE refresh_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL', [userId])
+
+        // A vendor's stores and products leave with the account.
+        const stores = await client.query<{ id: string }>(
+          `UPDATE stores SET deleted_at = now(), visibility = 'draft'
+           WHERE deleted_at IS NULL AND vendor_id IN (SELECT id FROM vendors WHERE user_id = $1)
+           RETURNING id`,
+          [userId],
+        )
+        const storeIds = stores.rows.map((row) => row.id)
+        let products = 0
+        if (storeIds.length > 0) {
+          const removed = await client.query('UPDATE products SET deleted_at = now() WHERE deleted_at IS NULL AND store_id = ANY($1::uuid[])', [storeIds])
+          products = removed.rowCount ?? 0
+          await client.query('UPDATE posts SET deleted_at = now() WHERE deleted_at IS NULL AND store_id = ANY($1::uuid[])', [storeIds])
+        }
+        await client.query('UPDATE vendors SET deleted_at = now() WHERE user_id = $1 AND deleted_at IS NULL', [userId])
+
+        // What the person posted or reacted with.
+        await client.query('UPDATE posts SET deleted_at = now() WHERE author_user_id = $1 AND deleted_at IS NULL', [userId])
+        for (const table of ['comments', 'likes', 'saves', 'follows', 'product_reviews', 'store_reviews']) {
+          await client.query(`UPDATE ${table} SET deleted_at = now() WHERE user_id = $1 AND deleted_at IS NULL`, [userId])
+        }
+
+        await audit(client, actorId, 'user.deleted_by_admin', 'user', userId, { reason, stores_removed: storeIds.length, products_removed: products })
+        return { deleted: true, stores: storeIds.length, products }
+      })
+    },
+
     async unlockUser(actorId: string, userId: string) {
       return withTransaction(async (client) => {
         await client.query('UPDATE auth_credentials SET failed_login_attempts = 0, locked_until = NULL WHERE user_id = $1', [userId])

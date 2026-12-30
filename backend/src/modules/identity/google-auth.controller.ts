@@ -1,10 +1,10 @@
-import { randomInt } from 'node:crypto'
 import type { Request, Response } from 'express'
 import { sendApiError } from '../../platform/http/errors.ts'
 import { generateOpaqueToken, safeEqual, sha256Hex } from '../../platform/http/rate-limit.ts'
 import { GoogleTokenError, type GoogleIdentity, type GoogleTokenVerifier } from '../../platform/firebase/google-verifier.ts'
 import { keyedDigest, maskEmail } from '../../platform/security/codes.ts'
 import type { GoogleRepository, SignupChallenge } from './google.repository.ts'
+import { challengeNumbers } from './number-match.ts'
 import type { IdentityRepository, UserRecord } from './identity.repository.ts'
 import type { AuthOutcome, SecurityRepository } from './security.repository.ts'
 
@@ -38,6 +38,8 @@ export interface GoogleAuthControllerDeps {
   verifier: GoogleTokenVerifier | undefined
   pepper: string
   issueSession(response: Response, userId: string, request: Request): Promise<{ body: object } | null>
+  /** Welcome email on a first Google sign-up (DEC-0057). */
+  welcome?: (request: Request, user: UserRecord, kind: 'member' | 'staff') => Promise<void>
 }
 
 function meta(request: Request) {
@@ -51,19 +53,6 @@ const TOKEN_MESSAGES: Record<GoogleTokenError['reason'], { status: number; code:
   unverified_email: { status: 403, code: 'GOOGLE_EMAIL_UNVERIFIED', message: 'Your Google account’s email address is not verified. Verify it with Google, then try again.' },
   stale: { status: 401, code: 'GOOGLE_SIGN_IN_EXPIRED', message: 'That Google sign-in is too old. Please sign in with Google again.' },
   unavailable: { status: 503, code: 'GOOGLE_UNAVAILABLE', message: 'Google sign-in is not available right now. Please try again shortly.' },
-}
-
-/** The right number and two different decoys, in random order. */
-function challengeNumbers(): { number: number; choices: number[] } {
-  const number = randomInt(10, 100)
-  const set = new Set<number>([number])
-  while (set.size < 3) set.add(randomInt(10, 100))
-  const choices = [...set]
-  for (let index = choices.length - 1; index > 0; index -= 1) {
-    const swap = randomInt(0, index + 1)
-    ;[choices[index], choices[swap]] = [choices[swap] as number, choices[index] as number]
-  }
-  return { number, choices }
 }
 
 function displayNameFor(identity: { name: string | null; email: string }): string {
@@ -162,7 +151,10 @@ export function createGoogleAuthController(deps: GoogleAuthControllerDeps) {
     await repository.updateLastLogin(userId)
     await record(request, 'success', userId)
     const session = await issueSession(response, userId, request)
-    if (session !== null) response.status(201).json({ status: 'signed_in', created: true, ...session.body })
+    if (session === null) return
+    response.status(201).json({ status: 'signed_in', created: true, ...session.body })
+    const created = await repository.findUserById(userId)
+    if (created !== null && deps.welcome !== undefined) void deps.welcome(request, created, 'member')
   }
 
   function challengeId(request: Request, response: Response): string | null {

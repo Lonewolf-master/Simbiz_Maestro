@@ -54,8 +54,12 @@ export interface AppConfig {
    * that changes on every ngrok restart needs no configuration (DEC-0038).
    */
   corsAllowNgrok: boolean
-  /** Local ngrok agent API (NGROK_API_URL), default http://127.0.0.1:4040. */
-  ngrokApiUrl: string
+  /**
+   * Local ngrok agent APIs (NGROK_API_URL, comma-separated). Every ngrok
+   * started separately runs its own agent on the next free port from 4040, so
+   * the default reads 4040–4044.
+   */
+  ngrokApiUrls: string[]
   /**
    * TRUST_PROXY=loopback: take the client address from X-Forwarded-For when
    * the request comes from this machine (the Vite proxy or an ngrok agent),
@@ -84,12 +88,51 @@ export interface AppConfig {
    */
   adminMfaRequired: boolean
   /**
-   * EMAIL_DELIVERY: how account emails (activation and reset codes) are sent.
+   * EMAIL_DELIVERY: how account emails (codes, verification links, welcome,
+   * notices) are sent (DEC-0057).
+   * 'brevo' sends through Brevo (needs BREVO_API_KEY; the default when the key
+   * is set, except under NODE_ENV=test);
    * 'log' writes them to the server log (development and test only);
    * 'disabled' sends nothing and features that need email refuse politely.
-   * No email provider is connected yet.
    */
-  emailDelivery: 'log' | 'disabled'
+  emailDelivery: 'brevo' | 'log' | 'disabled'
+  /** BREVO_API_KEY: Brevo API key for email and SMS. Server-side only. */
+  brevoApiKey?: string
+  /**
+   * EMAIL_FROM_ADDRESS / EMAIL_FROM_NAME: the sender. The address must be a
+   * verified sender in Brevo; without it the first active Brevo sender is used.
+   * The name defaults to SiMBBiZ.
+   */
+  emailFromAddress?: string
+  emailFromName: string
+  /**
+   * SMS_DELIVERY: 'brevo' (needs BREVO_API_KEY and SMS credits), 'log'
+   * (development and test only) or 'disabled' (default). Off by default
+   * because every SMS is paid.
+   */
+  smsDelivery: 'brevo' | 'log' | 'disabled'
+  /** SMS_SENDER: sender name, up to 11 letters and digits (default SiMBBiZ). */
+  smsSender: string
+  /**
+   * EMAIL_VERIFICATION: 'required' makes new email-and-password accounts
+   * confirm their email (link + number match) before the first sign-in;
+   * 'off' skips it. Default: required when EMAIL_DELIVERY is brevo.
+   */
+  emailVerificationRequired: boolean
+  /**
+   * WEB_APP_URL / ADMIN_APP_URL: where links in emails point. Without them the
+   * links use the address the request came from, when it is a trusted origin
+   * (CORS list, localhost in development, live ngrok tunnels).
+   */
+  webAppUrl?: string
+  adminAppUrl?: string
+  /** EMAIL_ASSET_BASE_URL: public base for the logo images in emails. */
+  emailAssetBaseUrl?: string
+  /**
+   * DEFAULT_TIME_ZONE: IANA zone used to choose the bright or dark email when
+   * the app did not send the person's own zone (default Africa/Douala).
+   */
+  defaultTimeZone: string
   /**
    * WhatsApp Cloud API for one-time codes and its delivery-status webhook
    * (DEC-0042). Present only when every required WHATSAPP_* value is set;
@@ -243,20 +286,26 @@ function parseCorsOrigins(raw: string | undefined, errors: string[]): string[] {
   return origins
 }
 
-const DEFAULT_NGROK_API_URL = 'http://127.0.0.1:4040'
+const DEFAULT_NGROK_API_URLS = [4040, 4041, 4042, 4043, 4044].map((port) => `http://127.0.0.1:${port}`)
 
-function parseNgrokApiUrl(raw: string | undefined, errors: string[]): string {
-  if (raw === undefined || raw.trim() === '') {
-    return DEFAULT_NGROK_API_URL
+function parseNgrokApiUrls(raw: string | undefined, errors: string[]): string[] {
+  const entries = (raw ?? '').split(',').map((value) => value.trim()).filter((value) => value !== '')
+  if (entries.length === 0) return DEFAULT_NGROK_API_URLS
+  const urls: string[] = []
+  for (const entry of entries) {
+    try {
+      const url = new URL(entry)
+      if (url.protocol === 'http:' || url.protocol === 'https:') {
+        if (!urls.includes(url.origin)) urls.push(url.origin)
+        continue
+      }
+    } catch {
+      // Reported below.
+    }
+    errors.push('NGROK_API_URL must be http(s) URLs such as http://127.0.0.1:4040, comma-separated.')
+    return DEFAULT_NGROK_API_URLS
   }
-  try {
-    const url = new URL(raw.trim())
-    if (url.protocol === 'http:' || url.protocol === 'https:') return url.origin
-  } catch {
-    // Reported below.
-  }
-  errors.push('NGROK_API_URL must be an http(s) URL such as http://127.0.0.1:4040.')
-  return DEFAULT_NGROK_API_URL
+  return urls
 }
 
 function parseTrustProxy(raw: string | undefined, errors: string[]): AppConfig['trustProxy'] {
@@ -282,12 +331,44 @@ function parseEncryptionKey(raw: string | undefined, errors: string[]): Buffer |
   return key
 }
 
-function parseEmailDelivery(raw: string | undefined, nodeEnv: string, errors: string[]): 'log' | 'disabled' {
-  if (raw === undefined || raw.trim() === '') return nodeEnv === 'production' ? 'disabled' : 'log'
+type Delivery = 'brevo' | 'log' | 'disabled'
+
+function parseDelivery(name: string, raw: string | undefined, fallback: Delivery, hasBrevoKey: boolean, errors: string[]): Delivery {
+  if (raw === undefined || raw.trim() === '') return fallback
   const value = raw.trim().toLowerCase()
-  if (value === 'log' || value === 'disabled') return value
-  errors.push("EMAIL_DELIVERY must be 'log' or 'disabled'.")
+  if (value === 'brevo' || value === 'log' || value === 'disabled') {
+    if (value === 'brevo' && !hasBrevoKey) errors.push(`${name}=brevo needs BREVO_API_KEY.`)
+    return value
+  }
+  errors.push(`${name} must be 'brevo', 'log' or 'disabled'.`)
   return 'disabled'
+}
+
+function parseEmailDelivery(raw: string | undefined, nodeEnv: string, hasBrevoKey: boolean, errors: string[]): Delivery {
+  const fallback: Delivery = hasBrevoKey && nodeEnv !== 'test' ? 'brevo' : nodeEnv === 'production' ? 'disabled' : 'log'
+  return parseDelivery('EMAIL_DELIVERY', raw, fallback, hasBrevoKey, errors)
+}
+
+function parseAppUrl(name: string, raw: string | undefined, errors: string[]): string | undefined {
+  const value = raw?.trim()
+  if (value === undefined || value === '') return undefined
+  try {
+    const url = new URL(value)
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') throw new Error('protocol')
+    return url.toString().replace(/\/+$/, '')
+  } catch {
+    errors.push(`${name} must be a full http(s) URL such as https://app.example.com.`)
+    return undefined
+  }
+}
+
+function isTimeZone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value })
+    return true
+  } catch {
+    return false
+  }
 }
 
 const WHATSAPP_REQUIRED = [
@@ -295,36 +376,52 @@ const WHATSAPP_REQUIRED = [
   'WHATSAPP_PHONE_NUMBER_ID',
   'WHATSAPP_APP_SECRET',
   'WHATSAPP_WEBHOOK_VERIFY_TOKEN',
-  'WHATSAPP_OTP_TEMPLATE',
 ] as const
 
-/** All-or-nothing: a partial WhatsApp setup is a configuration error, not a silent off switch. */
+/**
+ * All-or-nothing: a partial WhatsApp setup is a configuration error, not a
+ * silent off switch. WHATSAPP_OTP_TEMPLATE is required only when
+ * WHATSAPP_CODE_DELIVERY=template (DEC-0052).
+ */
 function parseWhatsApp(environment: Environment, errors: string[]): WhatsAppSettings | undefined {
   const values = Object.fromEntries(WHATSAPP_REQUIRED.map((name) => [name, environment[name]?.trim() ?? ''])) as Record<typeof WHATSAPP_REQUIRED[number], string>
-  const missing = WHATSAPP_REQUIRED.filter((name) => values[name] === '')
-  if (missing.length === WHATSAPP_REQUIRED.length) return undefined
+  const missing: string[] = WHATSAPP_REQUIRED.filter((name) => values[name] === '')
+  const template = environment.WHATSAPP_OTP_TEMPLATE?.trim() ?? ''
+  if (missing.length === WHATSAPP_REQUIRED.length) {
+    if (template !== '') errors.push(`WhatsApp is partly configured; also set ${missing.join(', ')} (or clear every WHATSAPP_* value).`)
+    return undefined
+  }
+  const rawDelivery = environment.WHATSAPP_CODE_DELIVERY?.trim().toLowerCase() || 'reply'
+  const codeDelivery = rawDelivery === 'template' ? 'template' : 'reply'
+  if (rawDelivery !== 'reply' && rawDelivery !== 'template') errors.push("WHATSAPP_CODE_DELIVERY must be 'reply' or 'template'.")
+  if (codeDelivery === 'template' && template === '') missing.push('WHATSAPP_OTP_TEMPLATE')
   if (missing.length > 0) {
     errors.push(`WhatsApp is partly configured; also set ${missing.join(', ')} (or clear every WHATSAPP_* value).`)
     return undefined
   }
   const language = environment.WHATSAPP_TEMPLATE_LANGUAGE?.trim() || 'en'
   const graphVersion = environment.WHATSAPP_GRAPH_VERSION?.trim() || 'v23.0'
+  const rawBusiness = environment.WHATSAPP_BUSINESS_NUMBER?.trim() ?? ''
+  const businessNumber = rawBusiness.replace(/[\s().+-]/g, '')
   const before = errors.length
   if (!/^\d{5,32}$/.test(values.WHATSAPP_PHONE_NUMBER_ID)) errors.push('WHATSAPP_PHONE_NUMBER_ID must be the numeric phone number ID from Meta.')
-  if (!/^[a-z0-9_]{1,512}$/.test(values.WHATSAPP_OTP_TEMPLATE)) errors.push('WHATSAPP_OTP_TEMPLATE must be a template name (lowercase letters, digits, underscores).')
+  if (template !== '' && !/^[a-z0-9_]{1,512}$/.test(template)) errors.push('WHATSAPP_OTP_TEMPLATE must be a template name (lowercase letters, digits, underscores).')
   if (!/^[a-z]{2,3}(_[A-Z]{2})?$/.test(language)) errors.push('WHATSAPP_TEMPLATE_LANGUAGE must be a template language code such as en or en_US.')
   if (!/^v\d{1,3}\.\d{1,2}$/.test(graphVersion)) errors.push('WHATSAPP_GRAPH_VERSION must look like v23.0.')
   if (values.WHATSAPP_WEBHOOK_VERIFY_TOKEN.length < 16) errors.push('WHATSAPP_WEBHOOK_VERIFY_TOKEN must be at least 16 characters.')
   if (values.WHATSAPP_APP_SECRET.length < 16) errors.push('WHATSAPP_APP_SECRET looks too short; copy the App Secret from the Meta app settings.')
+  if (rawBusiness !== '' && !/^[1-9]\d{7,14}$/.test(businessNumber)) errors.push('WHATSAPP_BUSINESS_NUMBER must be the business phone number in international format, e.g. +237 6XX XXX XXX.')
   if (errors.length > before) return undefined
   return {
     accessToken: values.WHATSAPP_ACCESS_TOKEN,
     phoneNumberId: values.WHATSAPP_PHONE_NUMBER_ID,
     appSecret: values.WHATSAPP_APP_SECRET,
     verifyToken: values.WHATSAPP_WEBHOOK_VERIFY_TOKEN,
-    otpTemplate: values.WHATSAPP_OTP_TEMPLATE,
+    codeDelivery,
+    ...(template !== '' ? { otpTemplate: template } : {}),
     templateLanguage: language,
     graphVersion,
+    ...(rawBusiness !== '' ? { businessNumber } : {}),
   }
 }
 
@@ -366,13 +463,29 @@ export function loadConfig(environment: Environment = process.env): AppConfig {
   const corsAllowedOrigins = parseCorsOrigins(environment.CORS_ALLOWED_ORIGINS, errors)
   const trustProxy = parseTrustProxy(environment.TRUST_PROXY, errors)
   const corsAllowNgrok = parseBooleanFlag('CORS_ALLOW_NGROK', environment.CORS_ALLOW_NGROK, errors) ?? false
-  const ngrokApiUrl = parseNgrokApiUrl(environment.NGROK_API_URL, errors)
+  const ngrokApiUrls = parseNgrokApiUrls(environment.NGROK_API_URL, errors)
   const mfaEncryptionKey = parseEncryptionKey(environment.MFA_ENCRYPTION_KEY, errors)
   const adminAccessTokenTtlSeconds = parseTtlSeconds('ADMIN_ACCESS_TOKEN_TTL', environment.ADMIN_ACCESS_TOKEN_TTL, errors)
   const adminSessionMaxSeconds = parseTtlSeconds('ADMIN_SESSION_MAX_SECONDS', environment.ADMIN_SESSION_MAX_SECONDS, errors)
   const adminIdleTimeoutSeconds = parseTtlSeconds('ADMIN_IDLE_TIMEOUT_SECONDS', environment.ADMIN_IDLE_TIMEOUT_SECONDS, errors)
   const adminMfaRequired = parseBooleanFlag('ADMIN_MFA_REQUIRED', environment.ADMIN_MFA_REQUIRED, errors)
-  const emailDelivery = parseEmailDelivery(environment.EMAIL_DELIVERY, rawNodeEnv, errors)
+  const brevoApiKey = optionalString('BREVO_API_KEY', environment.BREVO_API_KEY)
+  const emailDelivery = parseEmailDelivery(environment.EMAIL_DELIVERY, rawNodeEnv, brevoApiKey !== undefined, errors)
+  const smsDelivery = parseDelivery('SMS_DELIVERY', environment.SMS_DELIVERY, 'disabled', brevoApiKey !== undefined, errors)
+  const smsSender = optionalString('SMS_SENDER', environment.SMS_SENDER) ?? 'SiMBBiZ'
+  if (!/^[A-Za-z0-9]{1,11}$/.test(smsSender) && !/^\d{1,15}$/.test(smsSender)) {
+    errors.push('SMS_SENDER must be up to 11 letters and digits, or up to 15 digits.')
+  }
+  const emailFromAddress = optionalString('EMAIL_FROM_ADDRESS', environment.EMAIL_FROM_ADDRESS)
+  if (emailFromAddress !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailFromAddress)) errors.push('EMAIL_FROM_ADDRESS must be an email address.')
+  const emailFromName = (optionalString('EMAIL_FROM_NAME', environment.EMAIL_FROM_NAME) ?? 'SiMBBiZ').slice(0, 70)
+  const rawVerification = optionalString('EMAIL_VERIFICATION', environment.EMAIL_VERIFICATION)?.toLowerCase()
+  if (rawVerification !== undefined && rawVerification !== 'required' && rawVerification !== 'off') errors.push("EMAIL_VERIFICATION must be 'required' or 'off'.")
+  const webAppUrl = parseAppUrl('WEB_APP_URL', environment.WEB_APP_URL, errors)
+  const adminAppUrl = parseAppUrl('ADMIN_APP_URL', environment.ADMIN_APP_URL, errors)
+  const emailAssetBaseUrl = parseAppUrl('EMAIL_ASSET_BASE_URL', environment.EMAIL_ASSET_BASE_URL, errors)
+  const defaultTimeZone = optionalString('DEFAULT_TIME_ZONE', environment.DEFAULT_TIME_ZONE) ?? 'Africa/Douala'
+  if (!isTimeZone(defaultTimeZone)) errors.push('DEFAULT_TIME_ZONE must be an IANA time zone such as Africa/Douala.')
   const whatsapp = parseWhatsApp(environment, errors)
 
   if (errors.length > 0) {
@@ -388,13 +501,23 @@ export function loadConfig(environment: Environment = process.env): AppConfig {
     apiDocsEnabled: apiDocsEnabledFlag ?? nodeEnv !== 'production',
     corsAllowedOrigins,
     corsAllowNgrok,
-    ngrokApiUrl,
+    ngrokApiUrls,
     adminAccessTokenTtlSeconds: adminAccessTokenTtlSeconds ?? 600,
     adminSessionMaxSeconds: adminSessionMaxSeconds ?? 8 * 60 * 60,
     adminIdleTimeoutSeconds: adminIdleTimeoutSeconds ?? 30 * 60,
     adminMfaRequired: adminMfaRequired ?? false,
     emailDelivery,
+    emailFromName,
+    smsDelivery,
+    smsSender,
+    emailVerificationRequired: rawVerification === undefined ? emailDelivery === 'brevo' : rawVerification === 'required',
+    defaultTimeZone,
   }
+  if (brevoApiKey !== undefined) config.brevoApiKey = brevoApiKey
+  if (emailFromAddress !== undefined) config.emailFromAddress = emailFromAddress
+  if (webAppUrl !== undefined) config.webAppUrl = webAppUrl
+  if (adminAppUrl !== undefined) config.adminAppUrl = adminAppUrl
+  if (emailAssetBaseUrl !== undefined) config.emailAssetBaseUrl = emailAssetBaseUrl
   if (mfaEncryptionKey !== undefined) config.mfaEncryptionKey = mfaEncryptionKey
   const authCodePepper = optionalString('AUTH_CODE_PEPPER', environment.AUTH_CODE_PEPPER)
   if (authCodePepper !== undefined) config.authCodePepper = authCodePepper
@@ -429,6 +552,9 @@ export function loadConfig(environment: Environment = process.env): AppConfig {
   // Email codes must never be written to production logs.
   if (config.nodeEnv === 'production' && config.emailDelivery === 'log') {
     throw new Error("Invalid configuration: EMAIL_DELIVERY=log is not allowed when NODE_ENV=production.")
+  }
+  if (config.nodeEnv === 'production' && config.smsDelivery === 'log') {
+    throw new Error("Invalid configuration: SMS_DELIVERY=log is not allowed when NODE_ENV=production.")
   }
 
   // Tunnels are a testing aid; production lists its origins explicitly.

@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express'
 import { sendApiError } from '../../platform/http/errors.ts'
-import { parseWebhookPayload, verifySignature, verifySubscription, type WhatsAppSettings } from '../../platform/messaging/whatsapp.ts'
+import { parseWebhookPayload, verifySignature, verifySubscription, type InboundMessage, type WhatsAppSettings } from '../../platform/messaging/whatsapp.ts'
 import type { MessagingRepository } from './messaging.repository.ts'
 
 /**
@@ -11,9 +11,14 @@ import type { MessagingRepository } from './messaging.repository.ts'
  * POST accepts callbacks only with a valid X-Hub-Signature-256 over the raw
  *      body, then records delivery statuses for code messages. Replayed or
  *      out-of-order callbacks change nothing. Messages people send to the
- *      business number are counted in the log, never stored or read.
+ *      business number go to the inbound handler (code requests, DEC-0052)
+ *      after the reply to Meta, and are never stored.
  */
-export function createWebhookController(deps: { settings: WhatsAppSettings; repository: MessagingRepository }) {
+export function createWebhookController(deps: {
+  settings: WhatsAppSettings
+  repository: MessagingRepository
+  inbound?: () => ((message: InboundMessage) => Promise<void>) | null
+}) {
   const { settings, repository } = deps
 
   return {
@@ -45,7 +50,7 @@ export function createWebhookController(deps: { settings: WhatsAppSettings; repo
         return
       }
 
-      const { statuses, inboundMessages } = parseWebhookPayload(payload, settings.phoneNumberId)
+      const { statuses, inboundMessages, messages } = parseWebhookPayload(payload, settings.phoneNumberId)
       let changed = 0
       for (const update of statuses) {
         const message = await repository.applyStatus(update)
@@ -59,10 +64,21 @@ export function createWebhookController(deps: { settings: WhatsAppSettings; repo
           })
         }
       }
-      if (inboundMessages > 0) {
+      const handler = deps.inbound?.() ?? null
+      if (inboundMessages > 0 && handler === null) {
         console.log(JSON.stringify({ event: 'whatsapp_inbound_ignored', count: inboundMessages, requestId: request.requestId }))
       }
-      response.status(200).json({ received: true, statuses: statuses.length, changed })
+      // Meta wants a quick 200; replies to incoming messages go out after it.
+      response.status(200).json({ received: true, statuses: statuses.length, changed, messages: messages.length })
+      if (handler !== null) {
+        for (const message of messages) {
+          try {
+            await handler(message)
+          } catch (error) {
+            console.error(JSON.stringify({ event: 'whatsapp_inbound_failed', requestId: request.requestId, errorType: error instanceof Error ? error.name : 'UnknownError' }))
+          }
+        }
+      }
     },
   }
 }

@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express'
 import type { AuthzService } from '../../platform/authz/authz.ts'
 import { PERMISSIONS } from '../../platform/authz/permissions.ts'
+import { readBulkIds, readReason } from '../../platform/http/bulk.ts'
 import { sendApiError } from '../../platform/http/errors.ts'
 import {
   SERIES,
@@ -125,6 +126,15 @@ function csvCell(value: unknown): string {
 export function createAdministrationController(deps: AdministrationControllerDeps) {
   const { repository, authz } = deps
 
+  /** Why the actor may not act on this account, or null when they may. */
+  async function targetProblem(actorId: string, userId: string, canManageStaff: () => Promise<boolean>): Promise<string | null> {
+    if (userId === actorId) return 'You cannot take this action on your own account.'
+    const roles = await repository.userRoles(userId)
+    if (roles.includes('super_admin')) return 'Super Admin accounts cannot be changed from the portal.'
+    if (roles.some((role) => PROTECTED_ROLES.includes(role)) && !(await canManageStaff())) return 'Only the Super Admin can act on staff accounts.'
+    return null
+  }
+
   /** Loads the target account id and refuses self-actions and staff targets without staff.manage. */
   async function guardTarget(request: Request, response: Response): Promise<string | null> {
     const actorId = request.auth?.userId ?? ''
@@ -133,17 +143,9 @@ export function createAdministrationController(deps: AdministrationControllerDep
       sendApiError(response, 404, 'NOT_FOUND', 'User not found.', request.requestId)
       return null
     }
-    if (userId === actorId) {
-      sendApiError(response, 403, 'FORBIDDEN', 'You cannot take this action on your own account.', request.requestId)
-      return null
-    }
-    const roles = await repository.userRoles(userId)
-    if (roles.some((role) => PROTECTED_ROLES.includes(role)) && !(await authz.hasPermission(actorId, PERMISSIONS.staffManage))) {
-      sendApiError(response, 403, 'FORBIDDEN', 'Only the Super Admin can act on staff accounts.', request.requestId)
-      return null
-    }
-    if (roles.includes('super_admin')) {
-      sendApiError(response, 403, 'FORBIDDEN', 'Super Admin accounts cannot be changed from the portal.', request.requestId)
+    const problem = await targetProblem(actorId, userId, () => authz.hasPermission(actorId, PERMISSIONS.staffManage))
+    if (problem !== null) {
+      sendApiError(response, 403, 'FORBIDDEN', problem, request.requestId)
       return null
     }
     return userId
@@ -329,6 +331,48 @@ export function createAdministrationController(deps: AdministrationControllerDep
       if (reason === undefined || reason === null) return
       const count = await repository.revokeUserSessions(request.auth?.userId ?? '', userId, reason)
       response.status(200).json({ status: 'signed_out', sessions_revoked: count })
+    },
+
+    /**
+     * Deletes several accounts at once (DEC-0054): { ids, reason }. Each one
+     * passes the same checks as any other account action; the ones that do not
+     * are listed in `skipped` with the reason, and the rest are deleted.
+     */
+    async deleteUsers(request: Request, response: Response) {
+      const actorId = request.auth?.userId ?? ''
+      const body = (request.body ?? {}) as Record<string, unknown>
+      const ids = readBulkIds(body)
+      if ('error' in ids) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', ids.error, request.requestId)
+        return
+      }
+      const reason = readReason(body)
+      if ('error' in reason) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', reason.error, request.requestId)
+        return
+      }
+      let staffManage: boolean | undefined
+      const canManageStaff = async () => (staffManage ??= await authz.hasPermission(actorId, PERMISSIONS.staffManage))
+      const deleted: string[] = []
+      const skipped: { id: string; reason: string }[] = []
+      let stores = 0
+      let products = 0
+      for (const id of ids.ids) {
+        const problem = await targetProblem(actorId, id, canManageStaff)
+        if (problem !== null) {
+          skipped.push({ id, reason: problem })
+          continue
+        }
+        const result = await repository.deleteAccount(actorId, id, reason.reason)
+        if (!result.deleted) {
+          skipped.push({ id, reason: 'This account no longer exists.' })
+          continue
+        }
+        deleted.push(id)
+        stores += result.stores
+        products += result.products
+      }
+      response.status(200).json({ deleted, skipped, stores_removed: stores, products_removed: products })
     },
 
     async unlockUser(request: Request, response: Response) {

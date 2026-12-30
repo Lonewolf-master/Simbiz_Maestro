@@ -20,7 +20,7 @@
   - `MEDIA_AUTO_APPROVE` — when `true`, confirmed uploads are stored `approved` instead of `pending`, bypassing the moderation gate. **Dev/test only; keep unset/false in production.** Set to `true` in the local development `.env` while there is no moderation screen (DEC-0037).
 - `CORS_ALLOWED_ORIGINS` — optional, comma-separated exact origins (scheme, host, optional port; no path or wildcard) allowed to call the API from another site, for example an ngrok tunnel URL (DEC-0038). Listed origins get `Access-Control-Allow-Origin` and preflights are answered `204`; credentials are never allowed. Empty by default.
 - `CORS_ALLOW_NGROK` — optional, `true` or `false` (default). **Development only; refused when `NODE_ENV=production`.** Also allows the ngrok tunnels live on this machine: the API reads them from the local ngrok agent, so the tunnel URL never has to be entered. Other ngrok sites are refused; when ngrok is not running nothing extra is allowed (DEC-0038).
-- `NGROK_API_URL` — optional, the local ngrok agent API, default `http://127.0.0.1:4040`. Change it only if the agent's web interface uses another address.
+- `NGROK_API_URL` — optional, the local ngrok agent APIs, comma-separated. Default: ports 4040–4044 on `127.0.0.1`, because every `ngrok` started separately runs its own agent on the next free port from 4040. Change it only if an agent's web interface uses another address.
 - `TRUST_PROXY` — optional, `loopback` or `false` (default). With `loopback` the API takes the client address from `X-Forwarded-For` when the request comes from this machine (the Vite proxy or an ngrok agent), so rate limits apply per visitor. Leave unset when the API is reached directly.
 - `VENDOR_AUTO_ACTIVATE` — **removed** (DEC-0034). Vendor accounts are always `active` on onboarding; the store, not the vendor, waits for super-admin approval. The variable is ignored if still set. Sub-store exposure is a separate `platform_config` flag (`feature.substores`, seeded `false`).
 - Account security and the admin portal (DEC-0040, DEC-0041, NFR-0084, NFR-0085):
@@ -28,11 +28,21 @@
   - `MFA_ENCRYPTION_KEY` — 32 bytes (64 hex characters or base64) sealing authenticator-app secrets. **Required in production**. Changing it makes every enrolled authenticator unreadable, so staff must enrol again.
   - `ADMIN_ACCESS_TOKEN_TTL` (default `600`), `ADMIN_SESSION_MAX_SECONDS` (default `28800`, 8 h) and `ADMIN_IDLE_TIMEOUT_SECONDS` (default `1800`, 30 min) — admin portal session limits, positive integer seconds. These values are **Proposed** defaults.
   - `ADMIN_MFA_REQUIRED` — `true` or `false` (default). `false` (DEC-0046): staff sign in with email and password and can turn the authenticator app on from the portal's Security page; once on, every sign-in needs a code. `true`: every portal account must set up the app at sign-in. Whether production uses `true` is **Open**.
-  - `EMAIL_DELIVERY` — `log` or `disabled`. `log` writes activation and reset codes to the API log and is refused when `NODE_ENV=production`; the default is `log` outside production and `disabled` in production. **No email provider is connected yet**, so in production email codes are not sent.
-- WhatsApp Cloud API for one-time codes and the delivery-status webhook (DEC-0042, FR-0199):
-  - `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN`, `WHATSAPP_OTP_TEMPLATE` — all or none. With none set, the WhatsApp channel is off and the forgot-password page offers email only; a partial set aborts startup.
+- Account email and SMS through Brevo (DEC-0057, FR-0210 to FR-0213):
+  - `BREVO_API_KEY` — Brevo API key for email and SMS. Server-side only; never sent to the apps.
+  - `EMAIL_DELIVERY` — `brevo`, `log` or `disabled`. The default is `brevo` when `BREVO_API_KEY` is set (except under `NODE_ENV=test`), otherwise `log` outside production and `disabled` in production. `log` writes the emails to the API log and is refused in production. `brevo` without a key aborts startup.
+  - `EMAIL_FROM_ADDRESS` (must be a verified Brevo sender; when unset, the account's first active sender is used) and `EMAIL_FROM_NAME` (default `SiMBBiZ`).
+  - `SMS_DELIVERY` — `brevo`, `log` or `disabled` (default). Off by default because every SMS is paid and the Brevo account has no SMS credits yet (**Open**). `log` is refused in production. `SMS_SENDER` — sender name, up to 11 letters and digits or 15 digits (default `SiMBBiZ`).
+  - `EMAIL_VERIFICATION` — `required` or `off`. Default: `required` when `EMAIL_DELIVERY=brevo`. Applies only to email-and-password accounts created while it is on.
+  - `WEB_APP_URL`, `ADMIN_APP_URL` — where links in emails point. When unset, links use the request's origin if the API trusts it (CORS list, localhost outside production, a live ngrok tunnel), else `http://localhost:5173` / `http://localhost:5174`. **Set both in production.**
+  - `EMAIL_ASSET_BASE_URL` — public base address of the API for the logo images in emails. When unset, the app address used for the links is used (both apps forward `/api` to the API). Mail apps load the logo from the internet, so it shows only from a public address.
+  - `DEFAULT_TIME_ZONE` — IANA zone (default `Africa/Douala`) used to choose the bright or dark email when the app did not send `X-Time-Zone`.
+- WhatsApp Cloud API for one-time codes and the webhook (DEC-0042, DEC-0052, FR-0199, FR-0205):
+  - `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_APP_SECRET`, `WHATSAPP_WEBHOOK_VERIFY_TOKEN` — all or none. With none set, the WhatsApp channel is off; a partial set aborts startup.
+  - `WHATSAPP_CODE_DELIVERY` — `reply` (default) or `template`. `reply`: the person sends SiMBBiZ a ready-made WhatsApp message first, and the code comes back as a plain text reply, so no template is needed (DEC-0052). `template`: codes go out as an approved authentication template, and `WHATSAPP_OTP_TEMPLATE` is then required.
+  - `WHATSAPP_BUSINESS_NUMBER` — optional, the business number people message, in international format. When unset, it is read from Meta (`display_phone_number`) with the access token. If neither works, WhatsApp is not offered.
   - `WHATSAPP_TEMPLATE_LANGUAGE` (default `en`) and `WHATSAPP_GRAPH_VERSION` (default `v23.0`).
-  - `WHATSAPP_OTP_TEMPLATE` must name an approved **authentication** template with a copy-code button. The webhook callback URL is `https://<public API host>/api/v1/webhooks/whatsapp`, with the verify token above; Meta signs each delivery with the app secret.
+  - `WHATSAPP_OTP_TEMPLATE` (template mode only) must name an approved **authentication** template with a copy-code button. In Meta's webhook settings, subscribe to the **messages** field: it carries both the delivery statuses and the messages people send. The webhook callback URL is `https://<public API host>/api/v1/webhooks/whatsapp`, with the verify token above; Meta signs each delivery with the app secret.
 - Google sign-in (DEC-0043, FR-0200, FR-0201):
   - `FIREBASE_SERVICE_ACCOUNT_PATH` — path to the Firebase service-account JSON used to verify Google ID tokens. In development, `backend/firebase-admin/firebaseConfig.json` is used when present. Without it, Google sign-in answers "unavailable". The file is a secret: it is git-ignored and must never be committed or logged.
   - Frontend `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID` and `VITE_FIREBASE_MESSAGING_SENDER_ID` in `frontend/.env.local` (read when Vite starts). Without them the Google button is hidden.
@@ -48,13 +58,19 @@
 2. Run `ngrok http 5173` (or `ngrok http 4173`). Vite reads the live tunnel from the local ngrok agent and accepts its host name and CORS requests from it, with no configuration; other ngrok sites and unknown hosts are refused with 403. Set `NGROK_API_URL` in Vite's environment only if the agent's web interface is not on `http://127.0.0.1:4040`.
 3. Set `CORS_ALLOW_NGROK=true` and `TRUST_PROXY=loopback` in `backend/.env` once. The API allows whichever tunnel ngrok is serving, so the URL that changes on every ngrok restart needs no configuration. (`CORS_ALLOWED_ORIGINS` still takes fixed origins, for example a reserved ngrok domain.) With one tunnel the app reaches the API through Vite on the same origin, so CORS is only exercised by cross-origin callers.
 4. Check the port: ngrok must point at the port Vite actually printed. If another app already holds 5173, Vite moves to 5174 and the tunnel then shows the other app (or Vite's "Blocked request" page).
-5. The admin portal works the same way (DEC-0047): `ngrok http 5174`. Its host check accepts only the live tunnels of the local agent, and its API calls go through its own `/api` proxy, so no URL is configured anywhere. The tunnel exposes the staff sign-in page while it runs; stop it when you are done.
+5. The admin portal works the same way (DEC-0047): `ngrok http 5174`. Its API calls go through its own `/api` proxy, so no URL is configured anywhere. Both tunnels can run at once, as two `ngrok` commands or as two endpoints of one: each server reads every local agent (4040–4044) and accepts only the tunnels that forward to its own port, so the web app answers only on the 5173 tunnel and the portal only on the 5174 tunnel; the other tunnel's address gets 403. The tunnel exposes the staff sign-in page while it runs; stop it when you are done.
 6. Only if the API gets its own tunnel (`ngrok http 4001`): set `VITE_API_ORIGIN` to that URL in `frontend/.env.local` and restart Vite. That URL is not discovered automatically by the web app; update it when it changes.
 
-Visitors see ngrok's warning page once when they open the link. API calls send `ngrok-skip-browser-warning`, so they are not interrupted by it. Cloudinary uploads go from the browser straight to Cloudinary and do not pass through the tunnel.
+Shared product and store links show a preview card (image, name, description) in WhatsApp and other apps when they point at the tunnel (DEC-0059). Link-preview apps are not shown ngrok's warning page. Links to `localhost` cannot be previewed. Visitors see ngrok's warning page once when they open the link. API calls send `ngrok-skip-browser-warning`, so they are not interrupted by it. Cloudinary uploads go from the browser straight to Cloudinary and do not pass through the tunnel.
 - The PostgreSQL pool currently has code-defined connection/pool limits (`src/platform/database/pool.ts`); they are not independently configurable.
 - Root `.env` supplies local Compose database settings. Compose binds PostgreSQL to loopback; production database hosting, app containers, provider credentials, and deployment topology remain unselected.
 - No secret values belong in version control; `.env.example` files are templates only.
+
+## Link previews for shared links (DEC-0059)
+
+- The web app's dev server and `vite preview` serve `/product/{slug}` and `/store/{slug}` with Open Graph tags (`tooling/vite/link-preview.ts`). The data comes from the API's `GET /api/v1/link-preview` through `SIMBIZ_API_PROXY_TARGET` (default `http://127.0.0.1:4001`); when the API does not answer within 2.5 seconds, the page gets the SiMBBiZ card.
+- `SIMBIZ_PUBLIC_WEB_URL` (optional, in Vite's environment) is the public address used in the tags' absolute links. When unset, the address the request came to is used.
+- **Production (Open):** whichever host serves `frontend/dist/` must do the same for these two paths: fetch the link preview and put the tags in `index.html`. `previewTags` and `injectPreview` in `tooling/vite/link-preview.ts` can be reused for that.
 
 ## Request context and logging
 
@@ -67,4 +83,4 @@ Configuration changes require review for secret exposure, safe defaults, compati
 
 ## Traceability
 
-SRS §§6, 10.4, 16; `DEC-0006`; `DEC-0038`, NFR-0079; `DEC-0040`–`DEC-0043`, `DEC-0046`, `DEC-0047`, FR-0198–FR-0201, NFR-0084–NFR-0086; TODO-0013, TODO-0046, TODO-0081, TODO-0114.
+SRS §§6, 10.4, 16; `DEC-0006`; `DEC-0038`, NFR-0079; `DEC-0040`–`DEC-0043`, `DEC-0046`, `DEC-0047`, FR-0198–FR-0201, NFR-0084–NFR-0086; `DEC-0057`, FR-0210–FR-0213; TODO-0013, TODO-0046, TODO-0081, TODO-0114.

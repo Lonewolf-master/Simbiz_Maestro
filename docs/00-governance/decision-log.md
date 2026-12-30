@@ -771,9 +771,10 @@ This log records all approved product and architectural decisions for the Local 
 - **Status**: Confirmed (testing only, like DEC-0038). Supersedes "never shared through ngrok" in DEC-0040 item 1.
 - **Context**: Product owner request of 2026-12-29: "allow the admin end to accept the ngrok url coming from our local machine so that we don't hardcode a specific ngrok url."
 - **Decision**: The portal's dev and preview servers use the same host check and CORS plugin as the web app, moved to `tooling/vite/ngrok-access.ts`: localhost and exactly the tunnels the local ngrok agent reports as live are accepted; other hosts get 403. `ngrok http 5174` needs no URL in any file. API calls stay on the tunnel's origin through the portal's `/api` proxy (the refresh cookie stays SameSite=Strict, and is marked Secure when `TRUST_PROXY=loopback` lets the API see the tunnel's HTTPS) and send `ngrok-skip-browser-warning` on tunnel hosts.
+- **Amendment (2026-12-29, Confirmed)**: product owner request to keep the two tunnels apart when `ngrok http 5173` and `ngrok http 5174` run at the same time. Each separately started ngrok runs its own agent API (4040, then 4041, …), so the plugin and the API read every agent on ports 4040–4044 (or the comma-separated `NGROK_API_URL`). Each dev or preview server accepts only the tunnels that forward to its own port: the web app answers only on the 5173 tunnel's URL and the portal only on the 5174 tunnel's URL; the other tunnel's host gets 403. The API allows the origins of both, because it serves both apps. No URL is configured anywhere. (Proposed: the 4040–4044 range.)
 - **Risk noted**: a tunnel makes the staff sign-in page reachable from the internet while it runs. With DEC-0046 an account without the authenticator app is protected by its password and the sign-in lockout only.
 - **Authority**: Product Owner (request, 2026-12-29)
-- **Affected Code**: `tooling/vite/ngrok-access.ts` (moved from `frontend/config/`); `admin/vite.config.ts`, `admin/tsconfig.node.json`, `admin/src/lib/api.ts`; `frontend/vite.config.ts`, `frontend/tsconfig.node.json`
+- **Affected Code**: `tooling/vite/ngrok-access.ts` (moved from `frontend/config/`); `admin/vite.config.ts`, `admin/tsconfig.node.json`, `admin/src/lib/api.ts`; `frontend/vite.config.ts`, `frontend/tsconfig.node.json`; amendment: `backend/src/platform/http/ngrok-origins.ts`, `backend/src/platform/config/config.ts` (`ngrokApiUrls`), `backend/src/app.ts`, tests in `backend/test/ngrok-origins.test.mjs`, `config.test.mjs`
 - **Traceability**: NFR-0079 (amended)
 
 ### DEC-0048: Admin Portal Uses the SiMBBiZ Wordmark with an "Admin" Tag
@@ -798,7 +799,7 @@ This log records all approved product and architectural decisions for the Local 
   4. **Sign-in.** The sign-in screens are borderless and centred, with no panel or glow, matching the web app's sign-in.
   5. **Dialogs and notices.** Dialogs have 28 px corners, a raised container colour and a 32% backdrop. They animate both in and out: the content stays rendered while the dialog closes. Notices are snackbars at the bottom left, on the inverse surface.
   6. **Motion.** Material easing (standard, emphasized decelerate and accelerate) at 120, 200, 300 and 450 ms. Animations cover page entry, the drawer and scrim, menus, dialogs, snackbars, chart fade and bar growth, switches and the ripple. All of them are turned off when the device asks for reduced motion; forced-colours mode keeps visible outlines.
-  7. **Layout.** Every page shares the same left edge. Narrow pages (Appearance, My account) cap the width of their content, not of the page. Overview queue tiles have a wider minimum width, so labels do not break mid-phrase. On small screens the top bar shows the logo and the avatar only.
+  7. **Layout.** Every page shares the same left edge (*superseded for narrow pages by DEC-0056: they are centred*). Narrow pages (Appearance, My account) cap the width of their content, not of the page. Overview queue tiles have a wider minimum width, so labels do not break mid-phrase. On small screens the top bar shows the logo and the avatar only.
   8. **Bright and dark mode.** Appearance has a "Bright and dark mode" card with three choices: Bright (the Clarity Light theme), Dark (Clarity Dark) and Match device. Match device follows the device's light or dark setting and updates live when that setting changes; it is off by default. The colour themes stay available below the card, and picking one turns Match device off. The choice is stored on the device only, as before.
 - **Authority**: Product Owner (request, 2026-12-29); the specific values above are the implementer's proposal.
 - **Flags**: The Appearance card's subtitle names Google ("Google's Material colours"). Using a third-party brand name in the product UI is Proposed, not approved; it can be reworded on request. Google Sans and the Material Symbols are used under their open licences (OFL 1.1 and Apache-2.0); no Google logo is used.
@@ -818,6 +819,206 @@ This log records all approved product and architectural decisions for the Local 
 - **Supersedes**: the "Geist type scale" wording in NFR-0061 (the type scale itself is kept)
 - **Affected Code**: `packages/ui-theme/themes.css`; `frontend/package.json`, `frontend/src/main.tsx`; `frontend/src/styles/app.css`; `frontend/src/features/discovery/ExplorePage.tsx`
 - **Traceability**: DEC-0049; NFR-0061; FR-0161; FR-0202; NFR-0088
+
+---
+
+### DEC-0051: Forgot Password Starts with a Channel Choice; Email Coming Soon; WhatsApp Number Confirmed Before Sending
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed (the flow, in the web app and the admin portal). **Proposed**: the implementation choices marked below. **Open**: Meta credentials and an approved authentication template are still not configured (DEC-0042); they were not in `backend/.env` when this was built.
+- **Context**: Product owner request of 2026-12-29: when someone taps "Forgot password", a screen should ask whether to receive the code by email or WhatsApp, with each channel's icon inside its button. The email route is not implemented yet, so it should show a "coming soon" page. The WhatsApp button should lead to a screen that slides in and asks the person to confirm that the number entered is their WhatsApp number, or to enter a different one; once confirmed, the code is sent on WhatsApp. This applies to the web app and the admin portal.
+- **Decision**:
+  1. **Channel choice.** "Reset your password" shows two buttons: Email (envelope icon) and WhatsApp (the WhatsApp logo). WhatsApp is shown as "Not available right now" and cannot be chosen while the API reports the channel off.
+  2. *(Superseded by DEC-0057: email reset codes are sent through Brevo, and SMS is a third channel.)* **Email is coming soon.** Choosing Email shows "Email reset is coming soon" with "Use WhatsApp instead" and "Back". The screens never send an email reset code, even where the API could (`EMAIL_DELIVERY=log` in development). Emailed activation codes (DEC-0041) are unchanged.
+  3. **WhatsApp.** The person enters their WhatsApp number with the country code. The next screen slides in: "Is this your WhatsApp number?", the number, "Yes, send the code" and "Use a different number" (which returns to the number field, cleared). Only after "Yes" is the code requested. The code and new-password steps are unchanged.
+  4. **Privacy unchanged.** The reply is the same whether or not an account uses the number.
+- **Proposed** (implementation choices):
+  - A WhatsApp reset takes a phone number only: an email address is refused with 400 `VALIDATION_ERROR`. This makes sure the code goes to the number the person confirmed.
+  - The number is matched against the digits of the stored phone number, so spacing and punctuation do not matter. When more than one account has the same digits, nothing is sent. Code verification matches a phone number the same way.
+  - Migration 0025 adds an index on those digits.
+  - The WhatsApp logo is a third-party trademark. It is drawn from Simple Icons path data (CC0-1.0), in WhatsApp green or one neutral colour, only to name the channel (`@simbiz/ui-theme/brand-icons`).
+  - The wording "Email reset is coming soon", "Is this your WhatsApp number?" and "Code requested for …".
+  - The slide is 300 ms, from the right going forward and from the left going back; it is off when the device asks for reduced motion.
+- **Authority**: Product Owner (request, 2026-12-29)
+- **Supersedes**: the email/WhatsApp segmented switch on the forgot-password screens (FR-0198, DEC-0041)
+- **Affected Code**: `frontend/src/features/auth/RecoveryPages.tsx`; `admin/src/auth/RecoveryPages.tsx`; `frontend/src/styles/app.css`; `admin/src/styles.css`; `packages/ui-theme/src/brand-icons.tsx`, `icons.tsx`, `icons-outlined.tsx`; `backend/src/modules/identity/recovery.controller.ts`, `identity.repository.ts`; `backend/db/migrations/0025_phone_digits_lookup.*.sql`; tests in `backend/test/messaging.test.mjs`, `admin-auth.test.mjs`
+- **Traceability**: DEC-0041; DEC-0042; FR-0198; FR-0199; FR-0204; NFR-0085
+
+---
+
+### DEC-0052: WhatsApp Codes by Reply: the Person Messages SiMBBiZ First
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed (codes are sent as a plain WhatsApp reply after the person writes to the business number; no message template is needed). **Proposed**: the implementation choices marked below. **Open**: whether to return to templates once the business is verified (the template path is kept, switched off).
+- **Context**: Product owner, 2026-12-29: the SiMBBiZ WhatsApp business account has no approved message templates, so a "default message" should start the conversation, after which the OTP can be sent to the user's WhatsApp. WhatsApp's rule is that a business can send a free-form message only within 24 hours of the person's last message to it; anything else needs an approved template. So the first message has to come from the person. This changes DEC-0042, which sent codes as authentication templates.
+- **Decision**:
+  1. After the person confirms their WhatsApp number (DEC-0051), the screen shows "Message us on WhatsApp" with an **Open WhatsApp** button. It opens a chat with the SiMBBiZ business number, with a ready-made message ("Hello SiMBBiZ, please send me a code to reset my password.").
+  2. When that message reaches the webhook, the sender's number is matched to the newest waiting request for that number. The code is then sent as a plain text reply to the account whose stored phone has the same digits. A message that WhatsApp delivers from a number proves the person controls it.
+  3. The screen checks every few seconds, and as soon as the person returns to the tab. When the reply has gone out, it moves on to "Enter the code". The rest of the flow is unchanged.
+  4. The browser never learns whether an account exists: every answered request looks the same. A number with no active account is told so on WhatsApp only, which is the number owner's own chat.
+  5. Template sending (DEC-0042) stays available behind `WHATSAPP_CODE_DELIVERY=template`. The default is `reply`.
+- **Proposed** (implementation choices):
+  - A request lasts 15 minutes, and a new one replaces the waiting one for the same number.
+  - The browser watches with a one-time token. Only a keyed digest of the number is stored, never the number, the code or the message text. Rows are deleted after 7 days (migration 0026).
+  - A repeated webhook delivery of the same message is ignored.
+  - A message from a number with no waiting request gets one short help reply, at most every 10 minutes.
+  - The wording of the ready-made message, the code reply, the "no account" reply and the help reply.
+  - The business number comes from `WHATSAPP_BUSINESS_NUMBER`, or is read from Meta (`display_phone_number`) when that is not set. Without it, WhatsApp is not offered (503).
+  - The screen checks every 3 s, plus when the tab becomes visible again.
+- **Authority**: Product Owner (request, 2026-12-29)
+- **Supersedes**: in DEC-0042, "codes are sent as Meta authentication template messages … nothing else" and "inbound customer messages are counted but not stored or answered" (now: answered only as part of code requests, never stored)
+- **Affected Code**: `backend/src/platform/messaging/whatsapp.ts`; `backend/src/platform/config/config.ts`; `backend/src/modules/messaging/` (`index.ts`, `webhook.controller.ts`, `whatsapp-codes.ts`); `backend/src/modules/identity/` (`whatsapp-requests.controller.ts`, `whatsapp-requests.repository.ts`, `recovery.controller.ts`, `one-time-codes.ts`, `identity.routes.ts`, `index.ts`); `backend/src/api/v1/router.ts`; `backend/db/migrations/0026_whatsapp_code_requests.*.sql`; `frontend/src/features/auth/RecoveryPages.tsx`; `admin/src/auth/RecoveryPages.tsx`, `admin/src/lib/api.ts`, `admin/src/lib/endpoints.ts`; both apps' styles; tests in `backend/test/messaging.test.mjs`
+- **Traceability**: DEC-0005; DEC-0042; DEC-0051; FR-0198; FR-0199; FR-0204; FR-0205; NFR-0085; NFR-0086
+
+---
+
+### DEC-0053: Phone Numbers Entered as Country Code + Number
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed (a country-code picker, e.g. +237, beside the number field, so people type only their own number; on account creation and forgot password, in the web app and the admin portal). **Proposed**: the implementation choices marked below. **Open**: whether the other phone fields should use the same picker (vendor onboarding WhatsApp, store contact phone, the "Email or phone" sign-in field), and whether the API should also require strict international format.
+- **Context**: Product owner, 2026-12-29: "enforce the country code dropdown e.g +237, so that the user selects that and just enters the number (both during account creation and on forget password for the admin and frontend), to save them the stress." Until now people typed the whole number with its code in one free-text field.
+- **Decision**:
+  1. The phone field has a country-code picker and a number field. Cameroon (+237) is chosen by default (CON-0014) and listed first; every other country follows by name.
+  2. People type only their own number. The app sends one international number (e.g. `+237671234567`), which is what the API stores and matches (DEC-0051).
+  3. Applies to: web sign-up (Phone (WhatsApp), still optional), forgot password → WhatsApp number (web app and admin portal), and the admin portal's Register staff (Phone, optional), which is how staff accounts are created.
+- **Proposed** (implementation choices):
+  - Country codes, allowed number lengths, the leading trunk digit people type at home (the "0" in 0803…, dropped automatically) and the sample number in the placeholder come from a table generated from libphonenumber-js metadata (MIT; Google libphonenumber, Apache-2.0), kept in `@simbiz/ui-theme/phone`. There is no new runtime dependency.
+  - A number whose length does not fit the chosen country is stopped before sending, with "Check the number: numbers in Cameroon (+237) have 8 or 9 digits after the code."
+  - A number typed or pasted with its own code (`+44 …`, `00237 …`, or filled in by the browser) switches the picker to that country.
+  - The confirm screen shows the number grouped like the country's sample, e.g. `+237 6 71 23 45 67`.
+  - Country names come from the browser in its language. The picker is the system's own list (a native select), so it is searchable by typing on desktop and scrollable on phones.
+- **Authority**: Product Owner (request, 2026-12-29)
+- **Supersedes**: none (refines DEC-0051's "enters their WhatsApp number with the country code")
+- **Affected Code**: `packages/ui-theme/src/phone.ts` (export `@simbiz/ui-theme/phone`); `frontend/src/components/FormControls.tsx` (`PhoneInput`), `frontend/src/components/components.css`, `frontend/src/styles/glass.css`, `frontend/src/features/auth/AuthPages.tsx`, `frontend/src/features/auth/RecoveryPages.tsx`; `admin/src/components/ui.tsx` (`PhoneField`), `admin/src/styles.css`, `admin/src/pages/StaffPage.tsx`, `admin/src/auth/RecoveryPages.tsx`
+- **Traceability**: CON-0014; DEC-0051; DEC-0052; FR-0204; FR-0206
+
+---
+
+### DEC-0054: Deleting Accounts and Stores from the Admin Portal, Several at a Time
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed (admins and the Super Admin can delete accounts from the portal; on the Accounts and Stores lists a long press on a row shows a "select all" checkbox and a checkbox on each row, so several items can be ticked and deleted at once). **Proposed**: the implementation choices marked below. **Open**: whether admins (not only the Super Admin) should also delete stores (today only `admin.stores_manage`, held by the Super Admin, reaches the store list, DEC-0034); whether deleted accounts should ever be erased for good (hard delete) after a retention period.
+- **Context**: Product owner, 2026-12-29: "give the admin/super admin the possibility to remove/delete accounts from their portal. To make things faster, when they long press on an account/store, it should show the select all check box and the individual boxes to check and delete the items." The same message asked to remove the never-activated staff account "ADMIN #1" in the development database completely; that was a one-off data fix (the row was erased), not a portal feature.
+- **Decision**:
+  1. **Selecting.** On Accounts and Stores, pressing and holding a row (touch or mouse, half a second) turns on selection with that row ticked. A checkbox column appears, with "select all on this page" in the header. A tap then ticks or unticks a row instead of opening it. A **Select** button in the toolbar does the same for keyboard and mouse users. Cancel or Escape leaves selection.
+  2. **Deleting.** A bar shows "N selected" with **Delete**. The confirm dialog lists the items and asks for a reason, which is kept in the audit log (for stores, it is also sent to the owner).
+  3. **Accounts** (`users.manage`: Admin and Super Admin). Nobody can delete their own account or a Super Admin. Other admins can be deleted only with `staff.manage` (the Super Admin). Their checkboxes are disabled, and the server checks again.
+  4. **Stores** (`admin.stores_manage`: Super Admin).
+  5. Items that cannot be deleted are listed back with the reason; the rest are deleted.
+- **Proposed** (implementation choices):
+  - Deletion is a soft delete (DEC-0014). A deleted account cannot sign in, its tokens stop working, and its email and phone are free for a new account. Its posts, comments, likes, saves, follows and reviews leave the platform. A vendor's profile, stores, products and store posts go with it. The rows stay for the audit trail.
+  - Store deletion works like an owner deleting their own store (DEC-0034): the store and its products leave every public surface. A store with live sub-stores is skipped unless its sub-stores are in the same request (they are removed first). The owner gets a `store.deleted` notification with the reason.
+  - Endpoints: `POST /api/v1/admin/users/delete` and `POST /api/v1/admin/stores/delete`, body `{ ids (1–100), reason (5–500 characters) }`, answer `{ deleted, skipped: [{ id, reason }], products_removed }`. Rate limited to 30 a minute. Audited as `user.deleted_by_admin` and `store.deleted` (`by: 'admin'`).
+  - Selection covers the rows on the current page; changing page or filter drops choices that are no longer shown. Long press is 500 ms, cancelled by a 10 px move (a scroll).
+- **Authority**: Product Owner (request, 2026-12-29)
+- **Supersedes**: in DEC-0034, "close down (not delete) a store" as the only admin action on a store: closing still never deletes, and deleting is now a separate action
+- **Affected Code**: `backend/src/platform/http/bulk.ts`; `backend/src/modules/administration/` (`administration.controller.ts`, `administration.repository.ts`, `administration.routes.ts`); `backend/src/modules/vendor/` (`vendor.controller.ts`, `vendor.routes.ts`); `backend/src/platform/http/openapi.ts`; `admin/src/components/use-row-selection.ts`, `admin/src/components/BulkDelete.tsx`, `admin/src/pages/UsersPage.tsx`, `admin/src/pages/StoresPage.tsx`, `admin/src/lib/endpoints.ts`, `admin/src/styles.css`; tests in `backend/test/administration.test.mjs`, `backend/test/vendor.test.mjs`
+- **Traceability**: DEC-0014; DEC-0034; DEC-0040; FR-0207
+
+### DEC-0055: Bulk Delete on Every Portal List with Removable Items; Short Pages; Pinned Category Editor
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed (bulk delete with long press on the other portal lists that hold removable items; short pages instead of long scrolling; the category edit/manage panel stays in place while scrolling; inactive categories removed and the default categories present; moving from mock data to real data step by step). **Proposed**: the implementation choices marked below, including which lists count as deletable. **Open**: when and how the remaining demo data (the DEC-0033 demo catalogue and its demo vendors) leaves the development database — it is removed only when the product owner asks.
+- **Context**: Product owner, 2026-12-29: "do so for all the other tabs that have data/ items that can be deleted. From here on out, we would start removing mock data and transition to real data as we proceed. Secondly, in the categories section, remove all the inactive categories and at once place in the default categories inside the categories table if not yet implemented. The edit and manage section for categories should be fixed so that scrolling doesn't move it. Also enforce proper pagination so that users don't get to scroll for long."
+- **Decision**:
+  1. **Bulk delete** (same long press, **Select**, select-all, reason and skipped list as DEC-0054) now also on **Staff**, **Media review** and **Categories**.
+  2. **Short pages.** Every portal list shows 10 rows per page by default, with a **Per page** choice (10, 25, 50) next to the page buttons.
+  3. **Pinned category editor.** On Categories, the edit/manage panel stays where it is while the tree beside it scrolls; on narrow screens the two stack and scroll normally.
+  4. **Category data (development database, one-off fix).** The 474 inactive categories (all leftovers from automated test runs; every product and store that used them was already deleted) were erased. The 46 default categories from migration 0011 were already present and active, so nothing had to be added.
+- **Proposed** (implementation choices):
+  - **Not deletable**: Reports, Audit log and Security events. They are the moderation and security history (DEC-0014, DEC-0018, DEC-0040). Reports are closed by resolving or dismissing them, not deleted.
+  - **Staff**: uses the account delete of DEC-0054 (`POST /admin/users/delete`), so the same rules apply: never yourself or a Super Admin.
+  - **Media review** (`media.moderate`): `POST /api/v1/admin/media/delete` soft-deletes the files like an owner deletion, and removes them from Cloudinary on a best-effort basis. The list is now paged (`limit`, `offset`) and returns `total`.
+  - **Categories** (`admin.catalogue_manage`): `POST /api/v1/admin/categories/delete` erases categories for good, since the table has no soft delete. A category still used by live products or stores is skipped ("Move them to another category first"). A parent is skipped unless all its subcategories go with it; ticking a parent ticks its subcategories. The tree pages by top-level category.
+  - The per-page choice is remembered in the browser for all lists.
+  - Both new endpoints take `{ ids (1–100), reason (5–500) }`, answer `{ deleted, skipped: [{ id, reason }] }`, are rate limited to 30 a minute, and are audited (`media.deleted` with `by: 'admin'`; `admin.category_deleted`).
+- **Authority**: Product Owner (request, 2026-12-29)
+- **Supersedes**: none (extends DEC-0054; the "Load more" button on Media review is replaced by pages)
+- **Affected Code**: `backend/src/modules/media/` (`media.controller.ts`, `media.repository.ts`, `media.routes.ts`); `backend/src/modules/catalogue/` (`catalogue.controller.ts`, `catalogue.repository.ts`, `catalogue.routes.ts`); `backend/src/platform/http/openapi.ts`; `admin/src/components/use-page-size.ts`, `use-row-selection.ts`, `ui.tsx` (`Pager`); `admin/src/pages/StaffPage.tsx`, `MediaPage.tsx`, `CataloguePage.tsx`, and the other list pages (page size); `admin/src/lib/endpoints.ts`, `admin/src/lib/catalogue.ts`; `admin/src/styles.css`; tests in `backend/test/media.test.mjs`, `backend/test/catalogue.test.mjs`
+- **Traceability**: DEC-0013; DEC-0014; DEC-0033; DEC-0040; DEC-0054; FR-0208
+
+### DEC-0056: Platform Pages Centred in the Main Area
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed
+- **Context**: Product owner, 2026-12-29: "the tabs inside the platform section are displayed to the left on the main area. Centrally display them as the rest of the tabs before them."
+- **Decision**: The Platform pages of the admin portal (Settings, Ambassadors, Appearance, My account) keep their narrower content width (880 px at most) but sit in the centre of the main area, like the pages above them in the menu. On screens narrower than that, nothing changes.
+- **Authority**: Product Owner (request, 2026-12-29)
+- **Supersedes**: DEC-0049 item 7, "Every page shares the same left edge" for narrow pages. The rest of DEC-0049 stands.
+- **Affected Code**: `admin/src/styles.css` (`.page--narrow`)
+- **Traceability**: DEC-0049; FR-0203; FR-0209
+
+### DEC-0057: Account Emails and SMS through Brevo; Email Verification by Link and Number Match; Welcome Email
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed (Brevo for email and SMS; reset codes by email and SMS on the forgot-password screens of the web app and the admin portal; the welcome email when an account is first created; email styled in the Google Clarity look, bright by day and dark by night, with the SiMBBiZ wordmark, for both apps; accounts made with email and password confirm their email through a link that opens the same number-match screen as the Google check, after which the sign-up screen continues to the platform by itself; shared components rather than copies). **Proposed**: the implementation choices marked below. **Open**: SMS credits and sender registration; a domain sender; a public address for the email logo in production (see below).
+- **Context**: Product owner, 2026-12-29: "Now that we have our brevo API key set, configure the email endpoint and implement the sms endpoint as well (since brevo supports both in our current API key) for the forget password otp, reset account password (email and sms) and the welcome email (first time upon account creation). … for the email template that would be sent, customize and style it with the google clarity for bright and dark mode, that would be sent based on the system (day time use bright and night time use dark mode) with the SiMBBiZ logo styled as it is on the platform. this should be enforced both for the admin and the frontend. To verify non-google accounts (email and password), when the account is created, a verify account link should be sent to that email, such that when the link is clicked, it displays the same screen that allows you to select the number displayed on the auth screen where the account is being created. when the account is verified, it should then route you automatically to the platform. reuse the components perfectly well to avoid boilerplates too much."
+- **Decision**:
+  1. **Brevo delivers account email and SMS.** Transactional email (`POST /v3/smtp/email`) and transactional SMS (`POST /v3/transactionalSMS/send`) use the `BREVO_API_KEY` in `backend/.env`. The key never leaves the API.
+  2. **Forgot password: email, SMS and WhatsApp.** On the web app and the admin portal, "Reset your password" offers Email, SMS and WhatsApp. Email sends the 8-digit code by email. SMS asks for the number (country-code picker, DEC-0053), confirms it on the slide-in screen, then sends the code by text message. A channel the API reports off is shown as "Not available right now". The reply never reveals whether an account exists.
+  3. **Email look.** Every account email uses the Google Clarity colours of the platform (bright: page #f0f4f9, card #ffffff, primary #0b57d0; dark: page #131314, card #1e1f20, primary #a8c7fa), Google Sans, a rounded card and pill button (*card and borders superseded by DEC-0058: no frame, everything centred*), and the SiMBBiZ wordmark as drawn on the platform. The tone follows the reader's local time: bright by day, dark by night. Both apps send the same templates.
+  4. **Email verification for email-and-password sign-ups.** After "Create account", the screen shows a number and says a link was sent. The link opens `/auth/verify-email`, which shows three numbers; picking the one on the sign-up screen confirms the email. The sign-up screen notices it, signs the person in and opens the platform without a click. A wrong pick cancels the check. Google sign-ups keep their own device check (DEC-0043).
+  5. **Welcome email**, sent once per account, the first time it is ready: after email verification; at once for a Google sign-up; after activation for staff and ambassadors (staff get a portal version).
+- **Proposed** (implementation choices):
+  - **Day and night.** Bright from 06:00 to 17:59 in the reader's time zone, dark otherwise. Both apps send the device time zone in an `X-Time-Zone` header; without it the API uses `DEFAULT_TIME_ZONE` (default Africa/Douala). The email does not switch later with the reader's mail app, because many mail apps ignore that.
+  - **Logo.** Two PNG versions of the wordmark (dark ink for bright, light ink for dark), 418 × 84 px with a transparent background, served by the API at `/api/v1/brand/email/wordmark-{light,dark}.png`. The alt text "SiMBBiZ" shows where images are blocked.
+  - **Links in emails** go to `WEB_APP_URL` / `ADMIN_APP_URL` when set; otherwise to the address the request came from, only if the API trusts it (its CORS list, localhost outside production, or the live ngrok tunnel); otherwise to localhost. A request from an untrusted origin never chooses the link.
+  - **Verification values.** The link and the number screen are valid for 30 minutes; one pick only; "Send again" after 60 seconds (a new link; the old one stops working). Signing in before confirming starts a new check (the sign-in is recorded as blocked, `email_unverified`). Only accounts created after this change need it (`auth_credentials.email_verification_required`), so existing accounts are not locked out. `EMAIL_VERIFICATION=off` turns it off; it is on by default whenever email delivery is on. The number is never in the email, so the email alone cannot confirm the account. Tokens are stored as SHA-256 hashes. Audited as `auth.email_verified` and `auth.email_verification_denied`.
+  - **"Your password was changed"** notice by email (and SMS when SMS is on and the account has a phone) after a reset or a change in the web app or the portal. Best effort: a failed notice never undoes the change.
+  - **Addresses never sent to Brevo**: reserved test domains (`.test`, `.example`, `.invalid`, `.localhost`, `example.com/.net/.org`). They are logged instead.
+  - **Sender.** `EMAIL_FROM_ADDRESS` / `EMAIL_FROM_NAME` when set; otherwise the first active sender of the Brevo account.
+  - **Delivery switches.** `EMAIL_DELIVERY` (`brevo`, `log`, `disabled`) defaults to `brevo` when the key is set (`log` in tests). `SMS_DELIVERY` defaults to `disabled`, because the Brevo account has no SMS credits; `SMS_SENDER` (default "SiMBBiZ") is the sender name. Production refuses `SMS_DELIVERY=log`.
+  - Text messages stay under 160 characters. Every email has a plain-text part. Brevo tags: `email-verification`, `welcome`, `welcome-staff`, `password-reset`, `account-activation`, `password-changed`.
+  - The wording of the emails, SMS and screens.
+- **Open**:
+  - **SMS credits.** The Brevo account (free plan, 300 email credits a day) has no SMS credits. SMS is built and tested but off until credits are bought and `SMS_DELIVERY=brevo` is set. Some countries, Cameroon included, may require a registered sender name.
+  - **Domain sender.** Mail is sent from the verified Gmail sender of the Brevo account. A sender on a SiMBBiZ domain with SPF, DKIM and DMARC would land in inboxes more reliably.
+  - **Logo address in production.** Mail apps load the logo from the internet, so it shows only when the API is reachable at a public address (`EMAIL_ASSET_BASE_URL`, or the ngrok tunnel in development).
+- **Authority**: Product Owner (request, 2026-12-29)
+- **Supersedes**: DEC-0051 item 2 ("Email is coming soon"); the email reset is now live. The rest of DEC-0051 stands.
+- **Affected Code**: `backend/src/platform/messaging/` (`brevo.ts`, `email.ts`, `email-layout.ts`, `sms.ts`); `backend/src/platform/http/` (`delivery-context.ts`, `brand-assets.ts`, `cors.ts`, `openapi.ts`); `backend/assets/email/`; `backend/src/platform/config/config.ts`; `backend/src/modules/identity/` (`account-messages.ts`, `email-verification.controller.ts`, `email-verification.repository.ts`, `number-match.ts`, `identity.controller.ts`, `recovery.controller.ts`, `one-time-codes.ts`, `google-auth.controller.ts`, `admin-auth.controller.ts`, `staff.controller.ts`, `identity.routes.ts`, `index.ts`); `backend/db/migrations/0027_email_verification_sms.*.sql`; `backend/.env.example`; `frontend/src/app/api.ts`, `email-verification.ts`, `auth.tsx`, `App.tsx`; `frontend/src/features/auth/` (`NumberMatch.tsx`, `number-match.ts`, `EmailVerification.tsx`, `AuthPages.tsx`, `GoogleAuth.tsx`, `GoogleConfirmPage.tsx`, `RecoveryPages.tsx`); `admin/src/lib/api.ts`, `endpoints.ts`; `admin/src/auth/RecoveryPages.tsx`; styles in both apps; tests in `backend/test/account-messaging.test.mjs`, `admin-auth.test.mjs`, `identity.test.mjs`
+- **Traceability**: DEC-0041; DEC-0043; DEC-0051; DEC-0053; FR-0198; FR-0201; FR-0210; FR-0211; FR-0212; FR-0213; DEC-0058
+
+### DEC-0058: Email Layout without a Frame, Centred like the Auth Screens
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed (no card frame and no borders; the logo centred horizontally; full width; Google Sans with varied sizes; the button centred; simple and clean like the web app's auth screens; one layout for every email the system sends; then, the same day, every text size reduced by 5% and a smaller code area so the content does not look extra large). **Proposed**: the sizes and spacing below.
+- **Context**: Product owner, 2026-12-29, on the first DEC-0057 emails: "The email template is bad. It is compressed and form borders which are not appreciated is present. … centrally display the logo on the horizontal axis. Display the with fully 100% and use the same google sans for the font with varied sizing where appropriate. remove the frame and the form border and keep it simple and clean just as the auth screens for the frontend/ mobile app. centralize the button as well. redesign this email screen that would be used as the template for all the other email calls within the system."
+- **Decision**: Every account email (verification link, reset and activation codes, welcome, password changed) uses one layout. The page colour fills the whole email (white by day, #131314 by night). There is no card, frame or border. The SiMBBiZ wordmark is centred at the top. The heading, text, button, code and small print are centred below it, on the page colour, as on the auth screens.
+- **Proposed** (values):
+  - The content column spans the full width up to 600 px (it was a 560 px card with 36 px inner padding), with 24 px side margins (20 px on phones).
+  - Sizes (reduced by 5% at the product owner's request, same day): wordmark 160 × 32 px; heading 28.5 px bold (22.8 px on phones); first paragraph 16.2 px as a lead; other text 14.3 px; button 15.2 px; small print 12.4 px; footer and link note 11.4 px.
+  - Pill button 45 px tall, at least 190 px wide, with the plain link below it.
+  - The code sits on a soft Clarity surface fill (#f0f4f9 / #1e1f20), with no border. At the product owner's request the code area was made smaller: at most 320 px wide (it was 420 px), less padding, and 26 px digits (it was 36 px).
+  - Google Sans is loaded from Google Fonts where the mail app allows web fonts (Apple Mail, iOS Mail and others). Elsewhere, such as Gmail and Outlook, the system sans-serif (Roboto, Segoe UI, Helvetica, Arial) is used. Mail apps that load it make a request to Google Fonts.
+- **Authority**: Product Owner (requests, 2026-12-29: the redesign, then "reduce the font sizing of the overall email template by 5% and reduce the activation code area sizing as well so that the contents don't seem to be extra large")
+- **Supersedes**: the "rounded card" of DEC-0057 item 3. The Clarity colours, the day and night tones and the wordmark stand.
+- **Affected Code**: `backend/src/platform/messaging/email-layout.ts`; `backend/test/account-messaging.test.mjs`
+- **Traceability**: DEC-0057; FR-0212
+
+### DEC-0059: Link Previews for Shared Product and Store Links
+
+- **Date**: 2026-12-29
+- **Status**: Confirmed (a shared product or store link, for example on WhatsApp, shows an image that identifies the item: the product image or the store cover). **Proposed**: the implementation choices below. **Open**: how the production web host adds the tags (no production host is chosen yet).
+- **Context**: Product owner, 2026-12-29: "when we click the share button for the product / store, and we share via whatsapp for example, it should display an image recognizing the link from the platform for that particular item (store/product). it could be the store cover image or the product image, so as to give the link some level of identification as professionalism."
+- **Decision**: Links to `/product/{slug}` and `/store/{slug}` carry Open Graph and Twitter-card tags, so WhatsApp and other apps show a preview card with the item's image, its name and a short description.
+  - A product shows its main image. Without one, it shows the store cover, then the store logo.
+  - A store shows its cover, then its logo.
+  - When there is no image, or the item is not public, the card is the SiMBBiZ brand card.
+- **Proposed** (implementation choices):
+  - **Data.** The API's public `GET /api/v1/link-preview?path=` returns `{ kind, path, title, description, image }`. It applies the same visibility rules as the public pages (published products; active, published stores of active vendors; sub-stores behind `feature.substores`) and answers 404 otherwise. It is rate limited (240 a minute), cached for 5 minutes, and not counted as a product view.
+  - **Wording.** Product: name, and "price · Out of stock (when so) · store — description". Store: name, and "N products · city, country — description" (or "Browse {store} on SiMBBiZ and contact the store directly."). Descriptions are capped at about 180 characters.
+  - **Images.** Cloudinary images are cut to 1200 × 630 (logos to 600 × 600), as JPEG with automatic quality and a white background behind transparency. The 1200 × 630 size follows the media spec (`03-interfaces/media-content.md` §4.1, og:image). The format does not: the spec says WebP 85, but WhatsApp does not show WebP previews reliably, so JPEG is used (a measured product card was 42 KB, under WhatsApp's limit of about 300 KB). Images on other hosts (for example the demo catalogue's) are passed on unchanged.
+  - **Brand card.** `frontend/public/brand/share-card.png`, 1200 × 630, 143 KB: the white wordmark on the Midnight background with a soft purple glow, "Local stores, one place" and "Browse products · Follow stores · Contact vendors on WhatsApp".
+  - **Where the tags are added.** Link-preview apps read the HTML and do not run the app, so the web server adds the tags (`tooling/vite/link-preview.ts`, in the dev server and `vite preview`). Absolute links use `SIMBIZ_PUBLIC_WEB_URL` when set, otherwise the address the request came to. Other pages keep the default title and description.
+  - The share buttons are unchanged: they already share `/product/{slug}` and `/store/{slug}`.
+- **Open**:
+  - **Production host.** The production host that serves the built app must add the same tags, from the same endpoint. No production host is chosen yet.
+  - **Localhost links.** A link to `localhost` cannot be previewed, because WhatsApp cannot reach it. Sharing works through the ngrok tunnel or a public address.
+- **Authority**: Product Owner (request, 2026-12-29)
+- **Supersedes**: none. The output format differs from the og:image WebP row of `media-content.md` §4.1, as noted above.
+- **Affected Code**: `backend/src/modules/discovery/link-preview.ts`, `discovery.controller.ts`, `discovery.repository.ts`, `discovery.routes.ts`; `backend/src/platform/http/openapi.ts`; `tooling/vite/link-preview.ts`; `frontend/vite.config.ts`; `frontend/public/brand/share-card.png`; tests in `backend/test/discovery.test.mjs`
+- **Traceability**: SRS FR-STORE-005; SRS §"Public storefronts and shareable product/store URLs"; DEC-0016; DEC-0036; FR-0214
 
 ---
 
@@ -866,15 +1067,24 @@ This log records all approved product and architectural decisions for the Local 
 | DEC-0039 | Numbered Pages, Wider Desktop Layout, Clarity Themes, Collapsible Sidebar and Material Symbols Icons | Confirmed (lists beyond Updates, 4-column tiles, theme names, symbol choices and inlining Proposed; Studio sidebar Open) | 2026-12-28 |
 | DEC-0040 | Separate Admin Portal with Staff Sign-In, Authenticator-App MFA, Monitoring and Analytics | Confirmed (session values, refresh grace and page set Proposed; FR-ADM-004/006/009 Deferred) | 2026-12-29 |
 | DEC-0041 | Staff and Ambassador Accounts, Mandatory Activation and 8-Digit One-Time Codes | Confirmed (code lifetimes, limits and email fallback Proposed) | 2026-12-29 |
-| DEC-0042 | Account Codes over the WhatsApp Cloud API | Confirmed (storage, retention and defaults Proposed; Meta credentials Open) | 2026-12-29 |
+| DEC-0042 | Account Codes over the WhatsApp Cloud API | Confirmed (storage, retention and defaults Proposed; Meta credentials Open); template-only sending superseded by DEC-0052 | 2026-12-29 |
 | DEC-0043 | Google Sign-In through Firebase, with Account Linking and a First-Sign-Up Device Check | Confirmed (password removal on unverified links, refusals, config locations Proposed) | 2026-12-29 |
 | DEC-0044 | Light Glassmorphism and Transparent Borders in the Web App | Confirmed (tints and kept outlines Proposed; field-boundary contrast Open) | 2026-12-29 |
 | DEC-0045 | 95% Display Scale on Tablet and Desktop | Confirmed; supersedes DEC-0032 | 2026-12-29 |
 | DEC-0046 | Authenticator App Optional for Portal Sign-In (Password First) | Confirmed; supersedes DEC-0040 item 2 | 2026-12-29 |
 | DEC-0047 | Admin Portal Reachable Through the Local ngrok Tunnel | Confirmed (testing only) | 2026-12-29 |
 | DEC-0048 | Admin Portal Uses the SiMBBiZ Wordmark with an "Admin" Tag | Confirmed | 2026-12-29 |
-| DEC-0049 | Google Material Look for the Admin Portal, with Bright, Dark and Match-Device Modes | Confirmed (direction); font, icon style, colours, motion values and the Google-named wording Proposed | 2026-12-29 |
+| DEC-0049 | Google Material Look for the Admin Portal, with Bright, Dark and Match-Device Modes | Confirmed (direction); font, icon style, colours, motion values and the Google-named wording Proposed; narrow-page left edge superseded by DEC-0056 | 2026-12-29 |
 | DEC-0050 | Google Sans in the Web App, Pill Follow Buttons and a Tidier Explore Filter Panel | Confirmed | 2026-12-29 |
+| DEC-0051 | Forgot Password Starts with a Channel Choice; Email Coming Soon; WhatsApp Number Confirmed Before Sending | Confirmed (implementation choices Proposed; Meta credentials Open); item 2 superseded by DEC-0057 | 2026-12-29 |
+| DEC-0052 | WhatsApp Codes by Reply: the Person Messages SiMBBiZ First | Confirmed (implementation choices Proposed; return to templates Open) | 2026-12-29 |
+| DEC-0053 | Phone Numbers Entered as Country Code + Number | Confirmed (implementation choices Proposed; other phone fields and strict API format Open) | 2026-12-29 |
+| DEC-0054 | Deleting Accounts and Stores from the Admin Portal, Several at a Time | Confirmed (implementation choices Proposed; store deletion by admins and hard delete Open) | 2026-12-29 |
+| DEC-0055 | Bulk Delete on Every Portal List with Removable Items; Short Pages; Pinned Category Editor | Confirmed (implementation choices and the deletable-list set Proposed; demo data removal Open) | 2026-12-29 |
+| DEC-0056 | Platform Pages Centred in the Main Area | Confirmed; supersedes DEC-0049 item 7 for narrow pages | 2026-12-29 |
+| DEC-0057 | Account Emails and SMS through Brevo; Email Verification by Link and Number Match; Welcome Email | Confirmed (implementation choices Proposed; SMS credits, domain sender and production logo address Open); supersedes DEC-0051 item 2; card layout superseded by DEC-0058 | 2026-12-29 |
+| DEC-0058 | Email Layout without a Frame, Centred like the Auth Screens | Confirmed (sizes and spacing Proposed); supersedes the card of DEC-0057 item 3 | 2026-12-29 |
+| DEC-0059 | Link Previews for Shared Product and Store Links | Confirmed (implementation choices Proposed; production host Open) | 2026-12-29 |
 
 ---
 

@@ -509,3 +509,46 @@ dbTest('store delete needs the typed store name and removes its products', async
   assert.equal((await api('POST', '/api/v1/vendor/onboarding', { body: {} })).status, 401)
   assert.equal((await api('GET', '/api/v1/vendor/dashboard')).status, 401)
 })
+
+dbTest('admin bulk store delete: super admin only, sub-stores first, owner told (DEC-0054)', async () => {
+  await setSubstoresFlag(true)
+  try {
+    const { user, tokens } = await registerAndLogin()
+    const created = await onboard(tokens.access_token)
+    assert.equal(created.status, 201)
+    const main = created.body.main_store
+    await approveStore(main.id)
+    const sub = await api('POST', '/api/v1/vendor/stores', { token: tokens.access_token, body: { name: `Bulk Sub ${Date.now()}`, parent_id: main.id } })
+    assert.equal(sub.status, 201, JSON.stringify(sub.body))
+
+    const { user: adminUser } = await registerAndLogin()
+    await pool.query(`INSERT INTO user_roles (user_id, role_key) VALUES ($1, 'admin') ON CONFLICT DO NOTHING`, [adminUser.id])
+    const adminToken = await adminTokenFor(pool, TEST_JWT_SECRET, adminUser.id)
+    const { user: superUser } = await registerAndLogin()
+    await makeSuperAdmin(superUser.id)
+    const superToken = await adminTokenFor(pool, TEST_JWT_SECRET, superUser.id)
+    const remove = (token, body) => api('POST', '/api/v1/admin/stores/delete', { token, body })
+
+    assert.equal((await remove(adminToken, { ids: [main.id], reason: 'Fake store' })).status, 403)
+    assert.equal((await remove(superToken, { ids: [main.id] })).status, 400)
+
+    // A store with a live sub-store is skipped on its own...
+    const alone = await remove(superToken, { ids: [main.id], reason: 'Fake store' })
+    assert.equal(alone.status, 200, JSON.stringify(alone.body))
+    assert.deepEqual(alone.body.deleted, [])
+    assert.match(alone.body.skipped[0].reason, /sub-stores/)
+
+    // ...but goes when its sub-stores are chosen with it.
+    const both = await remove(superToken, { ids: [main.id, sub.body.id], reason: 'Fake store' })
+    assert.deepEqual([...both.body.deleted].sort(), [main.id, sub.body.id].sort())
+    const rows = await pool.query('SELECT deleted_at FROM stores WHERE id = ANY($1::uuid[])', [[main.id, sub.body.id]])
+    assert.ok(rows.rows.every((row) => row.deleted_at !== null))
+    assert.equal((await api('GET', `/api/v1/admin/stores/${main.id}`, { token: superToken })).status, 404)
+    assert.ok((await notificationTypes(user.id)).includes('store.deleted'))
+    const audit = await pool.query(`SELECT metadata FROM audit_log WHERE action = 'store.deleted' AND target_id = $1`, [main.id])
+    assert.equal(audit.rows[0].metadata.by, 'admin')
+    assert.equal(audit.rows[0].metadata.reason, 'Fake store')
+  } finally {
+    await setSubstoresFlag(false)
+  }
+})

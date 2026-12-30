@@ -293,7 +293,7 @@ dbTest('forgot/reset password flow resets credentials and revokes sessions', asy
       await new Promise((resolve) => setTimeout(resolve, 25))
       emailLine = lines
         .map((line) => { try { return JSON.parse(line) } catch { return null } })
-        .find((entry) => entry?.event === 'email_dev_only' && entry.to === email)
+        .find((entry) => entry?.event === 'email_dev_only' && entry.to === email && /password reset/i.test(entry.subject))
     }
   } finally {
     console.log = originalLog

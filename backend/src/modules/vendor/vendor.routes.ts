@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import { requireAdminAuth, requireAuth, requirePermission, type AuthzService } from '../../platform/authz/authz.ts'
 import { PERMISSIONS } from '../../platform/authz/permissions.ts'
+import { createRateLimiter } from '../../platform/http/rate-limit.ts'
 import type { VendorController } from './vendor.controller.ts'
 
 export interface VendorRouterDeps {
@@ -88,10 +89,13 @@ export function createVendorRouter(deps: VendorRouterDeps) {
     controller.deleteStore,
   )
 
-  // Platform administration of stores (DEC-0034). Status changes never delete.
+  // Platform administration of stores (DEC-0034). Status changes never delete;
+  // deleting is its own action (DEC-0054).
   const adminAuth = requireAdminAuth(authz)
   const adminGuard = requirePermission(authz, PERMISSIONS.adminStoresManage)
+  const deleteLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 30 })
   router.get('/admin/stores', adminAuth, adminGuard, controller.adminListStores)
+  router.post('/admin/stores/delete', adminAuth, adminGuard, deleteLimiter('store-delete'), controller.adminDeleteStores)
   router.get('/admin/stores/:id', adminAuth, adminGuard, controller.adminGetStore)
   router.patch('/admin/stores/:id', adminAuth, adminGuard, controller.adminUpdateStore)
 

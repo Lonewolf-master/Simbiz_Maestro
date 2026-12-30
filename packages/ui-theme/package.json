@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Shared SiMBBiZ design tokens (themes), theme registry, Material Symbols icons and the SiMBBiZ wordmark for the web app and the admin portal.",
+  "description": "Shared SiMBBiZ design tokens (themes), theme registry, Material Symbols icons, the SiMBBiZ wordmark and phone country codes for the web app and the admin portal.",
   "license": "UNLICENSED",
   "sideEffects": [
     "*.css"
@@ -13,7 +13,9 @@
     "./themes": "./src/themes.ts",
     "./icons": "./src/icons.tsx",
     "./wordmark": "./src/wordmark.tsx",
-    "./icons-outlined": "./src/icons-outlined.tsx"
+    "./icons-outlined": "./src/icons-outlined.tsx",
+    "./brand-icons": "./src/brand-icons.tsx",
+    "./phone": "./src/phone.ts"
   },
   "peerDependencies": {
     "react": "^19.0.0"

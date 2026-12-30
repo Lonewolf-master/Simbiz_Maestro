@@ -6,6 +6,7 @@
 import {
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type ButtonHTMLAttributes,
@@ -15,6 +16,8 @@ import {
   type TextareaHTMLAttributes,
 } from 'react'
 import { Icon, type IconName } from '@simbiz/ui-theme/icons-outlined'
+import { phoneCountry, phoneCountryOptions, splitInternational } from '@simbiz/ui-theme/phone'
+import { PAGE_SIZES } from './use-page-size.ts'
 import { errorMessage } from '../lib/api.ts'
 import { humanize } from '../lib/format.ts'
 
@@ -99,6 +102,66 @@ export function SelectField({ label, hint, error, children, ...select }: SelectH
         <select id={id} className="input input--select" aria-describedby={describedBy} aria-invalid={invalid || undefined} {...select}>
           {children}
         </select>
+      )}
+    </FieldShell>
+  )
+}
+
+/** A phone number as entered: the chosen country (ISO code) and the number typed after its code. */
+export interface PhoneValue {
+  country: string
+  number: string
+}
+
+/**
+ * Phone number with a country-code picker (DEC-0053): pick the code (Cameroon
+ * +237 first), then type only the number. A number typed or pasted with its
+ * own "+code" switches the picker to that country. Use toInternational() from
+ * @simbiz/ui-theme/phone to get +237671234567.
+ */
+export function PhoneField({ label, hint, error, value, onChange, required, autoFocus, disabled }: {
+  label: string
+  hint?: ReactNode
+  error?: string | null
+  value: PhoneValue
+  onChange: (value: PhoneValue) => void
+  required?: boolean
+  autoFocus?: boolean
+  disabled?: boolean
+}) {
+  const countries = useMemo(() => phoneCountryOptions(), [])
+  const country = phoneCountry(value.country)
+  const typeNumber = (text: string) => {
+    const split = splitInternational(text, value.country)
+    onChange(split === null ? { country: value.country, number: text } : { country: split.country, number: split.national })
+  }
+  return (
+    <FieldShell label={label} hint={hint} error={error ?? null}>
+      {({ id, describedBy, invalid }) => (
+        <div className="phone-field">
+          <span className={`input phone-field__country${invalid ? ' phone-field__country--invalid' : ''}`}>
+            <span aria-hidden="true">+{country.dial}</span>
+            <Icon name="chevron-down" size={18} />
+            <select aria-label="Country code" value={country.code} disabled={disabled} onChange={(event) => onChange({ country: event.target.value, number: value.number })}>
+              {countries.map((option) => <option key={option.code} value={option.code}>{option.name} (+{option.dial})</option>)}
+            </select>
+          </span>
+          <input
+            id={id}
+            className="input phone-field__number"
+            type="tel"
+            inputMode="tel"
+            autoComplete="tel"
+            placeholder={country.sample}
+            value={value.number}
+            required={required}
+            autoFocus={autoFocus}
+            disabled={disabled}
+            aria-describedby={describedBy}
+            aria-invalid={invalid || undefined}
+            onChange={(event) => typeNumber(event.target.value)}
+          />
+        </div>
       )}
     </FieldShell>
   )
@@ -287,11 +350,29 @@ export function Note({ tone = 'info', children, icon }: { tone?: 'info' | 'warni
 
 /* ---------- Pagination ---------- */
 
-export function Pager({ page, totalPages, total, onPage, noun = 'results' }: { page: number; totalPages: number; total: number; onPage: (page: number) => void; noun?: string }) {
+export function Pager({ page, totalPages, total, onPage, noun = 'results', pageSize, onPageSize }: {
+  page: number
+  totalPages: number
+  total: number
+  onPage: (page: number) => void
+  noun?: string
+  /** With onPageSize, shows a "per page" choice (DEC-0055). */
+  pageSize?: number
+  onPageSize?: (size: number) => void
+}) {
+  const sizeId = useId()
   if (total === 0) return null
   return (
     <nav className="pager" aria-label="Pages">
       <span className="pager__info">{total.toLocaleString()} {noun} · page {page} of {Math.max(1, totalPages)}</span>
+      {pageSize !== undefined && onPageSize !== undefined && (
+        <span className="pager__size">
+          <label htmlFor={sizeId}>Per page</label>
+          <select id={sizeId} className="input input--select input--sm" value={pageSize} onChange={(event) => { onPageSize(Number(event.target.value)); onPage(1) }}>
+            {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
+          </select>
+        </span>
+      )}
       <div className="pager__buttons">
         <IconButton icon="chevron-left" label="Previous page" disabled={page <= 1} onClick={() => onPage(page - 1)} />
         <IconButton icon="chevron-right" label="Next page" disabled={page >= totalPages} onClick={() => onPage(page + 1)} />

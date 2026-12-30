@@ -502,8 +502,11 @@ dbTest('only the Super Admin creates staff; the account activates with the email
   assert.deepEqual(created.body.staff.roles, ['ambassador'])
   assert.equal(created.body.activation.status, 'sent')
   assert.ok(created.body.activation.destination.includes('•••'))
-  assert.equal(email.sent.length, 1)
-  assert.equal(email.sent[0].to, newEmail)
+  // Registering the two admins above also sent them welcome emails (DEC-0057).
+  const toNew = email.sent.filter((message) => message.to === newEmail)
+  assert.equal(toNew.length, 1)
+  assert.equal(email.sent.at(-1).to, newEmail)
+  assert.match(toNew[0].html, /SiMBBiZ/, 'the activation email has an HTML part')
   const code = email.lastCode()
   assert.match(code, /^\d{8}$/)
   const stored = await pool.query(`SELECT code_hash FROM one_time_codes WHERE user_id = $1`, [created.body.staff.id])
@@ -585,11 +588,18 @@ dbTest('forgot password: 8-digit code, single use, attempt limit, no account dis
   const email = captureEmail()
   const { api } = await startApp({ email })
   const account = await register(api)
+  // The welcome email (DEC-0057) arrives first; start from an empty inbox.
+  await waitFor(() => email.sent.length === 1)
+  assert.match(email.sent[0].subject, /Welcome to SiMBBiZ/)
+  email.sent.length = 0
 
   const options = await api('GET', '/api/v1/auth/recovery-options')
-  assert.deepEqual(options.body.channels, { email: true, whatsapp: false })
-  const whatsapp = await api('POST', '/api/v1/auth/forgot-password', { body: { identifier: account.email, channel: 'whatsapp' } })
+  assert.deepEqual(options.body.channels, { email: true, sms: false, whatsapp: false })
+  const whatsapp = await api('POST', '/api/v1/auth/forgot-password', { body: { identifier: '+237 600 000 001', channel: 'whatsapp' } })
   assert.equal(whatsapp.status, 503)
+  // WhatsApp resets take a phone number only (DEC-0051).
+  const whatsappByEmail = await api('POST', '/api/v1/auth/forgot-password', { body: { identifier: account.email, channel: 'whatsapp' } })
+  assert.equal(whatsappByEmail.status, 400)
 
   const unknown = await api('POST', '/api/v1/auth/forgot-password', { body: { identifier: uniqueEmail('ghost') } })
   const known = await api('POST', '/api/v1/auth/forgot-password', { body: { identifier: account.email } })
