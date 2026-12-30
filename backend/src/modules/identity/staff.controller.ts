@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express'
+import type { DeliveryContextFor } from '../../platform/http/delivery-context.ts'
 import type { EmailSender } from '../../platform/messaging/email.ts'
 import { sendApiError } from '../../platform/http/errors.ts'
 import { maskEmail } from '../../platform/security/codes.ts'
@@ -25,6 +26,7 @@ export interface StaffControllerDeps {
   staff: StaffRepository
   codes: OneTimeCodeService
   email: EmailSender
+  deliveryContext: DeliveryContextFor
 }
 
 function isManageableRole(value: unknown): value is ManageableRole {
@@ -57,7 +59,7 @@ function pageParams(request: Request) {
 }
 
 export function createStaffController(deps: StaffControllerDeps) {
-  const { repository, security, staff, codes, email } = deps
+  const { repository, security, staff, codes, email, deliveryContext } = deps
 
   async function loadTarget(request: Request, response: Response): Promise<StaffRow | null> {
     const id = String(request.params.id ?? '')
@@ -167,6 +169,8 @@ export function createStaffController(deps: StaffControllerDeps) {
           recipient: { id: userId, email: address, phone: phone ?? null, display_name: displayName },
           purpose: 'account_activation',
           channel: 'email',
+          // Ambassadors activate in the web app; staff in the admin portal.
+          context: await deliveryContext(request, body.role === 'ambassador' ? 'web' : 'admin'),
           createdBy: actorId,
           ...meta(request),
         })
@@ -209,6 +213,7 @@ export function createStaffController(deps: StaffControllerDeps) {
         recipient: { id: target.id, email: target.email, phone: target.phone, display_name: target.display_name },
         purpose: 'account_activation',
         channel: 'email',
+        context: await deliveryContext(request, target.roles.includes('ambassador') && target.roles.length === 1 ? 'web' : 'admin'),
         createdBy: request.auth?.userId ?? null,
         ...meta(request),
       })

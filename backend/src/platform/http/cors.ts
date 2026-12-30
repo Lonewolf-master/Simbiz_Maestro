@@ -9,6 +9,7 @@ const ALLOWED_REQUEST_HEADERS = [
   'Content-Type',
   'X-Request-Id',
   'X-Session-Token',
+  'X-Time-Zone',
   'ngrok-skip-browser-warning',
 ].join(', ')
 const ALLOWED_METHODS = 'GET, POST, PUT, PATCH, DELETE'

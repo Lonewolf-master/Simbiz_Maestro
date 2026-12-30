@@ -195,6 +195,38 @@ textarea.field__control {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 20%, transparent);
 }
 
+/* Phone number with a country-code picker (DEC-0053). The native select
+   covers the "+237" chip, so the system picker opens on tap. */
+.phone-field {
+  display: flex;
+  gap: 0.5rem;
+}
+.phone-field__country {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  width: auto;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.phone-field__country select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.phone-field__country:focus-within {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 20%, transparent);
+}
+.phone-field__number {
+  flex: 1;
+  min-width: 0;
+}
+
 .field__hint {
   font-size: var(--text-xs);
   color: var(--color-text-muted);

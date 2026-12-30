@@ -43,6 +43,21 @@ const TUNNEL_HEADERS: Record<string, string> = /\.ngrok(-free)?\.(app|dev|io)$/i
 )
   ? { 'ngrok-skip-browser-warning': 'true' }
   : {}
+
+/**
+ * The device's time zone, so account emails come bright by day and dark by
+ * night where the person is (DEC-0057).
+ */
+function timeZoneHeader(): Record<string, string> {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    return typeof zone === 'string' && zone !== '' ? { 'X-Time-Zone': zone } : {}
+  } catch {
+    return {}
+  }
+}
+
+const CLIENT_HEADERS: Record<string, string> = { ...TUNNEL_HEADERS, ...timeZoneHeader() }
 const REFRESH_TOKEN_KEY = 'lgp_refresh'
 
 /** Backend error envelope: { error: { code, message, requestId? } } */
@@ -148,7 +163,7 @@ async function parseError(response: Response): Promise<ApiError> {
 async function rawRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetchOrThrow(`${API_BASE}${path}`, {
     ...init,
-    headers: { 'Content-Type': 'application/json', ...TUNNEL_HEADERS, ...init?.headers },
+    headers: { 'Content-Type': 'application/json', ...CLIENT_HEADERS, ...init?.headers },
   })
   if (!response.ok) throw await parseError(response)
   if (response.status === 204) return undefined as T
@@ -203,7 +218,7 @@ export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): 
       ...rest,
       headers: {
         'Content-Type': 'application/json',
-        ...TUNNEL_HEADERS,
+        ...CLIENT_HEADERS,
         ...(accessToken !== null && auth ? { Authorization: `Bearer ${accessToken}` } : {}),
         ...headers,
       },

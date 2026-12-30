@@ -15,6 +15,7 @@ import { Navigate, useLocation } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { apiGet, apiPatch, apiPost, clearTokens, getStoredRefreshToken, onSessionExpired, refreshSession, storeTokens } from './api.ts'
 import type { TokenPair } from './api.ts'
+import { isVerificationRequired, type VerificationRequired } from './email-verification.ts'
 import { LoadingBlock } from '../components/Feedback.tsx'
 import {
   AuthContext,
@@ -86,25 +87,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const login = useCallback(async (identifier: string, password: string) => {
-    const result = await apiPost<AuthResponse>('/auth/login', { identifier, password }, { auth: false })
+    const result = await apiPost<AuthResponse | VerificationRequired>('/auth/login', { identifier, password }, { auth: false })
+    // Email not confirmed yet (DEC-0057): the screen shows the number.
+    if (isVerificationRequired(result)) return result.verification
     storeTokens(result.tokens)
     const me = await fetchMe()
     setUser(me)
     setStatus('authenticated')
+    return null
   }, [])
 
   const register = useCallback(async (input: RegisterInput) => {
-    const result = await apiPost<AuthResponse>('/auth/register', {
+    const result = await apiPost<AuthResponse | VerificationRequired>('/auth/register', {
       email: input.email,
       password: input.password,
       display_name: input.display_name,
       ...(input.phone ? { phone: input.phone } : {}),
       ...(input.locale ? { locale: input.locale } : {}),
     }, { auth: false })
+    if (isVerificationRequired(result)) return result.verification
     storeTokens(result.tokens)
     const me = await fetchMe()
     setUser(me)
     setStatus('authenticated')
+    return null
   }, [])
 
   const queryClient = useQueryClient()

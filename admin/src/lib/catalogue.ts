@@ -1,6 +1,7 @@
 /** Category taxonomy (TP-0501; permission admin.catalogue_manage). */
 
 import { api } from './api.ts'
+import type { BulkDeleteResult } from './endpoints.ts'
 
 export type Names = Record<string, string | undefined> & { en?: string; fr?: string }
 
@@ -78,3 +79,7 @@ export const updateAttribute = (categoryId: string, attributeId: string, input: 
   api<AttributeDefinition>(`${path(categoryId)}/attributes/${encodeURIComponent(attributeId)}`, { method: 'PATCH', body: input })
 export const deleteAttribute = (categoryId: string, attributeId: string) =>
   api<{ id: string; deleted: boolean }>(`${path(categoryId)}/attributes/${encodeURIComponent(attributeId)}`, { method: 'DELETE' })
+
+/** Deletes several categories (DEC-0055); used ones and parents of kept subcategories are skipped. */
+export const deleteCategories = (ids: string[], reason: string) =>
+  api<BulkDeleteResult>('/admin/categories/delete', { method: 'POST', body: { ids, reason } })

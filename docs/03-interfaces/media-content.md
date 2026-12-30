@@ -248,7 +248,7 @@ async function uploadLargeFile(file: File, presigned: PresignedUrlResponse) {
 | **card** | 400×300 (4:3) | WebP | 80 | Product grid cards, category pages |
 | **detail** | 800×600 (4:3) | WebP | 85 | Product detail gallery |
 | **full** | 1600×1200 (4:3) | WebP | 90 | Zoom/view full size |
-| **og:image** | 1200×630 (1.91:1) | WebP | 85 | Social sharing preview |
+| **og:image** | 1200×630 (1.91:1) | WebP (implemented as JPEG, `q_auto:good`: WhatsApp does not show WebP previews reliably; DEC-0059) | 85 | Social sharing preview |
 | **store_logo** | 200×200 (1:1) | WebP/PNG | 90 | Store header, vendor profile |
 | **store_banner** | 1200×400 (3:1) | WebP | 85 | Store page header |
 | **avatar** | 128×128 (1:1) | WebP | 85 | User profile, reviews, inquiries |

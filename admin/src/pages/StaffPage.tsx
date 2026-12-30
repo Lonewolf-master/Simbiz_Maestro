@@ -1,14 +1,20 @@
 import { useState, type FormEvent } from 'react'
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '../lib/api.ts'
-import { changeStaffRole, createStaff, listStaff, resendActivation, resetStaffMfa, type StaffRow } from '../lib/endpoints.ts'
+import { changeStaffRole, createStaff, deleteUsers, listStaff, resendActivation, resetStaffMfa, type StaffRow } from '../lib/endpoints.ts'
 import { formatDate, formatRelative, humanize } from '../lib/format.ts'
 import { useStaff } from '../lib/session.ts'
-import { Badge, Button, Card, Dialog, Empty, ErrorNote, FilterSelect, Loading, Note, PageHeader, Pager, SearchBox, SelectField, StatusBadge, TextField, Toolbar } from '../components/ui.tsx'
+import { DEFAULT_PHONE_COUNTRY, isPhoneComplete, phoneLengthMessage, toInternational } from '@simbiz/ui-theme/phone'
+import { Badge, Button, Card, Dialog, Empty, ErrorNote, FilterSelect, Loading, Note, PageHeader, Pager, PhoneField, SearchBox, SelectField, StatusBadge, TextField, Toolbar, type PhoneValue } from '../components/ui.tsx'
+import { usePageSize } from '../components/use-page-size.ts'
 import { useToast } from '../components/toast-context.ts'
+import { BulkDeleteDialog, SelectAllCell, SelectionBar, SelectRowCell, type BulkItem } from '../components/BulkDelete.tsx'
+import { useRowSelection } from '../components/use-row-selection.ts'
 import { useDebounced } from './use-debounced.ts'
 
 type Pending = { kind: 'mfa' | 'revoke'; staff: StaffRow; role?: 'admin' | 'ambassador' } | null
+
+const NOUN = { one: 'staff account', many: 'staff accounts' }
 
 export default function StaffPage() {
   const me = useStaff()
@@ -19,12 +25,13 @@ export default function StaffPage() {
   const [role, setRole] = useState('')
   const [status, setStatus] = useState('')
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = usePageSize()
   const [registerOpen, setRegisterOpen] = useState(false)
   const [pending, setPending] = useState<Pending>(null)
 
   const query = useQuery({
-    queryKey: ['staff', { q, role, status, page }],
-    queryFn: () => listStaff({ q, role, status, page }),
+    queryKey: ['staff', { q, role, status, page, pageSize }],
+    queryFn: () => listStaff({ q, role, status, page, limit: pageSize }),
     placeholderData: keepPreviousData,
   })
   const refresh = () => {
@@ -59,11 +66,21 @@ export default function StaffPage() {
 
   const emailAvailable = query.data?.email_delivery_available ?? true
 
+  // Bulk delete (DEC-0055): press and hold a staff member, or use "Select".
+  // Never yourself or a Super Admin.
+  const items = query.data?.items ?? []
+  const deletable = (id: string) => {
+    const row = items.find((item) => item.id === id)
+    return row !== undefined && row.id !== me.id && !row.roles.includes('super_admin')
+  }
+  const selection = useRowSelection(items.map((row) => row.id), deletable)
+  const [deleting, setDeleting] = useState<BulkItem[] | null>(null)
+
   return (
     <div className="page">
       <PageHeader
         title="Staff"
-        description="Admins use this portal; ambassadors use the web app. Only you, the Super Admin, can add staff or change their roles."
+        description="Admins use this portal; ambassadors use the web app. Only you, the Super Admin, can add staff, change their roles or delete them (press and hold to select)."
         actions={<Button variant="primary" icon="plus" onClick={() => setRegisterOpen(true)} disabled={!emailAvailable}>Register staff</Button>}
       />
       {!emailAvailable && (
@@ -73,7 +90,15 @@ export default function StaffPage() {
         <SearchBox label="Search staff" placeholder="Name or email" value={search} onChange={(value) => { setSearch(value); setPage(1) }} />
         <FilterSelect label="Role" value={role} onChange={(value) => { setRole(value); setPage(1) }} options={[{ value: '', label: 'All roles' }, { value: 'super_admin', label: 'Super Admins' }, { value: 'admin', label: 'Admins' }, { value: 'ambassador', label: 'Ambassadors' }]} />
         <FilterSelect label="Status" value={status} onChange={(value) => { setStatus(value); setPage(1) }} options={[{ value: '', label: 'All statuses' }, { value: 'pending_activation', label: 'Not activated' }, { value: 'active', label: 'Active' }, { value: 'suspended', label: 'Suspended' }]} />
+        {!selection.active && items.some((row) => deletable(row.id)) && (
+          <Button size="sm" variant="ghost" icon="check" className="toolbar__end" onClick={() => selection.start()} title="Or press and hold a staff member">Select</Button>
+        )}
       </Toolbar>
+      <SelectionBar
+        selection={selection}
+        noun={NOUN}
+        onDelete={() => setDeleting(items.filter((row) => selection.selected.includes(row.id)).map((row) => ({ id: row.id, name: row.display_name })))}
+      />
 
       <Card padded={false}>
         {query.isError ? (
@@ -84,9 +109,10 @@ export default function StaffPage() {
           <Empty icon="shield-check" title="No staff match" />
         ) : (
           <div className="table-wrap">
-            <table className="table table--rows">
+            <table className="table table--rows table--selectable">
               <thead>
                 <tr>
+                  {selection.active && <SelectAllCell selection={selection} noun={NOUN.many} />}
                   <th scope="col">Staff member</th>
                   <th scope="col">Status</th>
                   <th scope="col">Roles</th>
@@ -99,7 +125,8 @@ export default function StaffPage() {
                 {query.data.items.map((row) => {
                   const protectedRow = row.id === me.id || row.roles.includes('super_admin')
                   return (
-                    <tr key={row.id}>
+                    <tr key={row.id} {...selection.rowProps(row.id)}>
+                      {selection.active && <SelectRowCell selection={selection} id={row.id} name={row.display_name} />}
                       <th scope="row">
                         <span className="cell-title">{row.display_name}{row.id === me.id && <span className="muted small"> (you)</span>}</span>
                         <span className="cell-sub">{row.email}</span>
@@ -115,7 +142,7 @@ export default function StaffPage() {
                       <td>{formatRelative(row.last_login_at)}</td>
                       <td className="actions-cell">
                         {!protectedRow && (
-                          <span className="row-actions">
+                          <span className="row-actions" hidden={selection.active}>
                             {row.status === 'pending_activation' && (
                               <Button size="sm" icon="send" busy={resend.isPending && resend.variables === row.id} onClick={() => resend.mutate(row.id)} disabled={!emailAvailable}>Resend code</Button>
                             )}
@@ -140,10 +167,24 @@ export default function StaffPage() {
             </table>
           </div>
         )}
-        {query.data !== undefined && <Pager page={page} totalPages={query.data.total_pages} total={query.data.total} noun="staff" onPage={setPage} />}
+        {query.data !== undefined && <Pager page={page} totalPages={query.data.total_pages} total={query.data.total} noun="staff" onPage={setPage} pageSize={pageSize} onPageSize={setPageSize} />}
       </Card>
 
       <RegisterDialog open={registerOpen} onClose={() => setRegisterOpen(false)} onCreated={refresh} />
+      <BulkDeleteDialog
+        open={deleting !== null}
+        items={deleting ?? []}
+        noun={NOUN}
+        warning={<>Their accounts are deleted: they can no longer sign in to the portal or the web app, and their email can be used again. This cannot be undone from the portal.</>}
+        reasonHint="Kept in the audit log."
+        run={deleteUsers}
+        onClose={() => setDeleting(null)}
+        onDone={() => {
+          selection.stop()
+          refresh()
+          void client.invalidateQueries({ queryKey: ['users'] })
+        }}
+      />
 
       <Dialog
         open={pending !== null}
@@ -176,11 +217,12 @@ export default function StaffPage() {
 function RegisterDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: () => void }) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
-  const [phone, setPhone] = useState('')
+  const [phone, setPhone] = useState<PhoneValue>({ country: DEFAULT_PHONE_COUNTRY, number: '' })
+  const [phoneError, setPhoneError] = useState<string | null>(null)
   const [role, setRole] = useState<'admin' | 'ambassador'>('admin')
   const [done, setDone] = useState<string | null>(null)
   const mutation = useMutation({
-    mutationFn: () => createStaff({ display_name: name.trim(), email: email.trim(), role, ...(phone.trim() !== '' ? { phone: phone.trim() } : {}) }),
+    mutationFn: () => createStaff({ display_name: name.trim(), email: email.trim(), role, ...(phone.number.trim() !== '' ? { phone: toInternational(phone.country, phone.number) } : {}) }),
     onSuccess: (result) => {
       setDone(result.message)
       onCreated()
@@ -190,7 +232,8 @@ function RegisterDialog({ open, onClose, onCreated }: { open: boolean; onClose: 
   const close = () => {
     setName('')
     setEmail('')
-    setPhone('')
+    setPhone({ country: DEFAULT_PHONE_COUNTRY, number: '' })
+    setPhoneError(null)
     setRole('admin')
     setDone(null)
     mutation.reset()
@@ -199,6 +242,10 @@ function RegisterDialog({ open, onClose, onCreated }: { open: boolean; onClose: 
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
+    if (phone.number.trim() !== '' && !isPhoneComplete(phone.country, phone.number)) {
+      setPhoneError(phoneLengthMessage(phone.country))
+      return
+    }
     mutation.mutate()
   }
 
@@ -214,7 +261,7 @@ function RegisterDialog({ open, onClose, onCreated }: { open: boolean; onClose: 
         <form className="stack" onSubmit={submit}>
           <TextField label="Full name" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} required autoFocus />
           <TextField label="Work email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required hint="The activation code is sent here. They must use it within 24 hours to set their own password." />
-          <TextField label="Phone (optional)" type="tel" value={phone} placeholder="+237 6XX XXX XXX" onChange={(event) => setPhone(event.target.value)} hint="International format. Lets them receive reset codes on WhatsApp when that is set up." />
+          <PhoneField label="Phone (optional)" value={phone} error={phoneError} onChange={(next) => { setPhone(next); setPhoneError(null) }} hint="Pick the country code, then type the number. Lets them receive reset codes on WhatsApp." />
           <SelectField label="Role" value={role} onChange={(event) => setRole(event.target.value as 'admin' | 'ambassador')} hint={role === 'admin' ? 'Can use this portal: analytics, accounts, moderation, stores and the audit log.' : 'Uses the web app with every user feature except opening a vendor account. Ambassador tools are coming soon.'}>
             <option value="admin">Admin</option>
             <option value="ambassador">Ambassador</option>

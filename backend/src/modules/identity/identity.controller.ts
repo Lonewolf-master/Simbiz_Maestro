@@ -8,7 +8,7 @@ import {
   generateOpaqueToken,
   sha256Hex,
 } from '../../platform/http/rate-limit.ts'
-import type { IdentityRepository } from './identity.repository.ts'
+import type { IdentityRepository, UserRecord } from './identity.repository.ts'
 import { keyedDigest } from '../../platform/security/codes.ts'
 import type { AuthOutcome, SecurityRepository } from './security.repository.ts'
 import {
@@ -47,6 +47,14 @@ export interface IdentityControllerDeps {
   security?: SecurityRepository
   /** Keys the identifier digest stored with failed sign-ins. */
   pepper?: string
+  /** Email verification and the welcome email (DEC-0057). */
+  verification?: {
+    required(): boolean
+    start(request: Request, response: Response, user: UserRecord, httpStatus?: 201 | 202): Promise<void>
+    welcome(request: Request, user: UserRecord, kind: 'member' | 'staff'): Promise<void>
+  }
+  /** "Your password was changed" by email (and SMS when on); best effort. */
+  onPasswordChanged?: (request: Request, userId: string, how: 'reset' | 'changed') => void
 }
 
 function requestMeta(request: Request) {
@@ -66,7 +74,7 @@ function isUniqueViolation(error: unknown, constraint: string): boolean {
 }
 
 export function createIdentityController(deps: IdentityControllerDeps) {
-  const { repository, authz, jwtSecret, config, security, pepper } = deps
+  const { repository, authz, jwtSecret, config, security, pepper, verification, onPasswordChanged } = deps
 
   async function recordSignIn(request: Request, outcome: AuthOutcome, userId: string | null, reason?: string, identifier?: string) {
     if (security === undefined) return
@@ -176,6 +184,8 @@ export function createIdentityController(deps: IdentityControllerDeps) {
       }
 
       const passwordHash = await hashPassword(body.password as string)
+      // New email-and-password accounts confirm their email first (DEC-0057).
+      const mustVerify = verification?.required() === true
       let userId: string
       try {
         userId = await repository.createAccount({
@@ -184,6 +194,7 @@ export function createIdentityController(deps: IdentityControllerDeps) {
           displayName,
           locale: locale as Locale,
           passwordHash,
+          requireEmailVerification: mustVerify,
         })
       } catch (error) {
         if (isUniqueViolation(error, 'users_email_unique')) {
@@ -202,10 +213,20 @@ export function createIdentityController(deps: IdentityControllerDeps) {
         action: 'user.registered',
         targetType: 'user',
         targetId: userId,
+        ...(mustVerify ? { metadata: { email_verification: 'required' } } : {}),
       })
 
+      if (mustVerify && verification !== undefined) {
+        const created = await repository.findUserById(userId)
+        if (created !== null) {
+          await verification.start(request, response, created, 202)
+          return
+        }
+      }
       const result = await respondWithSession(response, userId, request)
-      if (result !== null) response.status(201).json(result.body)
+      if (result === null) return
+      response.status(201).json(result.body)
+      if (verification !== undefined) void verification.welcome(request, result.user, 'member')
     },
 
     async login(request: Request, response: Response) {
@@ -258,6 +279,14 @@ export function createIdentityController(deps: IdentityControllerDeps) {
       if (user.status !== 'active') {
         await recordSignIn(request, 'blocked', user.id, `status_${user.status}`, identifier)
         sendApiError(response, 403, 'ACCOUNT_INACTIVE', 'This account is not active.', request.requestId)
+        return
+      }
+
+      // Email not confirmed yet (DEC-0057): send a link and show the number.
+      if (credential.email_verification_required && verification?.required() === true) {
+        await repository.resetLoginFailures(user.id)
+        await recordSignIn(request, 'blocked', user.id, 'email_unverified', identifier)
+        await verification.start(request, response, user, 202)
         return
       }
 
@@ -520,6 +549,7 @@ export function createIdentityController(deps: IdentityControllerDeps) {
         targetId: auth.userId,
         metadata: { method: 'current_password' },
       })
+      onPasswordChanged?.(request, auth.userId, 'changed')
       const result = await respondWithSession(response, auth.userId, request)
       if (result !== null) response.status(200).json(result.body)
     },
@@ -700,6 +730,7 @@ export function createIdentityController(deps: IdentityControllerDeps) {
         targetType: 'user',
         targetId: user.id,
       })
+      onPasswordChanged?.(request, user.id, 'reset')
       response.status(200).json({ status: 'ok' })
     },
   }

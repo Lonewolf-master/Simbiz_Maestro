@@ -381,3 +381,34 @@ dbTest('owner delete soft-removes; provider destroy is best-effort', async () =>
   // Re-confirm of the same public_id still conflicts at DB level? The row is
   // soft-deleted; UNIQUE(provider, provider_public_id) still applies → 409.
 })
+
+dbTest('admin media list is paged with a total; bulk delete removes files (DEC-0055)', async () => {
+  const { user, tokens } = await registerAndLogin()
+  assert.ok(tokens.access_token)
+  const adminTok = await adminTokenFor(pool, TEST_JWT_SECRET, user.id)
+  const insert = async () => (await pool.query(
+    `INSERT INTO media_assets (provider, provider_public_id, secure_url, owner_user_id, kind, status)
+     VALUES ('cloudinary', $1, $2, $3, 'image', 'pending') RETURNING id`,
+    [`bulk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`, 'https://res.cloudinary.com/test/image/upload/bulk.jpg', user.id],
+  )).rows[0].id
+  const first = await insert()
+  const second = await insert()
+  assert.equal((await api('POST', '/api/v1/admin/media/delete', { token: adminTok, body: { ids: [first], reason: 'Spam upload' } })).status, 403)
+  await makeAdmin(user.id)
+
+  const page = await api('GET', '/api/v1/admin/media?status=pending&limit=1', { token: adminTok })
+  assert.equal(page.status, 200, JSON.stringify(page.body))
+  assert.equal(page.body.items.length, 1)
+  assert.ok(page.body.total >= 2)
+
+  const missing = '00000000-0000-4000-8000-000000000000'
+  const result = await api('POST', '/api/v1/admin/media/delete', { token: adminTok, body: { ids: [first, second, missing], reason: 'Spam upload' } })
+  assert.equal(result.status, 200, JSON.stringify(result.body))
+  assert.deepEqual([...result.body.deleted].sort(), [first, second].sort())
+  assert.deepEqual(result.body.skipped.map((item) => item.id), [missing])
+  const rows = await pool.query('SELECT status, deleted_at FROM media_assets WHERE id = ANY($1::uuid[])', [[first, second]])
+  assert.ok(rows.rows.every((row) => row.status === 'removed' && row.deleted_at !== null))
+  const audit = await pool.query(`SELECT metadata FROM audit_log WHERE action = 'media.deleted' AND target_id = $1`, [first])
+  assert.equal(audit.rows[0].metadata.by, 'admin')
+  assert.equal(audit.rows[0].metadata.reason, 'Spam upload')
+})

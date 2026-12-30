@@ -70,6 +70,8 @@ export interface MediaRepository {
   findMediaAssetById(id: string): Promise<MediaAssetRecord | null>
   listMediaAssetsByOwner(userId: string, options: MediaListOptions): Promise<MediaAssetRecord[]>
   listMediaAssetsForModeration(options: MediaListOptions): Promise<MediaAssetRecord[]>
+  /** How many live assets the moderation queue holds for a status (all when undefined). */
+  countMediaAssetsForModeration(status: MediaStatus | undefined): Promise<number>
   /** Returns true when the store exists, is live, and belongs to the user's vendor. */
   storeBelongsToUser(storeId: string, userId: string): Promise<boolean>
   /** Sets status + moderation_reason; returns the updated row or null. */
@@ -188,6 +190,15 @@ export function createMediaRepository(pool: Pick<Pool, 'query'>): MediaRepositor
         params,
       )
       return result.rows.map(toRecord)
+    },
+
+    async countMediaAssetsForModeration(status) {
+      const result = await pool.query<{ count: string }>(
+        `SELECT count(*)::text AS count FROM media_assets
+         WHERE deleted_at IS NULL${status === undefined ? '' : ' AND status = $1'}`,
+        status === undefined ? [] : [status],
+      )
+      return Number(result.rows[0]?.count ?? '0')
     },
 
     async storeBelongsToUser(storeId, userId) {

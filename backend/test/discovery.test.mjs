@@ -5,6 +5,7 @@ import { resolveTestDatabaseUrl as resolveDatabaseUrl } from './support/database
 import { createApp } from '../dist/app.js'
 import { loadConfig } from '../dist/platform/config/config.js'
 import { createDatabasePool } from '../dist/platform/database/pool.js'
+import { formatPrice, parsePreviewPath, previewImageUrl, productPreview, storePreview } from '../dist/modules/discovery/link-preview.js'
 
 const TEST_JWT_SECRET = 'discovery-test-jwt-secret'
 
@@ -627,4 +628,95 @@ dbTest('store products endpoint + collections + metrics', async () => {
   const allMetric = await metricRow(null)
   assert.ok(allMetric !== null, 'expected a daily_discovery_metrics row for uncategorized requests')
   assert.ok(Number(allMetric.no_result) >= 1, 'no-result search should increment no_result')
+})
+
+// ---------------------------------------------------------------------------
+// Link previews for shared links (DEC-0059).
+// ---------------------------------------------------------------------------
+
+dbTest('link preview: product photo, store cover fallback, public items only', async () => {
+  const { tokens } = await registerAndLogin()
+  const onboarded = await onboardVendor(tokens.access_token, {
+    business_name: `T7 Preview ${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    business_description: 'Handmade kitchenware from Douala',
+  })
+  const storeId = onboarded.main_store.id
+  const storeSlug = onboarded.main_store.slug
+  await activateVendorStore(onboarded.vendor.id, storeId)
+
+  const withPhoto = await createProduct(tokens.access_token, storeId, {
+    name: 'T7 Preview Woven Basket',
+    description: 'A large woven basket for the market & home <b>sturdy</b>',
+    price_minor_units: 15000,
+  })
+  assert.equal(withPhoto.status, 201, JSON.stringify(withPhoto.body))
+  await publishViaSql(withPhoto.body.id)
+  await linkMedia(withPhoto.body.id, await insertMediaAsset({ storeId }), { isPrimary: true })
+
+  const noPhoto = await createProduct(tokens.access_token, storeId, {
+    name: 'T7 Preview Clay Pot', price_minor_units: 4000, availability: 'out_of_stock',
+  })
+  await publishViaSql(noPhoto.body.id)
+  const draft = await createProduct(tokens.access_token, storeId, { name: 'T7 Preview Draft' })
+
+  // Product with its own photo: a 1200 × 630 JPEG card from Cloudinary.
+  const product = await api('GET', `/api/v1/link-preview?path=${encodeURIComponent(`/product/${withPhoto.body.slug}`)}`)
+  assert.equal(product.status, 200, JSON.stringify(product.body))
+  assert.equal(product.body.kind, 'product')
+  assert.equal(product.body.path, `/product/${withPhoto.body.slug}`)
+  assert.equal(product.body.title, 'T7 Preview Woven Basket')
+  assert.match(product.body.description, /^15 000 XAF · /)
+  assert.match(product.body.description, /A large woven basket/)
+  assert.match(product.body.image.url, /^https:\/\/res\.cloudinary\.com\/test\/image\/upload\/c_fill,g_auto,w_1200,h_630,b_white,q_auto:good,f_jpg\/t7-/)
+  assert.equal(product.body.image.width, 1200)
+  assert.equal(product.body.image.height, 630)
+  assert.match(product.headers.get('cache-control') ?? '', /public/)
+
+  // No store images yet: no image, so the web server uses the SiMBBiZ card.
+  const bare = await api('GET', `/api/v1/link-preview?path=/product/${noPhoto.body.slug}`)
+  assert.equal(bare.status, 200)
+  assert.equal(bare.body.image, null)
+  assert.match(bare.body.description, /Out of stock/)
+
+  // With a store cover, a product without a photo shows the cover.
+  const banner = await insertMediaAsset({ storeId })
+  await pool.query('UPDATE stores SET banner_media_id = $1 WHERE id = $2', [banner, storeId])
+  const covered = await api('GET', `/api/v1/link-preview?path=/product/${noPhoto.body.slug}`)
+  assert.equal(covered.body.image.width, 1200)
+
+  // The store itself: name, product count, cover.
+  const store = await api('GET', `/api/v1/link-preview?path=/store/${storeSlug}/`)
+  assert.equal(store.status, 200, JSON.stringify(store.body))
+  assert.equal(store.body.kind, 'store')
+  assert.equal(store.body.path, `/store/${storeSlug}`)
+  assert.match(store.body.description, /^2 products/)
+  assert.match(store.body.image.url, /w_1200,h_630/)
+
+  // Not public, unknown, or not a product/store page: 404, nothing revealed.
+  for (const path of [`/product/${draft.body.slug}`, '/product/no-such-thing', '/store/no-such-store', '/account', '/product/../admin', '']) {
+    const missing = await api('GET', `/api/v1/link-preview?path=${encodeURIComponent(path)}`)
+    assert.equal(missing.status, 404, `${path} → ${missing.status}`)
+  }
+  await pool.query(`UPDATE stores SET visibility = 'draft' WHERE id = $1`, [storeId])
+  const hidden = await api('GET', `/api/v1/link-preview?path=/store/${storeSlug}`)
+  assert.equal(hidden.status, 404)
+})
+
+test('link preview helpers: paths, Cloudinary cards, text length, store wording', () => {
+  assert.deepEqual(parsePreviewPath('/product/abc-1'), { kind: 'product', slug: 'abc-1' })
+  for (const bad of ['/product/a/b', '/product/%2e%2e', '/product/', '/vendor/x', 42, undefined]) assert.equal(parsePreviewPath(bad), null)
+  assert.deepEqual(previewImageUrl('https://example.org/a.jpg', 'wide'), { url: 'https://example.org/a.jpg', width: null, height: null })
+  assert.match(previewImageUrl('https://res.cloudinary.com/x/image/upload/v1/f/a.png', 'square').url, /upload\/c_fill,g_auto,w_600,h_600,b_white,q_auto:good,f_jpg\/v1\/f\/a\.png$/)
+  assert.equal(formatPrice(1999, 'USD'), '19.99 USD')
+  assert.equal(formatPrice(1500000, 'XAF'), '1 500 000 XAF')
+  const product = productPreview({
+    slug: 's', name: 'N', description: 'word '.repeat(80), price_minor_units: 1000, currency: 'XAF', availability: 'available',
+    store_name: 'Shop', store_logo_url: 'https://res.cloudinary.com/x/image/upload/logo.png', image_url: null, image_kind: null,
+  }, null)
+  assert.ok(product.description.length <= 181, `description is ${product.description.length} characters`)
+  assert.ok(product.description.endsWith('…'))
+  assert.equal(product.image.width, 600, 'the store logo stands in, as a square')
+  const store = storePreview({ slug: 'st', name: 'Ama Shop', description: null, is_main: true, city: 'Douala', area: null, country: 'CM', banner_url: null, logo_url: null, published_product_count: 1 })
+  assert.equal(store.description, '1 product · Douala, Cameroon — Browse Ama Shop on SiMBBiZ and contact the store directly.')
+  assert.equal(store.image, null)
 })

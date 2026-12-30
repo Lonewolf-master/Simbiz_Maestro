@@ -7,11 +7,13 @@ import {
   resolveActorUserId,
   type EventEmitter,
 } from '../../platform/events.ts'
+import { readBulkIds, readReason } from '../../platform/http/bulk.ts'
 import { sendApiError } from '../../platform/http/errors.ts'
 import type {
   NotificationInput,
 } from '../../platform/notifications.ts'
 import type {
+  AdminStoreItem,
   PublicStoreRecord,
   StoreRecord,
   StoreStatus,
@@ -1041,6 +1043,68 @@ export function createVendorController(deps: VendorControllerDeps) {
 
       const updated = await repository.findAdminStore(store.id)
       response.status(200).json(updated === null ? adminStoreView(store) : adminStoreView(updated))
+    },
+
+    /**
+     * POST /admin/stores/delete — deletes several stores at once (DEC-0054):
+     * { ids, reason }. Soft delete (DEC-0014), like a vendor deleting their
+     * own store: the store and its products leave every public surface. A
+     * store with live sub-stores is skipped unless those sub-stores are in the
+     * same request (they are removed first). Each owner is told why.
+     */
+    async adminDeleteStores(request: Request, response: Response) {
+      const auth = authOf(request)
+      if (auth === null) {
+        sendApiError(response, 401, 'UNAUTHORIZED', 'Authentication is required.', request.requestId)
+        return
+      }
+      const body = (request.body ?? {}) as Record<string, unknown>
+      const ids = readBulkIds(body)
+      if ('error' in ids) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', ids.error, request.requestId)
+        return
+      }
+      const reason = readReason(body)
+      if ('error' in reason) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', reason.error, request.requestId)
+        return
+      }
+      const skipped: { id: string; reason: string }[] = []
+      const found: AdminStoreItem[] = []
+      for (const id of ids.ids) {
+        const store = await repository.findAdminStore(id)
+        if (store === null) skipped.push({ id, reason: 'This store no longer exists.' })
+        else found.push(store)
+      }
+      // Sub-stores first, so a parent chosen with all its sub-stores can go too.
+      found.sort((a, b) => Number(b.parent_store_id !== null) - Number(a.parent_store_id !== null))
+      const deleted: string[] = []
+      let products = 0
+      for (const store of found) {
+        if ((await repository.countChildStores(store.id)) > 0) {
+          skipped.push({ id: store.id, reason: 'It has sub-stores. Select them too, or remove them first.' })
+          continue
+        }
+        const removed = await repository.softDeleteStore(store.id)
+        products += removed
+        deleted.push(store.id)
+        await repository.insertAudit({
+          actorUserId: auth.userId,
+          action: 'store.deleted',
+          targetType: 'store',
+          targetId: store.id,
+          metadata: { by: 'admin', reason: reason.reason, is_main: store.is_main, previous_status: store.status, previous_visibility: store.visibility, products_removed: removed },
+        })
+        await repository.notifyOwner({
+          userId: store.owner_user_id,
+          type: 'store.deleted',
+          title: { en: `${store.name} was removed`, fr: `${store.name} a été supprimée` },
+          body: { en: `SiMBBiZ removed this store and its products. Reason: ${reason.reason}`, fr: `SiMBBiZ a supprimé cette boutique et ses produits. Motif : ${reason.reason}` },
+          link: '/vendor',
+          dedupeSeed: `store_deleted:${store.id}`,
+        })
+      }
+      response.status(200).json({ deleted, skipped, products_removed: products })
     },
 
     async publicStore(request: Request, response: Response) {

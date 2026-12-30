@@ -49,6 +49,8 @@ export interface CredentialRecord {
   locked_until: Date | null
   email_verified: boolean
   phone_verified: boolean
+  /** New email-and-password accounts must confirm their email first (DEC-0057). */
+  email_verification_required: boolean
 }
 
 export interface RefreshSessionRecord {
@@ -89,6 +91,8 @@ export interface CreateAccountInput {
   displayName: string
   locale: Locale
   passwordHash: string
+  /** Ask for email verification before the first sign-in (DEC-0057). */
+  requireEmailVerification?: boolean
 }
 
 const USER_COLUMNS = `
@@ -104,6 +108,12 @@ const USER_FROM = `
 
 export interface IdentityRepository {
   findUserByIdentifier(identifier: string): Promise<UserRecord | null>
+  /**
+   * The one account whose stored phone has these digits (spacing and
+   * punctuation ignored). Null when none, or when more than one matches, so a
+   * code is never sent for an account the number does not single out.
+   */
+  findUserByPhoneDigits(digits: string): Promise<UserRecord | null>
   findUserById(userId: string): Promise<UserRecord | null>
   findCredential(userId: string): Promise<CredentialRecord | null>
   findProfile(userId: string): Promise<ProfileRecord | null>
@@ -210,6 +220,20 @@ export function createIdentityRepository(pool: Pick<Pool, 'query' | 'connect'>):
       return row === undefined ? null : mapUserRow(row)
     },
 
+    async findUserByPhoneDigits(digits) {
+      if (!/^\d{5,20}$/.test(digits)) return null
+      const result = await pool.query<Record<string, unknown>>(
+        `SELECT ${USER_COLUMNS} ${USER_FROM}
+         WHERE u.deleted_at IS NULL
+           AND u.phone IS NOT NULL
+           AND regexp_replace(u.phone, '[^0-9]', '', 'g') = $1
+         LIMIT 2`,
+        [digits],
+      )
+      const row = result.rows.length === 1 ? result.rows[0] : undefined
+      return row === undefined ? null : mapUserRow(row)
+    },
+
     async findUserById(userId) {
       const result = await pool.query<Record<string, unknown>>(
         `SELECT ${USER_COLUMNS} ${USER_FROM}
@@ -229,9 +253,10 @@ export function createIdentityRepository(pool: Pick<Pool, 'query' | 'connect'>):
         locked_until: Date | null
         email_verified: boolean
         phone_verified: boolean
+        email_verification_required: boolean
       }>(
         `SELECT user_id, password_hash, failed_login_attempts, locked_until,
-                email_verified, phone_verified
+                email_verified, phone_verified, email_verification_required
          FROM auth_credentials WHERE user_id = $1`,
         [userId],
       )
@@ -244,6 +269,7 @@ export function createIdentityRepository(pool: Pick<Pool, 'query' | 'connect'>):
         locked_until: row.locked_until,
         email_verified: row.email_verified,
         phone_verified: row.phone_verified,
+        email_verification_required: row.email_verification_required,
       }
     },
 
@@ -273,8 +299,8 @@ export function createIdentityRepository(pool: Pick<Pool, 'query' | 'connect'>):
 
         await client.query('INSERT INTO user_profiles (user_id) VALUES ($1)', [userId])
         await client.query(
-          'INSERT INTO auth_credentials (user_id, password_hash) VALUES ($1, $2)',
-          [userId, input.passwordHash],
+          'INSERT INTO auth_credentials (user_id, password_hash, email_verification_required) VALUES ($1, $2, $3)',
+          [userId, input.passwordHash, input.requireEmailVerification === true],
         )
         await client.query(
           `INSERT INTO user_roles (user_id, role_key, granted_by)

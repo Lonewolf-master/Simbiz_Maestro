@@ -343,6 +343,20 @@ export interface PublicStoreListRow extends PublicStoreSearchRow {
   area: string | null
 }
 
+/** What a shared store link shows in WhatsApp and other apps (link preview). */
+export interface StorePreviewRow {
+  slug: string
+  name: string
+  description: string | null
+  is_main: boolean
+  city: string | null
+  area: string | null
+  country: string | null
+  banner_url: string | null
+  logo_url: string | null
+  published_product_count: number
+}
+
 export interface DiscoveryRepository {
   /** Public product browse. Returns an empty page (never an error) when the
    * category/store slug does not resolve to a public entity. */
@@ -372,6 +386,9 @@ export interface DiscoveryRepository {
    * the allow-list for public `attr[...]` product filters (TP-0603). */
   listAllFilterableAttributeKeys(): Promise<string[]>
   getConfigValue(key: string): Promise<unknown>
+  /** A public store's name, place and images for its link preview, through the
+   * same gate as findPublicStoreBySlug (the caller applies feature.substores). */
+  findStorePreview(slug: string): Promise<StorePreviewRow | null>
   /** Fire-and-forget aggregate counter (date + category + counters only). */
   recordDiscoveryMetric(categoryId: string | null, noResult: boolean): Promise<void>
 }
@@ -614,6 +631,40 @@ export function createDiscoveryRepository(pool: Pick<Pool, 'query'>): DiscoveryR
       )
       const row = result.rows[0]
       return row === undefined ? null : mapStoreSummaryRow(row)
+    },
+
+    async findStorePreview(slug) {
+      const result = await pool.query<Record<string, unknown>>(
+        `SELECT s.slug, s.name, s.description, s.is_main, s.city, s.area, s.country,
+                banner.secure_url AS banner_url, logo.secure_url AS logo_url,
+                (SELECT count(*) FROM products p
+                  WHERE p.store_id = s.id AND p.status = 'published' AND p.deleted_at IS NULL) AS published_product_count
+         FROM stores s
+         JOIN vendors v ON v.id = s.vendor_id AND v.deleted_at IS NULL AND v.status = 'active'
+         LEFT JOIN media_assets banner
+           ON banner.id = s.banner_media_id AND banner.status = 'approved'
+          AND banner.deleted_at IS NULL AND banner.kind = 'image'
+         LEFT JOIN media_assets logo
+           ON logo.id = s.logo_media_id AND logo.status = 'approved'
+          AND logo.deleted_at IS NULL AND logo.kind = 'image'
+         WHERE s.slug = $1 AND s.deleted_at IS NULL AND s.status = 'active' AND s.visibility = 'published'
+         LIMIT 1`,
+        [slug],
+      )
+      const row = result.rows[0]
+      if (row === undefined) return null
+      return {
+        slug: String(row.slug),
+        name: String(row.name),
+        description: (row.description as string | null) ?? null,
+        is_main: Boolean(row.is_main),
+        city: (row.city as string | null) ?? null,
+        area: (row.area as string | null) ?? null,
+        country: (row.country as string | null) ?? null,
+        banner_url: (row.banner_url as string | null) ?? null,
+        logo_url: (row.logo_url as string | null) ?? null,
+        published_product_count: Number(row.published_product_count ?? 0),
+      }
     },
 
     async findPublicStoreBySlug(slug) {

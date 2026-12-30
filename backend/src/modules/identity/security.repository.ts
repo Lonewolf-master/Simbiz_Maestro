@@ -11,7 +11,7 @@ export type Surface = 'web' | 'admin'
 export type AuthMethod = 'password' | 'totp' | 'recovery_code' | 'google'
 export type AuthOutcome = 'success' | 'failure' | 'locked' | 'blocked'
 export type CodePurpose = 'account_activation' | 'password_reset'
-export type CodeChannel = 'email' | 'whatsapp'
+export type CodeChannel = 'email' | 'whatsapp' | 'sms'
 
 export interface AuthEventInput {
   userId?: string | null

@@ -47,13 +47,35 @@ export const changePassword = (current_password: string, new_password: string) =
 /* ---------- Recovery and activation (public) ---------- */
 
 export interface RecoveryOptions {
-  channels: { email: boolean; whatsapp: boolean }
+  channels: { email: boolean; sms: boolean; whatsapp: boolean }
+  /** 'reply': the person messages the business number first, then gets the code (DEC-0052). */
+  whatsapp_delivery?: 'reply' | 'template' | null
   code_length: number
 }
 
+/** Forgot-password answer: a code was sent, or (WhatsApp by reply) a message to send us first. */
+export interface ResetCodeAnswer {
+  status: 'ok' | 'awaiting_message'
+  message: string
+  code_length: number
+  expires_in_seconds: number
+  delivery?: 'reply'
+  request_id?: string
+  request_token?: string
+  business_number?: string
+  whatsapp_url?: string
+}
+
+export interface WhatsAppRequestStatus {
+  status: 'waiting' | 'answered' | 'expired' | 'replaced'
+  message: string
+}
+
 export const recoveryOptions = () => api<RecoveryOptions>('/auth/recovery-options', { auth: false })
-export const requestResetCode = (identifier: string, channel: 'email' | 'whatsapp') =>
-  api<{ status: 'ok'; message: string; code_length: number; expires_in_seconds: number }>('/auth/forgot-password', {
+export const watchWhatsAppRequest = (id: string, token: string) =>
+  api<WhatsAppRequestStatus>(`/auth/whatsapp-requests/${encodeURIComponent(id)}`, { auth: false, headers: { 'x-request-token': token } })
+export const requestResetCode = (identifier: string, channel: 'email' | 'sms' | 'whatsapp') =>
+  api<ResetCodeAnswer>('/auth/forgot-password', {
     method: 'POST',
     body: { identifier, channel },
     auth: false,
@@ -186,9 +208,20 @@ export interface SessionRow {
 export const listUsers = (params: { q?: string; status?: string; role?: string; sort?: string; page?: number; limit?: number }) =>
   api<Paged<UserRow>>(`/admin/users${qs(params)}`)
 export const getUser = (id: string) => api<UserDetail>(`/admin/users/${encodeURIComponent(id)}`)
-export const userActivity = (id: string, page = 1) => api<Paged<AuditEntry>>(`/admin/users/${encodeURIComponent(id)}/activity${qs({ page })}`)
-export const userSignIns = (id: string, page = 1) => api<Paged<AuthEvent>>(`/admin/users/${encodeURIComponent(id)}/sign-ins${qs({ page })}`)
+export const userActivity = (id: string, page = 1, limit?: number) => api<Paged<AuditEntry>>(`/admin/users/${encodeURIComponent(id)}/activity${qs({ page, limit })}`)
+export const userSignIns = (id: string, page = 1, limit?: number) => api<Paged<AuthEvent>>(`/admin/users/${encodeURIComponent(id)}/sign-ins${qs({ page, limit })}`)
 export const userSessions = (id: string) => api<{ items: SessionRow[] }>(`/admin/users/${encodeURIComponent(id)}/sessions`)
+/** What a bulk delete did (DEC-0054): the ids deleted, and the ones left alone with why. */
+export interface BulkDeleteResult {
+  deleted: string[]
+  skipped: { id: string; reason: string }[]
+  stores_removed?: number
+  products_removed?: number
+}
+
+export const deleteUsers = (ids: string[], reason: string) =>
+  api<BulkDeleteResult>('/admin/users/delete', { method: 'POST', body: { ids, reason } })
+
 export const suspendUser = (id: string, reason: string, days: number | null) =>
   api<{ status: 'suspended'; suspended_until: string | null }>(`/admin/users/${encodeURIComponent(id)}/suspend`, {
     method: 'POST',
@@ -213,7 +246,7 @@ export interface SecuritySummary {
 }
 
 export const fetchSecuritySummary = (days: number) => api<SecuritySummary>(`/admin/security/summary${qs({ days })}`)
-export const fetchSecurityEvents = (params: { outcome?: string; surface?: string; method?: string; page?: number }) =>
+export const fetchSecurityEvents = (params: { outcome?: string; surface?: string; method?: string; page?: number; limit?: number }) =>
   api<Paged<AuthEvent>>(`/admin/security/events${qs(params)}`)
 
 /* ---------- Audit ---------- */
@@ -226,6 +259,7 @@ export interface AuditFilters {
   from?: string
   to?: string
   page?: number
+  limit?: number
 }
 
 export const listAudit = (filters: AuditFilters) => api<Paged<AuditEntry>>(`/admin/audit${qs({ ...filters })}`)
@@ -258,7 +292,7 @@ export interface ReportRow {
   assigned_name: string | null
 }
 
-export const listReports = (params: { status?: string; target_type?: string; page?: number }) =>
+export const listReports = (params: { status?: string; target_type?: string; page?: number; limit?: number }) =>
   api<Paged<ReportRow> & { counts: Record<string, number> }>(`/admin/reports${qs(params)}`)
 export const updateReport = (id: string, body: { status: string; action: string; note?: string }) =>
   api<{ id: string; status: string; action: string; content_updated: boolean }>(`/admin/reports/${encodeURIComponent(id)}`, { method: 'PATCH', body })
@@ -298,7 +332,7 @@ export interface StaffRow {
   created_by: string | null
 }
 
-export const listStaff = (params: { q?: string; role?: string; status?: string; page?: number }) =>
+export const listStaff = (params: { q?: string; role?: string; status?: string; page?: number; limit?: number }) =>
   api<Paged<StaffRow> & { email_delivery_available: boolean }>(`/admin/staff${qs(params)}`)
 export const createStaff = (body: { email: string; display_name: string; role: 'admin' | 'ambassador'; phone?: string }) =>
   api<{ staff: StaffRow; activation: { status: string; destination?: string; expires_at?: string }; message: string }>('/admin/staff', { method: 'POST', body })
@@ -333,8 +367,10 @@ export interface AdminStore {
   follower_count: number
 }
 
-export const listStores = (params: { status?: string; visibility?: string; q?: string; page?: number }) =>
+export const listStores = (params: { status?: string; visibility?: string; q?: string; page?: number; limit?: number }) =>
   api<Paged<AdminStore>>(`/admin/stores${qs(params)}`)
+export const deleteStores = (ids: string[], reason: string) =>
+  api<BulkDeleteResult>('/admin/stores/delete', { method: 'POST', body: { ids, reason } })
 export const updateStore = (id: string, body: { status: 'active' | 'suspended' | 'closed'; reason?: string; duration_days?: number }) =>
   api<AdminStore>(`/admin/stores/${encodeURIComponent(id)}`, { method: 'PATCH', body })
 
@@ -358,6 +394,8 @@ export interface MediaAsset {
 }
 
 export const listMedia = (status: string, offset: number, limit: number) =>
-  api<{ items: MediaAsset[] }>(`/admin/media${qs({ status, offset, limit })}`)
+  api<{ items: MediaAsset[]; total: number }>(`/admin/media${qs({ status, offset, limit })}`)
+export const deleteMedia = (ids: string[], reason: string) =>
+  api<BulkDeleteResult>('/admin/media/delete', { method: 'POST', body: { ids, reason } })
 export const moderateMedia = (id: string, action: 'approve' | 'reject', reason?: string) =>
   api<unknown>(`/admin/media/${encodeURIComponent(id)}`, { method: 'PATCH', body: reason === undefined ? { action } : { action, reason } })

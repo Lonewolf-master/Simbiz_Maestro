@@ -23,7 +23,21 @@ export const API_BASE = '/api/v1'
 const TUNNEL_HEADERS: Record<string, string> = /\.ngrok(-free)?\.(app|dev|io)$/i.test(window.location.hostname)
   ? { 'ngrok-skip-browser-warning': 'true' }
   : {}
-const CLIENT_HEADER = { 'x-simbiz-admin': '1', ...TUNNEL_HEADERS }
+/**
+ * The device's time zone, so account emails come bright by day and dark by
+ * night where the person is (DEC-0057).
+ */
+function timeZoneHeader(): Record<string, string> {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone
+    return typeof zone === 'string' && zone !== '' ? { 'X-Time-Zone': zone } : {}
+  } catch {
+    return {}
+  }
+}
+
+/** Marks portal requests (emails then link to the portal) and carries the time zone. */
+const CLIENT_HEADER = { 'x-simbiz-admin': '1', ...TUNNEL_HEADERS, ...timeZoneHeader() }
 
 export class ApiError extends Error {
   readonly status: number
@@ -121,7 +135,7 @@ async function send(path: string, init: RequestInit & { json?: unknown } = {}): 
     cache: 'no-store',
     ...rest,
     headers: {
-      ...TUNNEL_HEADERS,
+      ...CLIENT_HEADER,
       ...(json !== undefined ? { 'Content-Type': 'application/json' } : {}),
       ...(accessToken !== null ? { Authorization: `Bearer ${accessToken}` } : {}),
       ...headers,
@@ -170,11 +184,12 @@ export interface RequestOptions {
   /** Public endpoints (sign-in steps, recovery) never attempt a refresh. */
   auth?: boolean
   signal?: AbortSignal
+  headers?: Record<string, string>
 }
 
 async function request(path: string, options: RequestOptions = {}): Promise<Response> {
-  const { method = 'GET', body, auth = true, signal } = options
-  const init: RequestInit & { json?: unknown } = { method, json: body, ...(signal !== undefined ? { signal } : {}) }
+  const { method = 'GET', body, auth = true, signal, headers } = options
+  const init: RequestInit & { json?: unknown } = { method, json: body, ...(signal !== undefined ? { signal } : {}), ...(headers !== undefined ? { headers } : {}) }
   if (auth && accessToken === null) await refreshSession()
   let response = await send(path, init)
   if (response.status === 401 && auth) {

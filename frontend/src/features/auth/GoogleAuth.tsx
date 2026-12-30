@@ -4,7 +4,7 @@
  * the other device opens to pick the matching number.
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ApiError } from '../../app/api.ts'
 import {
@@ -18,14 +18,8 @@ import {
   type GoogleSignedIn,
 } from '../../app/google.ts'
 import { Button } from '../../components/Button.tsx'
-import { AuthScreen } from './AuthScreen.tsx'
-
-const POLL_MS = 2000
-
-function errorText(error: unknown): string {
-  if (error instanceof ApiError || error instanceof Error) return error.message
-  return 'Something went wrong. Please try again.'
-}
+import { MatchResult, NumberMatchWait } from './NumberMatch.tsx'
+import { clock, errorText, useMatchWatch } from './number-match.ts'
 
 /** Google's standard multi-colour "G". */
 function GoogleMark() {
@@ -103,12 +97,11 @@ export function GoogleSignUpWaiting({ challenge, onSignedIn, onCancel }: {
   onSignedIn: (result: GoogleSignedIn) => Promise<void> | void
   onCancel: () => void
 }) {
-  const [state, setState] = useState<'pending' | 'finishing' | 'denied' | 'expired' | 'error'>('pending')
-  const [error, setError] = useState<string | null>(null)
   const [qr, setQr] = useState<string | null>(null)
-  const [secondsLeft, setSecondsLeft] = useState(challenge.expires_in_seconds)
-  const finishing = useRef(false)
   const link = `${window.location.origin}${challenge.confirm_path}`
+  const poll = useCallback((signal: AbortSignal) => googleChallengeStatus(challenge, signal), [challenge])
+  const finish = useCallback(async () => { await onSignedIn(await completeGoogleChallenge(challenge, false)) }, [challenge, onSignedIn])
+  const watch = useMatchWatch({ poll, finish, initialSeconds: challenge.expires_in_seconds })
 
   useEffect(() => {
     let cancelled = false
@@ -120,82 +113,41 @@ export function GoogleSignUpWaiting({ challenge, onSignedIn, onCancel }: {
     return () => { cancelled = true }
   }, [link])
 
-  useEffect(() => {
-    if (state !== 'pending') return
-    const controller = new AbortController()
-    const finish = async (skip: boolean) => {
-      if (finishing.current) return
-      finishing.current = true
-      setState('finishing')
-      try {
-        await onSignedIn(await completeGoogleChallenge(challenge, skip))
-      } catch (caught) {
-        finishing.current = false
-        setError(errorText(caught))
-        setState('error')
-      }
-    }
-    const timer = window.setInterval(() => {
-      googleChallengeStatus(challenge, controller.signal)
-        .then((result) => {
-          setSecondsLeft(result.expires_in_seconds)
-          if (result.status === 'approved') void finish(false)
-          else if (result.status === 'denied') setState('denied')
-          else if (result.status === 'expired') setState('expired')
-        })
-        .catch(() => { /* keep polling through brief network trouble */ })
-    }, POLL_MS)
-    return () => {
-      window.clearInterval(timer)
-      controller.abort()
-    }
-  }, [challenge, onSignedIn, state])
-
-  const skip = async () => {
-    if (finishing.current) return
-    finishing.current = true
-    setState('finishing')
-    try {
-      await onSignedIn(await completeGoogleChallenge(challenge, true))
-    } catch (caught) {
-      finishing.current = false
-      setError(errorText(caught))
-      setState('error')
-    }
-  }
-
-  if (state === 'denied' || state === 'expired' || state === 'error') {
+  if (watch.state === 'denied' || watch.state === 'expired' || watch.state === 'error') {
     return (
-      <AuthScreen
-        title={state === 'denied' ? 'Sign-up stopped' : state === 'expired' ? 'This request expired' : 'Something went wrong'}
-        subtitle={state === 'denied'
+      <MatchResult
+        title={watch.state === 'denied' ? 'Sign-up stopped' : watch.state === 'expired' ? 'This request expired' : 'Something went wrong'}
+        subtitle={watch.state === 'denied'
           ? 'The number picked on your other device did not match. Nothing was created.'
-          : state === 'expired' ? 'Nothing was created. Start again to sign up with Google.' : (error ?? 'Please try again.')}
+          : watch.state === 'expired' ? 'Nothing was created. Start again to sign up with Google.' : (watch.error ?? 'Please try again.')}
       >
         <Button size="lg" block onClick={onCancel}>Start again</Button>
-      </AuthScreen>
+      </MatchResult>
     )
   }
 
+  const finishing = watch.state === 'finishing'
   return (
-    <AuthScreen title="Confirm on your other device" subtitle={`Signing up as ${challenge.email}. This keeps someone else from creating an account with your Google account.`}>
-      <div className="google-wait">
-        <p className="google-wait__label">Your number</p>
-        <p className="google-wait__number" aria-live="polite">{challenge.number}</p>
-        <ol className="google-wait__steps">
-          <li>On a phone or computer where you use the same Google account, open the link below or scan the code.</li>
-          <li>Sign in with Google there and tap <strong>{challenge.number}</strong>.</li>
-        </ol>
-        {qr ? <img className="google-wait__qr" src={qr} width={192} height={192} alt="QR code for the confirmation link" /> : null}
-        <a className="google-wait__link" href={link} target="_blank" rel="noreferrer noopener">{link}</a>
-        <p className="small muted" role="status">
-          {state === 'finishing' ? 'Finishing…' : `Waiting for your other device · ${Math.floor(secondsLeft / 60)}:${String(secondsLeft % 60).padStart(2, '0')}`}
-        </p>
-        <Button variant="secondary" size="lg" block loading={state === 'finishing'} onClick={() => void skip()}>
-          I only have this device
-        </Button>
-        <Button variant="ghost" block disabled={state === 'finishing'} onClick={onCancel}>Cancel</Button>
-      </div>
-    </AuthScreen>
+    <NumberMatchWait
+      title="Confirm on your other device"
+      subtitle={`Signing up as ${challenge.email}. This keeps someone else from creating an account with your Google account.`}
+      number={challenge.number}
+      steps={[
+        'On a phone or computer where you use the same Google account, open the link below or scan the code.',
+        <>Sign in with Google there and tap <strong>{challenge.number}</strong>.</>,
+      ]}
+      status={finishing ? 'Finishing…' : `Waiting for your other device · ${clock(watch.secondsLeft)}`}
+      actions={(
+        <>
+          <Button variant="secondary" size="lg" block loading={finishing} onClick={() => void watch.run(async () => { await onSignedIn(await completeGoogleChallenge(challenge, true)) })}>
+            I only have this device
+          </Button>
+          <Button variant="ghost" block disabled={finishing} onClick={onCancel}>Cancel</Button>
+        </>
+      )}
+    >
+      {qr ? <img className="google-wait__qr" src={qr} width={192} height={192} alt="QR code for the confirmation link" /> : null}
+      <a className="google-wait__link" href={link} target="_blank" rel="noreferrer noopener">{link}</a>
+    </NumberMatchWait>
   )
 }

@@ -1,4 +1,5 @@
-import type { EmailSender } from '../../platform/messaging/email.ts'
+import type { DeliveryContext } from '../../platform/http/delivery-context.ts'
+import type { AccountMessages } from './account-messages.ts'
 import { digestsEqual, generateNumericCode, keyedDigest, maskEmail, maskPhone } from '../../platform/security/codes.ts'
 import type { CodeChannel, CodePurpose, SecurityRepository } from './security.repository.ts'
 
@@ -31,7 +32,13 @@ export const CODE_POLICIES: Record<CodePurpose, Policy> = {
 /** Sends a code over WhatsApp; wired in when the WhatsApp Cloud API is configured. */
 export interface CodeWhatsAppSender {
   readonly available: boolean
+  /** 'reply': a text reply after the person messages us (DEC-0052); 'template': an authentication template. */
+  readonly delivery: 'reply' | 'template'
   sendCode(input: { userId: string; phone: string; code: string; purpose: CodePurpose }): Promise<void>
+  /** A plain text reply inside the 24-hour window. */
+  sendText(input: { phone: string; text: string }): Promise<void>
+  /** The business number people message (digits), or null when unknown. */
+  businessNumber(): Promise<string | null>
 }
 
 export interface CodeRecipient {
@@ -55,56 +62,36 @@ export type VerifyResult =
 export interface OneTimeCodeServiceDeps {
   security: SecurityRepository
   pepper: string
-  email: EmailSender
+  /** Email and SMS (DEC-0057). */
+  messages: AccountMessages
   whatsapp?: CodeWhatsAppSender
 }
 
-function emailText(purpose: CodePurpose, code: string, name: string): { subject: string; text: string } {
-  if (purpose === 'account_activation') {
-    return {
-      subject: 'Activate your SiMBBiZ account',
-      text: [
-        `Hello ${name},`,
-        '',
-        'A SiMBBiZ account was created for you. To activate it, open the SiMBBiZ sign-in page, choose “Activate an account”, and enter this code with your email address. You will then choose your own password:',
-        '',
-        `    ${code}`,
-        '',
-        'The code expires in 24 hours and works once. Never share it: SiMBBiZ staff will never ask for it.',
-      ].join('\n'),
-    }
-  }
-  return {
-    subject: 'Your SiMBBiZ password reset code',
-    text: [
-      `Hello ${name},`,
-      '',
-      'Use this code to reset your SiMBBiZ password:',
-      '',
-      `    ${code}`,
-      '',
-      'The code expires in 10 minutes and works once. If you did not ask for it, ignore this email; your password stays the same.',
-    ].join('\n'),
-  }
-}
-
 export function createOneTimeCodeService(deps: OneTimeCodeServiceDeps) {
-  const { security, pepper, email, whatsapp } = deps
+  const { security, pepper, messages, whatsapp } = deps
 
   function channelAvailable(channel: CodeChannel, recipient: CodeRecipient): boolean {
-    if (channel === 'email') return email.available
+    if (channel === 'email') return messages.emailAvailable
+    if (channel === 'sms') return messages.smsAvailable && recipient.phone !== null
     return whatsapp?.available === true && recipient.phone !== null
   }
 
   return {
     channels() {
-      return { email: email.available, whatsapp: whatsapp?.available === true }
+      return { email: messages.emailAvailable, sms: messages.smsAvailable, whatsapp: whatsapp?.available === true }
+    },
+
+    /** The WhatsApp sender, when the channel is on. */
+    whatsapp(): CodeWhatsAppSender | null {
+      return whatsapp?.available === true ? whatsapp : null
     },
 
     async issue(input: {
       recipient: CodeRecipient
       purpose: CodePurpose
       channel: CodeChannel
+      /** The reader's time zone and app address, for the email (DEC-0057). */
+      context: DeliveryContext
       createdBy?: string | null
       ip?: string | undefined
       userAgent?: string | undefined
@@ -139,8 +126,9 @@ export function createOneTimeCodeService(deps: OneTimeCodeServiceDeps) {
 
       try {
         if (channel === 'email') {
-          const message = emailText(purpose, code, recipient.display_name)
-          await email.send({ to: recipient.email, ...message })
+          await messages.codeEmail(recipient, input.context, purpose, code)
+        } else if (channel === 'sms') {
+          await messages.codeSms(recipient.phone ?? '', purpose, code)
         } else {
           await whatsapp?.sendCode({ userId: recipient.id, phone: recipient.phone ?? '', code, purpose })
         }

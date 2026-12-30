@@ -8,11 +8,13 @@ the `vendors` table and role/permission grants, never a separate account type.
 
 | Method & path | Auth | Purpose |
 | --- | --- | --- |
-| `POST /api/v1/auth/register` | public, rate-limited | Create account (email + password, optional phone/display_name/locale) |
-| `POST /api/v1/auth/login` | public, rate-limited | Identifier = email **or** phone + password |
+| `POST /api/v1/auth/register` | public, rate-limited | Create account (email + password, optional phone/display_name/locale); 202 `verification_required` when email verification is on (DEC-0057) |
+| `POST /api/v1/auth/login` | public, rate-limited | Identifier = email **or** phone + password; 202 `verification_required` for an unconfirmed new account |
+| `GET /api/v1/auth/email-verifications/:id` | device token header | Watch an email check (sign-up screen) |
+| `POST /api/v1/auth/email-verifications/:id/{resend,choices,confirm,complete}` | token in body | Resend the link; the link page's numbers and pick; finish sign-in |
 | `POST /api/v1/auth/refresh` | public, rate-limited | Rotate refresh token; reuse revokes the session family |
 | `POST /api/v1/auth/logout` | public, rate-limited | Revoke a refresh session (idempotent) |
-| `POST /api/v1/auth/forgot-password` | public, rate-limited | Generic 200; issues a reset token (dev-only log delivery) |
+| `POST /api/v1/auth/forgot-password` | public, rate-limited | Generic answer; sends an 8-digit code by email, SMS or WhatsApp (DEC-0041, DEC-0057) |
 | `POST /api/v1/auth/reset-password` | public, rate-limited | Consume reset token, set new password, revoke all sessions |
 | `GET /api/v1/auth/me` | Bearer | Current user + permissions + vendor summary |
 | `PATCH /api/v1/users/me` | Bearer | Update display_name, locale, preferred_currency, privacy |
@@ -71,6 +73,12 @@ timing. Unknown user / wrong password / missing credential all return the same
 
 ## Password reset
 
+> **Current flow (DEC-0041, DEC-0051, DEC-0057):** 8-digit one-time codes
+> (`one-time-codes.ts`, `one_time_codes`) sent by email or SMS through Brevo
+> (`account-messages.ts`) or by WhatsApp; `reset-password/verify` exchanges a
+> code for a reset token. The paragraph below describes the original token
+> design, which the reset step still uses.
+
 `password_reset_tokens` (migration 0007) stores only SHA-256 hashes of opaque
 32-byte tokens, 30-minute TTL, single-use (`used_at`). `forgot-password` always
 returns `{status:'ok'}` (no enumeration). No email/SMS provider is approved, so
@@ -101,6 +109,12 @@ account from `GET /users/:id/public` (404). Only `display_name`, `avatar_url`
 - **Rate limiting** is an in-memory sliding window (`platform/http/rate-limit.ts`),
   per IP+bucket, 20 req/min on auth endpoints; single-process only — needs a
   shared store before horizontal scaling.
-- **Email/phone verification** (`email_verified`, `phone_verified`) is stored
-  but no verification flow exists yet; both default false.
+- **Email verification** (DEC-0057): accounts created with email and password
+  after migration 0027 (`auth_credentials.email_verification_required`) confirm
+  their email by link + number match (`email-verification.controller.ts`,
+  `email_verifications`); Google sign-ups are verified by Google. Older accounts
+  are not asked. **Phone verification** is still not built.
+- **Account emails** (`account-messages.ts`): verification link, reset code,
+  welcome (once, `users.welcome_email_sent_at`) and "password changed", rendered
+  by `platform/messaging/email-layout.ts` in the bright or dark Clarity tone.
 - Avatar upload (`avatar_media_id`) is not settable via this module yet.

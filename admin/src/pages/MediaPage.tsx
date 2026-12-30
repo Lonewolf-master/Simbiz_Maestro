@@ -1,12 +1,15 @@
 import { useState, type FormEvent } from 'react'
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '../lib/api.ts'
-import { listMedia, moderateMedia, type MediaAsset } from '../lib/endpoints.ts'
+import { deleteMedia, listMedia, moderateMedia, type MediaAsset } from '../lib/endpoints.ts'
 import { formatDateTime } from '../lib/format.ts'
-import { Badge, Button, Card, Dialog, Empty, ErrorNote, Loading, Note, PageHeader, Segmented, StatusBadge, TextArea, Toolbar } from '../components/ui.tsx'
+import { Badge, Button, Card, Dialog, Empty, ErrorNote, Loading, Note, PageHeader, Pager, Segmented, StatusBadge, TextArea, Toolbar } from '../components/ui.tsx'
+import { usePageSize } from '../components/use-page-size.ts'
 import { useToast } from '../components/toast-context.ts'
+import { BulkDeleteDialog, SelectBox, SelectionBar, type BulkItem } from '../components/BulkDelete.tsx'
+import { useRowSelection } from '../components/use-row-selection.ts'
 
-const LIMIT = 24
+const NOUN = { one: 'file', many: 'files' }
 
 function sizeLabel(bytes: number | null): string {
   if (bytes === null) return ''
@@ -18,14 +21,20 @@ export default function MediaPage() {
   const client = useQueryClient()
   const [status, setStatus] = useState<'pending' | 'approved' | 'rejected'>('pending')
   const [rejecting, setRejecting] = useState<MediaAsset | null>(null)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = usePageSize()
 
-  const query = useInfiniteQuery({
-    queryKey: ['media', status],
-    queryFn: ({ pageParam }) => listMedia(status, pageParam, LIMIT),
-    initialPageParam: 0,
-    getNextPageParam: (last, pages) => (last.items.length < LIMIT ? undefined : pages.length * LIMIT),
+  const query = useQuery({
+    queryKey: ['media', status, page, pageSize],
+    queryFn: () => listMedia(status, (page - 1) * pageSize, pageSize),
+    placeholderData: keepPreviousData,
   })
-  const items = query.data?.pages.flatMap((page) => page.items) ?? []
+  const items = query.data?.items ?? []
+  const total = query.data?.total ?? 0
+
+  // Bulk delete (DEC-0055): press and hold a file, or use "Select".
+  const selection = useRowSelection(items.map((asset) => asset.id))
+  const [deleting, setDeleting] = useState<BulkItem[] | null>(null)
 
   const approve = useMutation({
     mutationFn: (id: string) => moderateMedia(id, 'approve'),
@@ -39,13 +48,21 @@ export default function MediaPage() {
 
   return (
     <div className="page">
-      <PageHeader title="Media review" description="Images and videos that need a decision before they show publicly." />
+      <PageHeader title="Media review" description="Images and videos that need a decision before they show publicly. Press and hold a file to select several and delete them." />
       <Toolbar>
-        <Segmented label="Status" value={status} onChange={setStatus} options={[{ value: 'pending', label: 'Waiting' }, { value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Rejected' }]} />
+        <Segmented label="Status" value={status} onChange={(value) => { setStatus(value); setPage(1) }} options={[{ value: 'pending', label: 'Waiting' }, { value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Rejected' }]} />
+        {!selection.active && items.length > 0 && (
+          <Button size="sm" variant="ghost" icon="check" className="toolbar__end" onClick={() => selection.start()} title="Or press and hold a file">Select</Button>
+        )}
       </Toolbar>
+      <SelectionBar
+        selection={selection}
+        noun={NOUN}
+        onDelete={() => setDeleting(items.filter((asset) => selection.selected.includes(asset.id)).map((asset) => ({ id: asset.id, name: `${asset.kind === 'video' ? 'Video' : 'Image'} from ${formatDateTime(asset.created_at)}` })))}
+      />
       {query.isError ? (
         <ErrorNote error={query.error} onRetry={() => void query.refetch()} />
-      ) : query.isPending ? (
+      ) : query.data === undefined ? (
         <Loading rows={6} />
       ) : items.length === 0 ? (
         <Card><Empty icon="image" title={status === 'pending' ? 'Nothing waiting for review' : 'Nothing here'} /></Card>
@@ -55,7 +72,12 @@ export default function MediaPage() {
             {items.map((asset) => {
               const src = asset.secure_url ?? asset.url
               return (
-                <article key={asset.id} className="media-card">
+                <article key={asset.id} className="media-card" {...selection.rowProps(asset.id)}>
+                  {selection.active && (
+                    <span className="media-card__select">
+                      <SelectBox checked={selection.isSelected(asset.id)} label="Select this file" onChange={() => selection.toggle(asset.id)} />
+                    </span>
+                  )}
                   <div className="media-card__preview">
                     <MediaPreview asset={asset} src={src} />
                   </div>
@@ -71,7 +93,7 @@ export default function MediaPage() {
                       {asset.file_size_bytes !== null && ` · ${sizeLabel(asset.file_size_bytes)}`}
                     </p>
                     {asset.moderation_reason !== null && <p className="small">Reason: {asset.moderation_reason}</p>}
-                    {asset.status === 'pending' && (
+                    {asset.status === 'pending' && !selection.active && (
                       <div className="row">
                         <Button size="sm" variant="primary" icon="check" busy={approve.isPending && approve.variables === asset.id} onClick={() => approve.mutate(asset.id)}>Approve</Button>
                         <Button size="sm" variant="danger" onClick={() => setRejecting(asset)}>Reject</Button>
@@ -82,14 +104,26 @@ export default function MediaPage() {
               )
             })}
           </div>
-          {query.hasNextPage && (
-            <div className="row row--center">
-              <Button busy={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>Load more</Button>
-            </div>
-          )}
+          <Card padded={false}>
+            <Pager page={page} totalPages={Math.max(1, Math.ceil(total / pageSize))} total={total} noun="files" onPage={setPage} pageSize={pageSize} onPageSize={setPageSize} />
+          </Card>
         </>
       )}
       <RejectDialog asset={rejecting} onClose={() => setRejecting(null)} />
+      <BulkDeleteDialog
+        open={deleting !== null}
+        items={deleting ?? []}
+        noun={NOUN}
+        warning={<>The files are removed from SiMBBiZ and from storage. Products and posts that show them lose those images or videos.</>}
+        reasonHint="Kept in the audit log."
+        run={deleteMedia}
+        onClose={() => setDeleting(null)}
+        onDone={() => {
+          selection.stop()
+          void client.invalidateQueries({ queryKey: ['media'] })
+          void client.invalidateQueries({ queryKey: ['overview'] })
+        }}
+      />
     </div>
   )
 }

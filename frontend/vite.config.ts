@@ -2,6 +2,7 @@ import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 import { defineConfig } from 'vite'
 import { apiProxy } from '../tooling/vite/api-proxy.ts'
+import { linkPreview } from '../tooling/vite/link-preview.ts'
 import { ngrokAccess } from '../tooling/vite/ngrok-access.ts'
 
 /** SIMBIZ_API_PROXY_TARGET points the /api proxy at another local API (default http://127.0.0.1:4001). */
@@ -13,6 +14,9 @@ export default defineConfig({
     // Host check and CORS: localhost plus the ngrok tunnels live on this
     // machine, read from the ngrok agent; no tunnel URL to configure.
     ngrokAccess(),
+    // Shared /product/… and /store/… links carry Open Graph tags, so WhatsApp
+    // and other apps show the product photo or store cover (DEC-0059).
+    linkPreview({ apiTarget }),
     VitePWA({
       registerType: 'autoUpdate',
       manifest: {

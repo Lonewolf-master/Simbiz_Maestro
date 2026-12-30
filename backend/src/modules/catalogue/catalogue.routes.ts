@@ -26,6 +26,7 @@ export function createCatalogueRouter(deps: CatalogueRouterDeps) {
   const router = Router()
   const authGuard = requireAuth(authz)
   const reportLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 10 })
+  const deleteLimiter = createRateLimiter({ windowMs: 60_000, maxRequests: 30 })
 
   // Public taxonomy (anonymous reads).
   router.get('/categories', controller.listCategories)
@@ -38,6 +39,7 @@ export function createCatalogueRouter(deps: CatalogueRouterDeps) {
   router.get('/admin/categories/:id', ...adminGuard, controller.adminGetCategory)
   router.post('/admin/categories', ...adminGuard, controller.adminCreateCategory)
   router.patch('/admin/categories/:id', ...adminGuard, controller.adminUpdateCategory)
+  router.post('/admin/categories/delete', ...adminGuard, deleteLimiter('category-delete'), controller.adminDeleteCategories)
   router.post('/admin/categories/:id/attributes', ...adminGuard, controller.adminCreateAttribute)
   router.patch('/admin/categories/:id/attributes/:attributeId', ...adminGuard, controller.adminUpdateAttribute)
   router.delete('/admin/categories/:id/attributes/:attributeId', ...adminGuard, controller.adminDeleteAttribute)

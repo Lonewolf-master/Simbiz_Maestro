@@ -54,6 +54,8 @@ export interface AdminAuthControllerDeps {
   pepper: string
   mfaKey: Buffer
   config: AppConfig
+  /** "Your password was changed" (DEC-0057); best effort. */
+  onPasswordChanged?: (request: Request, userId: string, how: 'reset' | 'changed') => void
 }
 
 function meta(request: Request) {
@@ -581,6 +583,7 @@ export function createAdminAuthController(deps: AdminAuthControllerDeps) {
       await repository.incrementAuthEpoch(userId)
       await repository.revokeAllUserSessions(userId)
       await repository.insertAudit({ actorUserId: userId, action: 'auth.password_changed', targetType: 'user', targetId: userId, metadata: { surface: 'admin' } })
+      deps.onPasswordChanged?.(request, userId, 'changed')
       clearRefreshCookie(request, response)
       response.status(200).json({ status: 'password_changed', signed_out: true })
     },

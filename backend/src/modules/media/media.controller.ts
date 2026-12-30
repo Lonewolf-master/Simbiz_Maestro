@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express'
+import { readBulkIds, readReason } from '../../platform/http/bulk.ts'
 import { sendApiError } from '../../platform/http/errors.ts'
 import type { MediaProvider, UploadTicket } from './media.provider.ts'
 import type { MediaRepository, MediaStatus } from './media.repository.ts'
@@ -432,8 +433,50 @@ export function createMediaController(deps: MediaControllerDeps) {
       sendError(response, request, 400, 'VALIDATION_ERROR', 'limit/offset must be non-negative integers within bounds.')
       return
     }
-    const items = await repository.listMediaAssetsForModeration({ status, limit, offset })
-    response.status(200).json({ items: items.map(mediaAssetView) })
+    const [items, total] = await Promise.all([
+      repository.listMediaAssetsForModeration({ status, limit, offset }),
+      repository.countMediaAssetsForModeration(status),
+    ])
+    response.status(200).json({ items: items.map(mediaAssetView), total })
+  }
+
+  // ------------------------------------------------------------------
+  // POST /admin/media/delete — delete several assets (DEC-0055)
+  // ------------------------------------------------------------------
+
+  async function deleteForModeration(request: Request, response: Response) {
+    const moderatorId = authUserId(request)
+    if (moderatorId === null) {
+      sendError(response, request, 401, 'UNAUTHORIZED', 'Authentication is required.')
+      return
+    }
+    const body = (request.body ?? {}) as Record<string, unknown>
+    const ids = readBulkIds(body)
+    if ('error' in ids) {
+      sendError(response, request, 400, 'VALIDATION_ERROR', ids.error)
+      return
+    }
+    const reason = readReason(body)
+    if ('error' in reason) {
+      sendError(response, request, 400, 'VALIDATION_ERROR', reason.error)
+      return
+    }
+    const deleted: string[] = []
+    const skipped: { id: string; reason: string }[] = []
+    for (const id of ids.ids) {
+      const asset = await repository.findMediaAssetById(id)
+      const removed = asset === null ? null : await repository.softDeleteMediaAsset(id)
+      if (asset === null || removed === null) {
+        skipped.push({ id, reason: 'This file no longer exists.' })
+        continue
+      }
+      deleted.push(id)
+      const linkedCount = await repository.countLinkedProducts(id)
+      await audit(moderatorId, 'media.deleted', id, { provider: asset.provider, by_owner: false, by: 'admin', reason: reason.reason, linked_products: linkedCount })
+      // Best-effort remote cleanup; never fails the request.
+      await provider.destroyAsset(asset.provider_public_id, asset.kind === 'video' ? 'video' : 'image')
+    }
+    response.status(200).json({ deleted, skipped })
   }
 
   // ------------------------------------------------------------------
@@ -507,6 +550,7 @@ export function createMediaController(deps: MediaControllerDeps) {
     getPublic,
     remove,
     listForModeration,
+    deleteForModeration,
     moderate,
   }
 }

@@ -793,3 +793,37 @@ dbTest('product reporting creates reports rows', async () => {
     body: { reason: 'x' },
   })).status, 401)
 })
+
+dbTest('admin bulk category delete: subcategories go together, used categories stay (DEC-0055)', async () => {
+  const { user, tokens } = await registerAndLogin()
+  const storeId = (await onboardVendor(tokens.access_token)).main_store.id
+  await approveStore(storeId)
+  const adminTok = await adminTokenFor(pool, TEST_JWT_SECRET, user.id)
+  const remove = (body) => api('POST', '/api/v1/admin/categories/delete', { token: adminTok, body })
+  assert.equal((await remove({ ids: [testCategoryId], reason: 'Not needed' })).status, 403)
+  await makeAdmin(user.id)
+
+  const parent = await api('POST', '/api/v1/admin/categories', { token: adminTok, body: { names: { en: `T6 Del Parent ${seq}`, fr: `Parent ${seq}` } } })
+  assert.equal(parent.status, 201, JSON.stringify(parent.body))
+  const child = await api('POST', '/api/v1/admin/categories', { token: adminTok, body: { names: { en: `T6 Del Child ${seq}`, fr: `Enfant ${seq}` }, parent_id: parent.body.id } })
+  assert.equal(child.status, 201, JSON.stringify(child.body))
+  const product = await createProduct(tokens.access_token, storeId)
+  assert.equal(product.status, 201, JSON.stringify(product.body))
+
+  assert.equal((await remove({ ids: [parent.body.id] })).status, 400)
+
+  // A parent alone is kept (its subcategory stays); a used category is kept.
+  const first = await remove({ ids: [parent.body.id, testCategoryId], reason: 'Clean-up test' })
+  assert.equal(first.status, 200, JSON.stringify(first.body))
+  assert.deepEqual(first.body.deleted, [])
+  const why = Object.fromEntries(first.body.skipped.map((item) => [item.id, item.reason]))
+  assert.match(why[parent.body.id], /subcategories/)
+  assert.match(why[testCategoryId], /product/)
+
+  // Parent and child together: child first, then parent.
+  const both = await remove({ ids: [parent.body.id, child.body.id], reason: 'Clean-up test' })
+  assert.deepEqual([...both.body.deleted].sort(), [parent.body.id, child.body.id].sort())
+  assert.equal((await api('GET', `/api/v1/admin/categories/${parent.body.id}`, { token: adminTok })).status, 404)
+  const audit = await pool.query(`SELECT metadata FROM audit_log WHERE action = 'admin.category_deleted' AND target_id = $1`, [parent.body.id])
+  assert.equal(audit.rows[0].metadata.reason, 'Clean-up test')
+})

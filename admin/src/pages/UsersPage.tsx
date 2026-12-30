@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { listUsers } from '../lib/endpoints.ts'
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
+import { deleteUsers, listUsers } from '../lib/endpoints.ts'
 import { formatDate, formatRelative, humanize } from '../lib/format.ts'
-import { Badge, Card, Empty, ErrorNote, FilterSelect, Loading, PageHeader, Pager, SearchBox, StatusBadge, Toolbar } from '../components/ui.tsx'
+import { PERMISSIONS, useCan, useStaff } from '../lib/session.ts'
+import { Badge, Button, Card, Empty, ErrorNote, FilterSelect, Loading, PageHeader, Pager, SearchBox, StatusBadge, Toolbar } from '../components/ui.tsx'
+import { usePageSize } from '../components/use-page-size.ts'
+import { BulkDeleteDialog, SelectAllCell, SelectionBar, SelectRowCell, type BulkItem } from '../components/BulkDelete.tsx'
+import { useRowSelection } from '../components/use-row-selection.ts'
 import { useDebounced } from './use-debounced.ts'
 
 const STATUS_OPTIONS = [
@@ -22,6 +26,8 @@ const ROLE_OPTIONS = [
   { value: 'admin', label: 'Admins' },
   { value: 'super_admin', label: 'Super Admins' },
 ]
+
+const NOUN = { one: 'account', many: 'accounts' }
 
 const SORT_OPTIONS = [
   { value: 'created_desc', label: 'Newest first' },
@@ -59,21 +65,46 @@ export default function UsersPage() {
     }, { replace: true })
   }, [q, setParams])
 
+  const [pageSize, setPageSize] = usePageSize()
   const query = useQuery({
-    queryKey: ['users', { q, status, role, sort, page }],
-    queryFn: () => listUsers({ q, status, role, sort, page, limit: 25 }),
+    queryKey: ['users', { q, status, role, sort, page, pageSize }],
+    queryFn: () => listUsers({ q, status, role, sort, page, limit: pageSize }),
     placeholderData: keepPreviousData,
   })
 
+  // Bulk delete (DEC-0054): press and hold a row, or use "Select". Your own
+  // account and Super Admins never; other admins only with staff.manage.
+  const me = useStaff()
+  const can = useCan()
+  const client = useQueryClient()
+  const canDelete = can(PERMISSIONS.usersManage)
+  const canManageStaff = can(PERMISSIONS.staff)
+  const items = query.data?.items ?? []
+  const deletable = (id: string) => {
+    const user = items.find((item) => item.id === id)
+    if (user === undefined || user.id === me.id || user.roles.includes('super_admin')) return false
+    return canManageStaff || !user.roles.includes('admin')
+  }
+  const selection = useRowSelection(canDelete ? items.map((item) => item.id) : [], deletable)
+  const [deleting, setDeleting] = useState<BulkItem[] | null>(null)
+
   return (
     <div className="page">
-      <PageHeader title="Accounts" description="Every account on the platform. Opening an account’s details is recorded in the audit log." />
+      <PageHeader title="Accounts" description={canDelete ? 'Every account on the platform. Opening an account’s details is recorded in the audit log. Press and hold an account to select several and delete them.' : 'Every account on the platform. Opening an account’s details is recorded in the audit log.'} />
       <Toolbar>
         <SearchBox label="Search accounts" placeholder="Name, email or phone" value={search} onChange={setSearch} />
         <FilterSelect label="Status" value={status} onChange={(value) => setParam('status', value)} options={STATUS_OPTIONS} />
         <FilterSelect label="Role" value={role} onChange={(value) => setParam('role', value)} options={ROLE_OPTIONS} />
         <FilterSelect label="Sort" value={sort} onChange={(value) => setParam('sort', value)} options={SORT_OPTIONS} />
+        {canDelete && !selection.active && items.length > 0 && (
+          <Button size="sm" variant="ghost" icon="check" className="toolbar__end" onClick={() => selection.start()} title="Or press and hold an account">Select</Button>
+        )}
       </Toolbar>
+      <SelectionBar
+        selection={selection}
+        noun={NOUN}
+        onDelete={() => setDeleting(items.filter((item) => selection.selected.includes(item.id)).map((item) => ({ id: item.id, name: item.display_name })))}
+      />
       <Card padded={false}>
         {query.isError ? (
           <div className="pad"><ErrorNote error={query.error} onRetry={() => void query.refetch()} /></div>
@@ -83,9 +114,10 @@ export default function UsersPage() {
           <Empty icon="users" title="No accounts match">Try a different search or filter.</Empty>
         ) : (
           <div className="table-wrap">
-            <table className="table table--rows">
+            <table className={`table table--rows${canDelete ? ' table--selectable' : ''}`}>
               <thead>
                 <tr>
+                  {selection.active && <SelectAllCell selection={selection} noun={NOUN.many} />}
                   <th scope="col">Account</th>
                   <th scope="col">Status</th>
                   <th scope="col">Roles</th>
@@ -95,7 +127,8 @@ export default function UsersPage() {
               </thead>
               <tbody>
                 {query.data.items.map((user) => (
-                  <tr key={user.id}>
+                  <tr key={user.id} {...(canDelete ? selection.rowProps(user.id) : {})}>
+                    {selection.active && <SelectRowCell selection={selection} id={user.id} name={user.display_name} />}
                     <th scope="row">
                       <Link to={`/users/${user.id}`} className="cell-link">
                         <span className="cell-title">{user.display_name}</span>
@@ -123,9 +156,24 @@ export default function UsersPage() {
           </div>
         )}
         {query.data !== undefined && (
-          <Pager page={page} totalPages={query.data.total_pages} total={query.data.total} noun="accounts" onPage={(next) => setParam('page', String(next))} />
+          <Pager page={page} totalPages={query.data.total_pages} total={query.data.total} noun="accounts" onPage={(next) => setParam('page', String(next))} pageSize={pageSize} onPageSize={setPageSize} />
         )}
       </Card>
+      <BulkDeleteDialog
+        open={deleting !== null}
+        items={deleting ?? []}
+        noun={NOUN}
+        warning={<>They can no longer sign in, and what they posted leaves SiMBBiZ. A vendor’s stores and products go too. Their email and phone can be used for a new account.</>}
+        reasonHint="Kept in the audit log."
+        run={deleteUsers}
+        onClose={() => setDeleting(null)}
+        onDone={() => {
+          selection.stop()
+          void client.invalidateQueries({ queryKey: ['users'] })
+          void client.invalidateQueries({ queryKey: ['stores'] })
+          void client.invalidateQueries({ queryKey: ['overview'] })
+        }}
+      />
     </div>
   )
 }

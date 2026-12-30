@@ -5,6 +5,7 @@ import { download, errorMessage, qs } from '../lib/api.ts'
 import { auditFacets, listAudit, type AuditEntry, type AuditFilters } from '../lib/endpoints.ts'
 import { formatDateTime, humanize } from '../lib/format.ts'
 import { Button, Card, Dialog, Empty, ErrorNote, FilterSelect, Loading, PageHeader, Pager, Toolbar } from '../components/ui.tsx'
+import { usePageSize } from '../components/use-page-size.ts'
 import { useToast } from '../components/toast-context.ts'
 import { describeAction, describeAudit } from './audit-text.ts'
 
@@ -12,10 +13,11 @@ export default function AuditPage() {
   const toast = useToast()
   const [filters, setFilters] = useState<AuditFilters>({})
   const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = usePageSize()
   const [exporting, setExporting] = useState(false)
   const [open, setOpen] = useState<AuditEntry | null>(null)
   const facets = useQuery({ queryKey: ['audit-facets'], queryFn: auditFacets, staleTime: 5 * 60_000 })
-  const query = useQuery({ queryKey: ['audit', filters, page], queryFn: () => listAudit({ ...filters, page }), placeholderData: keepPreviousData })
+  const query = useQuery({ queryKey: ['audit', filters, page, pageSize], queryFn: () => listAudit({ ...filters, page, limit: pageSize }), placeholderData: keepPreviousData })
 
   const set = (key: keyof AuditFilters) => (value: string) => {
     setFilters((current) => ({ ...current, [key]: value === '' ? undefined : value }))
@@ -111,7 +113,7 @@ export default function AuditPage() {
             </table>
           </div>
         )}
-        {query.data !== undefined && <Pager page={page} totalPages={query.data.total_pages} total={query.data.total} noun="entries" onPage={setPage} />}
+        {query.data !== undefined && <Pager page={page} totalPages={query.data.total_pages} total={query.data.total} noun="entries" onPage={setPage} pageSize={pageSize} onPageSize={setPageSize} />}
       </Card>
       <Dialog open={open !== null} title={open === null ? '' : describeAction(open.action)} onClose={() => setOpen(null)}>
         {open !== null && (

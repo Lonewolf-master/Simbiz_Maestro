@@ -3926,6 +3926,52 @@ button.settings-row { width: 100%; border: 0; background: none; color: inherit; 
 .google-choices__option:hover:not(:disabled) { background: var(--color-primary-soft, var(--color-surface-sunken)); }
 .google-choices__option:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 .auth-guest__note { color: var(--color-text-muted); font-size: var(--text-xs); text-align: center; }
+
+/* ---------- Forgot password: channel choice and WhatsApp number (DEC-0051) ---------- */
+.auth-page:has(.recovery-step) { overflow-x: clip; }
+.recovery-step { animation: recovery-in-forward var(--dur-3, 300ms) cubic-bezier(0.2, 0, 0, 1) both; }
+.recovery-step--back { animation-name: recovery-in-back; }
+@keyframes recovery-in-forward { from { opacity: 0; transform: translateX(32px); } }
+@keyframes recovery-in-back { from { opacity: 0; transform: translateX(-32px); } }
+.recovery-methods { display: flex; flex-direction: column; gap: var(--space-3); }
+.recovery-method {
+  display: flex; align-items: center; gap: var(--space-4); width: 100%; min-height: 72px;
+  padding: var(--space-3) var(--space-4); border: 1px solid var(--color-border); border-radius: var(--radius-lg);
+  background: var(--color-surface); color: var(--color-text); text-align: left; cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+.recovery-method:hover:not(:disabled) { background: var(--color-surface-sunken); border-color: var(--color-border-strong); }
+.recovery-method:active:not(:disabled) { transform: scale(0.99); }
+.recovery-method:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.recovery-method:disabled { cursor: not-allowed; opacity: 0.55; }
+.recovery-method__icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: var(--radius-full); }
+.recovery-method__icon--email { background: color-mix(in srgb, var(--color-text) 8%, transparent); color: var(--color-text); }
+.recovery-method__icon--whatsapp { background: color-mix(in srgb, #25d366 14%, transparent); }
+.recovery-method__icon--sms { background: color-mix(in srgb, var(--color-primary) 12%, transparent); color: var(--color-primary-text, var(--color-primary)); }
+.recovery-method__text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.recovery-method__title { font-weight: var(--weight-semibold); font-size: var(--text-base); }
+.recovery-method__desc { color: var(--color-text-muted); font-size: var(--text-sm); }
+.recovery-method__chevron { flex: none; color: var(--color-text-faint); }
+.recovery-number {
+  display: flex; align-items: center; gap: var(--space-4); padding: var(--space-4);
+  border-radius: var(--radius-lg); background: var(--color-surface-sunken);
+}
+.recovery-number__logo { display: grid; place-items: center; flex: none; width: 48px; height: 48px; border-radius: var(--radius-full); background: color-mix(in srgb, #25d366 14%, transparent); }
+.recovery-number__logo--sms { background: color-mix(in srgb, var(--color-primary) 12%, transparent); color: var(--color-primary-text, var(--color-primary)); }
+.recovery-number__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.recovery-number__label { color: var(--color-text-muted); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.06em; }
+.recovery-number__value { font-size: var(--text-xl); font-weight: var(--weight-semibold); letter-spacing: 0.01em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.recovery-sent { display: flex; align-items: center; justify-content: center; gap: var(--space-2); margin: 0; color: var(--color-text-muted); font-size: var(--text-sm); flex-wrap: wrap; }
+.recovery-sent strong { color: var(--color-text); font-variant-numeric: tabular-nums; }
+.recovery-steps { margin: 0; padding: var(--space-4) var(--space-4) var(--space-4) calc(var(--space-4) + 1.25rem); border-radius: var(--radius-lg); background: var(--color-surface-sunken); display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--text-md); line-height: 1.45; }
+.recovery-steps li::marker { color: var(--color-text-muted); font-weight: var(--weight-semibold); }
+.recovery-steps strong { white-space: nowrap; }
+.recovery-wa-btn { text-decoration: none; }
+.recovery-waiting { display: flex; align-items: center; justify-content: center; gap: var(--space-2); margin: 0; color: var(--color-text-muted); font-size: var(--text-sm); }
+.recovery-waiting__dot { width: 8px; height: 8px; border-radius: 50%; background: #25d366; animation: recovery-pulse 1.4s ease-in-out infinite; }
+@keyframes recovery-pulse { 50% { opacity: 0.3; transform: scale(0.7); } }
+.recovery-tabular { font-variant-numeric: tabular-nums; }
+.recovery-soon { display: grid; place-items: center; width: 80px; height: 80px; margin: var(--space-2) auto; border-radius: var(--radius-full); background: color-mix(in srgb, var(--color-text) 8%, transparent); color: var(--color-text-muted); }
 @media (min-width: 768px) {
   /* Desktop: no card. The form sits centred on the page, borderless. */
   .auth-page { place-items: center; padding-block: var(--space-10); }

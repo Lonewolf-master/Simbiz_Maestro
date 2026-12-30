@@ -24,6 +24,7 @@ import {
   renderPublicAttributes,
   searchEnvelope,
 } from './discovery.view.ts'
+import { parsePreviewPath, productPreview, storePreview } from './link-preview.ts'
 
 /**
  * Public discovery endpoints (T7). Every handler is anonymous; the SQL layer
@@ -466,6 +467,39 @@ export function createDiscoveryController(deps: DiscoveryControllerDeps) {
       trackMetric(null, result.total === 0)
       trackSearch(request, result.total, 'stores')
       response.status(200).json(searchEnvelope(result.items.map(publicStoreSearchItemView), result.total, page, limit))
+    },
+
+    /**
+     * GET /link-preview?path=/product/{slug}|/store/{slug} (DEC-0059): the
+     * title, description and image a shared link shows in WhatsApp and other
+     * apps. Public items only; anything else is 404. Not counted as a view.
+     */
+    async linkPreview(request: Request, response: Response) {
+      const target = parsePreviewPath(request.query?.path)
+      if (target === null) {
+        sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
+        return
+      }
+      const substoresOn = async () => (await repository.getConfigValue('feature.substores')) === true
+      if (target.kind === 'store') {
+        const store = await repository.findStorePreview(target.slug)
+        if (store === null || (!store.is_main && !(await substoresOn()))) {
+          sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
+          return
+        }
+        response.setHeader('Cache-Control', 'public, max-age=300')
+        response.status(200).json(storePreview(store))
+        return
+      }
+      const product = await repository.findPublicProductBySlugOrId(target.slug)
+      if (product === null) {
+        sendApiError(response, 404, 'NOT_FOUND', 'The requested resource was not found.', request.requestId)
+        return
+      }
+      // The store's banner and logo stand in when the product has no image.
+      const store = product.store_slug === null ? null : await repository.findStorePreview(product.store_slug)
+      response.setHeader('Cache-Control', 'public, max-age=300')
+      response.status(200).json(productPreview(product, store))
     },
 
     async listStoreProducts(request: Request, response: Response) {

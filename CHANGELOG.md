@@ -4,6 +4,159 @@ This file summarizes workspace changes. Detailed historical project delivery not
 [`docs/08-delivery/CHANGELOG.md`](./docs/08-delivery/CHANGELOG.md). Entries here describe repository changes only;
 they do not imply product approval or tester acceptance.
 
+## 2026-12-29 — Shared links show the product or store image
+
+Follows the product owner's request (DEC-0059; FR-0214).
+
+- **Preview cards.** A product or store link shared on WhatsApp, Facebook, X, Telegram and similar apps now shows a card with an image, the name and a short description:
+  - A product shows its main image, then the store cover, then the store logo. The description gives the price, "Out of stock" when it is, the store name and the start of the product description.
+  - A store shows its cover, then its logo. The description gives the number of products, the city and country, and the store description.
+  - With no image, or for an item that is not public, the card is the new SiMBBiZ brand card (`frontend/public/brand/share-card.png`, 1200 × 630).
+- **How it works.** These apps read the page's HTML and do not run the app, so the web server now writes the Open Graph tags into `/product/…` and `/store/…` pages. It does this on the dev server, through the ngrok tunnel, and on `vite preview`. The data comes from a new public endpoint, `GET /api/v1/link-preview?path=…`, which shows only public items and is in Swagger.
+- **Images.** Cloudinary photos are cut to 1200 × 630 JPEG (logos 600 × 600) at automatic quality. A sample product card was 42 KB, well under WhatsApp's limit. The media spec says WebP, but WhatsApp does not show WebP previews reliably, so JPEG is used.
+- **Share buttons** are unchanged: they already share these links.
+- **Open.**
+  - The production web host, not chosen yet, must add the same tags.
+  - Links to `localhost` cannot be previewed; share through the tunnel or a public address.
+  - Demo-catalogue images on other hosts (WebP) may not show in WhatsApp; real Cloudinary uploads do.
+- **Checked.**
+  - Two new backend tests (endpoint and helpers); 192 of 192 backend tests pass. The web app type-checks, lints and builds.
+  - Requested through the built app, the dev server and the ngrok tunnel with WhatsApp's and Facebook's user agents: the product page carries its title, description and Cloudinary image, an unknown store gets the SiMBBiZ card, and other pages are unchanged.
+
+## 2026-12-29 — Account emails: smaller text and code area
+
+Follows the product owner's request (DEC-0058; FR-0212).
+
+- Every text size in the email template is 5% smaller. The heading is now 28.5 px (22.8 px on phones), body text 14.3 px and the footer 11.4 px. The button and the wordmark (160 × 32 px) shrink to match.
+- **Code area:** the code area is smaller, so it no longer looks extra large. It is now at most 320 px wide instead of 420 px, has less padding, and the digits are 26 px instead of 36 px.
+- **Checked.** Rendered in bright and dark at desktop and phone widths. 190 of 190 backend tests pass.
+
+## 2026-12-29 — Account emails: cleaner, centred layout
+
+Follows the product owner's request (DEC-0058; FR-0212). Supersedes the card layout of DEC-0057.
+
+- **No frame.** The card, its border and the divider line are gone. Like the web app's auth screens, the email is the page colour (white by day, near-black by night) with everything centred on it.
+- **Centred.** The SiMBBiZ wordmark is centred at the top, slightly larger (170 px). The heading, text, button, code and small print are centred below it.
+- **Wider.** Content spans the full width up to 600 px, so lines are no longer squeezed into a box; on phones it fills the screen with 20 px margins.
+- **Google Sans with a type scale:** 30 px bold heading (24 px on phones), 17 px lead line, 15 px text, 13 px small print, 12 px footer. Google Sans comes from Google Fonts where the mail app allows it; elsewhere the system sans-serif is used.
+- **One template for every email:** verification link, reset and activation codes, welcome and password changed.
+- **Checked.** Rendered in bright and dark at desktop and phone widths. The layout test now also checks that there are no borders, that the heading is centred and that the font is linked. 190 of 190 backend tests pass.
+
+## 2026-12-29 — Account emails and SMS through Brevo; email verification; welcome email
+
+Follows the product owner's request (DEC-0057; FR-0210 to FR-0213). Supersedes DEC-0051 item 2 ("Email is coming soon").
+
+- **Brevo connected.** Account emails go out through Brevo with the `BREVO_API_KEY` in `backend/.env`. Text messages go through Brevo too, but stay off (`SMS_DELIVERY=disabled`) until the account has SMS credits. New settings are listed in `backend/.env.example`.
+- **Forgot password: Email, SMS or WhatsApp**, in the web app and the admin portal.
+  - Email sends the 8-digit code by email.
+  - SMS asks for the number (country-code picker), confirms it, then sends the code by text.
+  - A channel that is off shows "Not available right now".
+- **Email look.** One template for every account email, in the Google Clarity colours with Google Sans and the SiMBBiZ wordmark. It is bright between 06:00 and 18:00 in the reader's time zone and dark otherwise. Both apps send the device time zone (`X-Time-Zone`). The wordmark images are served by the API at `/api/v1/brand/email/`.
+- **Email verification for email sign-ups.**
+  - After "Create account" the screen shows a number, and an email with a link arrives.
+  - The link opens `/auth/verify-email` with three numbers. Picking the matching one confirms the email, and the sign-up screen then signs in and opens the platform by itself.
+  - A wrong pick cancels the check. The link lasts 30 minutes and can be sent again after 60 seconds.
+  - Signing in before confirming starts a new check. Accounts that existed before this change are not asked.
+  - The Google check and the email check now share the same number-match components.
+- **Welcome email**, once per account:
+  - after email verification;
+  - at a first Google sign-up;
+  - after a staff or ambassador account is activated (staff get the portal version).
+- **"Your password was changed"** email after a reset or a password change, and an SMS too once SMS is on.
+- **API.** Register and login can answer `202 verification_required`. New routes under `/api/v1/auth/email-verifications/{id}` (status, resend, choices, confirm, complete). `forgot-password` takes `channel: "sms"`, and `recovery-options` reports `sms`. All of it is in Swagger.
+- **Database.** Migration 0027 adds the `email_verifications` table, `auth_credentials.email_verification_required`, `users.welcome_email_sent_at` and the `sms` code channel. It has been applied to the development database.
+- **Safety.** Reserved test addresses (`.test`, `example.com` and similar) are never sent to Brevo. Email links only point to configured or trusted app addresses. The verification number is never in the email.
+- **Open.**
+  - SMS needs credits and possibly a registered sender name.
+  - Mail is sent from the Brevo account's verified Gmail sender. A SiMBBiZ domain sender would land in inboxes more reliably.
+  - The logo shows only when the API has a public address (`EMAIL_ASSET_BASE_URL`, or the ngrok tunnel in development).
+  - No real email or SMS has been sent yet.
+- **Checked.** 10 new backend tests, 190 of 190 backend tests pass. Both apps type-check, lint and build. The module boundary check passes.
+
+## 2026-12-29 — Admin portal: Platform pages centred
+
+Follows the product owner's request (DEC-0056; FR-0209).
+
+- Settings, Ambassadors, Appearance and My account were aligned to the left of the main area. They now sit in the centre, like the pages above them in the menu, and keep their narrower width. This replaces the "same left edge" rule of DEC-0049 for these pages.
+
+## 2026-12-29 — Admin portal: delete on Staff, Media review and Categories; short pages
+
+Follows the product owner's request (DEC-0055; FR-0208).
+
+- **Delete several at once on more lists.** The long press (or **Select**) from Accounts and Stores now also works on:
+  - **Staff**: the same rules as accounts, so never yourself or the Super Admin.
+  - **Media review**: deleted files leave the platform and are removed from Cloudinary.
+  - **Categories**: ticking a category ticks its subcategories. A category that products or stores still use is kept, with the reason.
+- **Not deletable on purpose.** Reports, Audit log and Security events are the moderation and security history. Reports are closed by resolving or dismissing them.
+- **Short pages.** Every portal list shows 10 rows per page, with a **Per page** choice (10, 25, 50) that the browser remembers. Media review uses pages instead of "Load more", and the category tree pages by top-level category.
+- **Category editor stays put.** On Categories, the edit and manage panel no longer scrolls away; the tree scrolls beside it. On narrow screens they stack as before.
+- **API.** `POST /api/v1/admin/media/delete` and `POST /api/v1/admin/categories/delete` (`{ ids, reason }`); `GET /api/v1/admin/media` now returns `total`. All are in Swagger.
+- **Data fix (development database).** As asked, the 474 inactive categories, all left over from test runs, were erased. The 46 default categories were already present and active, so none had to be added.
+- **Real data from now on.** Mock and demo data will be removed step by step, each time on request. The demo catalogue and its demo vendors are still in the development database.
+- **Checked.** Two new backend tests (paged media list and media delete; category delete with the used-category and subcategory rules). The portal type-checks, lints and builds.
+
+## 2026-12-29 — Admin portal: delete accounts and stores, several at a time
+
+Follows the product owner's request (DEC-0054; FR-0207).
+
+- **Select by long press.** On Accounts and Stores, press and hold a row (touch or mouse) to start selecting. A "select all" checkbox appears in the header and a checkbox on each row; taps then tick rows instead of opening them. A **Select** button does the same for mouse and keyboard users; Cancel or Escape leaves selection.
+- **Delete.** The bar shows "N selected" and **Delete**. The dialog lists the items and asks for a reason, which is kept in the audit log; store owners also receive it. Anything that cannot be deleted is listed back with the reason.
+- **Who may delete what.**
+  - Accounts: Admin and Super Admin. Never your own account or a Super Admin; other admins only by the Super Admin.
+  - Stores: Super Admin, as with the rest of store management.
+- **What deleting does.** A soft delete, so history stays for the audit trail.
+  - A deleted account can no longer sign in, and its email and phone are free again.
+  - Its posts and reactions go, and a vendor's stores and products go with it.
+  - A store with sub-stores is deleted only together with its sub-stores.
+- **API.** `POST /api/v1/admin/users/delete` and `POST /api/v1/admin/stores/delete` (`{ ids, reason }`). Both are in Swagger.
+- **Data fix (development database).** As asked, the never-activated staff account "ADMIN #1" was erased; its number clashed with another account. The other 3 dev accounts with phones saved without a country code now have +237.
+- **Checked.** Two new backend tests:
+  - Account delete: role rules, skipped list, sign-in blocked, email reusable, vendor store removed, audit.
+  - Store delete: Super Admin only, sub-store handling, owner notified, audit.
+
+  The portal type-checks and lints. Long press, tapping, select all and a real delete were checked in a browser, on desktop with a mouse and on a phone-sized screen with touch.
+
+## 2026-12-29 — Phone numbers: pick the country code, type only the number
+
+Follows the product owner's request for a country-code dropdown (DEC-0053; FR-0206).
+
+- **Where.** Web sign-up (Phone (WhatsApp)), forgot password → WhatsApp number in the web app and the admin portal, and the admin portal's Register staff dialog.
+- **How it works.** A "+237" picker sits beside the number field, with Cameroon first and every other country after it. People type only their own number; the app sends it as one international number (`+237671234567`). The placeholder shows a sample number from the chosen country. A leading 0 that a country does not use in international form is dropped. A number with the wrong length for the country is stopped with a clear message. Typing or pasting a number that starts with its own `+code` switches the picker to that country.
+- **Shared code.** New `@simbiz/ui-theme/phone`: 245 country codes with allowed lengths and sample numbers, generated from libphonenumber-js metadata, plus the helpers both apps use. There is no new runtime dependency. New `PhoneInput` in the web app and `PhoneField` in the portal.
+- **Checked.** Both apps type-check, lint and build. Web (mobile) and portal (desktop) screens were checked in a browser. A web sign-up stored `+237…`.
+
+## 2026-12-29 — WhatsApp codes without templates: the person messages SiMBBiZ first
+
+Follows the product owner's request to send codes without message templates (DEC-0052; FR-0205; FR-0199 amended).
+
+- **Why the flow changed.** WhatsApp lets a business send free-form text only within 24 hours of the person's last message to it; anything else needs an approved template. So the first message has to come from the person.
+- **New step, web app and portal.** After "Is this your WhatsApp number?", the screen shows "Message us on WhatsApp" with an **Open WhatsApp** button. It opens a chat with the SiMBBiZ business number with a ready-made message. Once the person sends it, the page moves on to "Enter the code" by itself.
+- **API.** `POST /auth/forgot-password` (WhatsApp) answers `202` with the WhatsApp link and a watch token, the same for every number. The webhook passes incoming messages to the code requests: the sender's number is matched to the waiting request, and the code goes back as a text reply to the account with that number. New `GET /auth/whatsapp-requests/{id}`. Repeated webhook deliveries are ignored. A number with no account is told so on WhatsApp only; other messages get one short help reply, at most every 10 minutes.
+- **Config.** New `WHATSAPP_CODE_DELIVERY` (`reply` by default, or `template`); `WHATSAPP_OTP_TEMPLATE` is now needed only for `template`. New optional `WHATSAPP_BUSINESS_NUMBER`; otherwise the number is read from Meta.
+- **Data.** Migration `0026_whatsapp_code_requests` stores a keyed digest of the number, never the number, the code or message text. Rows are deleted after 7 days.
+- **Tests.** Six new tests: the full reply flow with a repeated callback, a message from another number gets only the help reply and leaves the request waiting, a number with no account, expired and replaced requests, no business number, and the client's text and number lookup. Updated config tests. Backend: 176 tests pass.
+
+## 2026-12-29 — ngrok: the web app and the admin portal each keep their own tunnel
+
+Follows the product owner's report that the 5174 tunnel for the admin portal conflicted with the 5173 tunnel for the web app (DEC-0047 amended).
+
+- **Cause.** Each `ngrok` started separately runs its own agent API: the 5173 tunnel's on port 4040, the 5174 tunnel's on 4041. The apps and the API read only 4040, so the portal refused its own tunnel (403) and accepted the web app's. The web app was the other way round.
+- **Fix.** The Vite plugin (`tooling/vite/ngrok-access.ts`) now reads every local agent on ports 4040–4044 (or the comma-separated `NGROK_API_URL`). Each server accepts only the tunnels that forward to its own port, so the web app answers only on the 5173 tunnel and the portal only on the 5174 tunnel. The API reads the same agents and allows the origins of both.
+- **Checked live** with the two tunnels running: each app returns 200 on its own tunnel, locally and over the internet, and 403 on the other's. The API allows both tunnel origins.
+- **Tests.** A new API test covers two agents and an unused agent port; the config tests cover the list form of `NGROK_API_URL`. The config, CORS and ngrok tests pass (21).
+
+## 2026-12-29 — Forgot password: choose email or WhatsApp, confirm the WhatsApp number
+
+Follows the product owner's request of the same day (DEC-0051; FR-0204; FR-0198 amended). Web app and admin portal.
+
+- **Channel screen.** "Reset your password" now asks how to get the code: Email (envelope icon) or WhatsApp (the WhatsApp logo). WhatsApp is greyed out with "Not available right now" while the API has it switched off.
+- **Email.** Shows "Email reset is coming soon" with "Use WhatsApp instead". The screens no longer send email reset codes. Activation emails are unchanged.
+- **WhatsApp.** Enter the number with its country code; a screen slides in asking "Is this your WhatsApp number?" with "Yes, send the code" or "Use a different number". The code is requested only after "Yes". The code step shows the number the code was requested for and offers "Use a different number".
+- **API.** A WhatsApp reset now takes a phone number only (an email gets 400). The number is matched by its digits, so "+237 6 12 34 56 78" and "+237612345678" find the same account. If two accounts share the digits, nothing is sent. Replies still never reveal whether an account exists. New migration `0025_phone_digits_lookup` indexes those digits (run `npm run db:migrate -w @simbiz/backend`).
+- **Shared icons.** `mail` was added to both Material icon sets, and `@simbiz/ui-theme/brand-icons` provides the WhatsApp logo (Simple Icons, CC0; a third-party trademark used only to name the channel).
+- **Tests.** Two new API tests (any spacing, never an email, same reply for unknown numbers, the code verifies with the number written another way; no send when two accounts share digits); two existing tests updated. Backend: 169 tests pass.
+- **Not yet live.** `backend/.env` has no `WHATSAPP_*` values, so WhatsApp reset stays off until the Meta credentials and an approved authentication template are added.
+
 ## 2026-12-29 — Google sign-in: the 502 explained, clearer errors, end-to-end tests
 
 Follows the product owner's report that Google sign-in closed with "502, resource not found" (FR-0200, FR-0201; DEC-0043 unchanged).

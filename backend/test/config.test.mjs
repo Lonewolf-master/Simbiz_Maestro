@@ -89,11 +89,13 @@ test('loadConfig accepts TRUST_PROXY=loopback only', () => {
 test('loadConfig reads CORS_ALLOW_NGROK and NGROK_API_URL', () => {
   const defaults = loadConfig({ DATABASE_URL: VALID_DATABASE_URL })
   assert.equal(defaults.corsAllowNgrok, false)
-  assert.equal(defaults.ngrokApiUrl, 'http://127.0.0.1:4040')
+  assert.deepEqual(defaults.ngrokApiUrls, ['http://127.0.0.1:4040', 'http://127.0.0.1:4041', 'http://127.0.0.1:4042', 'http://127.0.0.1:4043', 'http://127.0.0.1:4044'])
 
   const on = loadConfig({ DATABASE_URL: VALID_DATABASE_URL, CORS_ALLOW_NGROK: 'true', NGROK_API_URL: 'http://localhost:4041/' })
   assert.equal(on.corsAllowNgrok, true)
-  assert.equal(on.ngrokApiUrl, 'http://localhost:4041')
+  assert.deepEqual(on.ngrokApiUrls, ['http://localhost:4041'])
+  const two = loadConfig({ DATABASE_URL: VALID_DATABASE_URL, NGROK_API_URL: 'http://127.0.0.1:4040, http://127.0.0.1:4041/' })
+  assert.deepEqual(two.ngrokApiUrls, ['http://127.0.0.1:4040', 'http://127.0.0.1:4041'])
 
   assert.throws(() => loadConfig({ DATABASE_URL: VALID_DATABASE_URL, CORS_ALLOW_NGROK: 'yes' }), /CORS_ALLOW_NGROK/)
   assert.throws(() => loadConfig({ DATABASE_URL: VALID_DATABASE_URL, NGROK_API_URL: 'localhost' }), /NGROK_API_URL/)

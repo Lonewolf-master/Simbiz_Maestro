@@ -30,6 +30,7 @@ export function createAdministrationRouter(deps: AdministrationRouterDeps) {
   router.get('/admin/users/:id/activity', ...can(PERMISSIONS.usersView), controller.userActivity)
   router.get('/admin/users/:id/sign-ins', ...can(PERMISSIONS.usersView), controller.userSignIns)
   router.get('/admin/users/:id/sessions', ...can(PERMISSIONS.usersView), controller.userSessions)
+  router.post('/admin/users/delete', ...can(PERMISSIONS.usersManage), actionLimiter('user-delete'), controller.deleteUsers)
   router.post('/admin/users/:id/suspend', ...can(PERMISSIONS.usersManage), actionLimiter('user-action'), controller.suspendUser)
   router.post('/admin/users/:id/reactivate', ...can(PERMISSIONS.usersManage), actionLimiter('user-action'), controller.reactivateUser)
   router.post('/admin/users/:id/sessions/revoke', ...can(PERMISSIONS.usersManage), actionLimiter('user-action'), controller.revokeUserSessions)

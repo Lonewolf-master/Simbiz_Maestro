@@ -1,4 +1,5 @@
-import { useId, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { useId, useMemo, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { phoneCountry, phoneCountryOptions, splitInternational } from '@simbiz/ui-theme/phone'
 import { Icon } from './icons.tsx'
 
 export interface FormFieldProps {
@@ -95,6 +96,74 @@ export function Select({ label, hint, error, optional, id, className = '', child
   return (
     <FormField label={label} htmlFor={controlId} hint={hint} error={error} optional={optional}>
       {control}
+    </FormField>
+  )
+}
+
+/** A phone number as entered: the chosen country (ISO code) and the number typed after its code. */
+export interface PhoneValue {
+  country: string
+  number: string
+}
+
+export interface PhoneInputProps extends ControlProps {
+  label: string
+  value: PhoneValue
+  onChange: (value: PhoneValue) => void
+  id?: string
+  required?: boolean
+  autoFocus?: boolean
+  disabled?: boolean
+}
+
+/**
+ * Phone number with a country-code picker (DEC-0053): the person picks the
+ * code (Cameroon +237 first) and types only their own number. A number typed
+ * or pasted with its own "+code" switches the picker to that country.
+ * Use toInternational() from @simbiz/ui-theme/phone to get +237671234567.
+ */
+export function PhoneInput({ label, hint, error, optional, id, value, onChange, required, autoFocus, disabled }: PhoneInputProps) {
+  const autoId = useId()
+  const controlId = id ?? autoId
+  const countries = useMemo(() => phoneCountryOptions(), [])
+  const country = phoneCountry(value.country)
+  const typeNumber = (text: string) => {
+    const split = splitInternational(text, value.country)
+    onChange(split === null ? { country: value.country, number: text } : { country: split.country, number: split.national })
+  }
+  return (
+    <FormField label={label} htmlFor={controlId} hint={hint} error={error} optional={optional}>
+      <div className="phone-field">
+        <span className={`field__control phone-field__country${error ? ' field__control--error' : ''}`}>
+          <span aria-hidden="true">+{country.dial}</span>
+          <Icon name="chevron-down" size={16} />
+          <select
+            aria-label="Country code"
+            value={country.code}
+            disabled={disabled}
+            onChange={(event) => onChange({ country: event.target.value, number: value.number })}
+          >
+            {countries.map((option) => (
+              <option key={option.code} value={option.code}>{option.name} (+{option.dial})</option>
+            ))}
+          </select>
+        </span>
+        <input
+          id={controlId}
+          type="tel"
+          inputMode="tel"
+          autoComplete="tel"
+          className={`field__control phone-field__number${error ? ' field__control--error' : ''}`}
+          placeholder={country.sample}
+          value={value.number}
+          required={required}
+          autoFocus={autoFocus}
+          disabled={disabled}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={hint && !error ? `${controlId}-hint` : undefined}
+          onChange={(event) => typeNumber(event.target.value)}
+        />
+      </div>
     </FormField>
   )
 }
