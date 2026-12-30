@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+import { endActivityOn } from '../../platform/database/end-activity.ts'
 import { insertNotification, type NotificationInput } from '../../platform/notifications.ts'
 
 /**
@@ -665,6 +666,8 @@ export function createVendorRepository(pool: Pick<Pool, 'query' | 'connect'>): V
            WHERE id = $1 AND deleted_at IS NULL`,
           [storeId],
         )
+        // Follows, reviews, posts and the likes, saves and comments on them end too (DEC-0062).
+        await endActivityOn(client, { storeIds: [storeId] })
         return products.rowCount ?? 0
       })
     },

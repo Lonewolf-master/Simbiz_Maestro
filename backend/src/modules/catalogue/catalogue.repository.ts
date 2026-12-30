@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+import { endActivityOn } from '../../platform/database/end-activity.ts'
 import type { AttributeDefinition } from './attributes.ts'
 import {
   notifyStoreFollowers as notifyPlatformFollowers,
@@ -921,6 +922,8 @@ export function createCatalogueRepository(pool: Pick<Pool, 'query' | 'connect'>)
          WHERE id = $1 AND deleted_at IS NULL`,
         [id],
       )
+      // Likes, saves, comments and reviews on the product end too (DEC-0062).
+      await endActivityOn(pool, { productIds: [id] })
     },
 
     async setProductStatus(id, status) {

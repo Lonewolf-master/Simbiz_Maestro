@@ -715,6 +715,9 @@ code, .mono { font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace; 
 /* ---------- Reports & media ---------- */
 
 .report-list { display: flex; flex-direction: column; gap: 1rem; }
+.report-item { border-radius: 16px; -webkit-touch-callout: none; }
+.report-item[data-selected='true'] > .card { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+@media (pointer: coarse) { .report-item { user-select: none; -webkit-user-select: none; } }
 .report__head { display: flex; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; align-items: center; }
 .report__content { margin: 0; padding: 0.875rem 1rem; border-radius: 12px; background: var(--m-container); display: grid; gap: 0.375rem; overflow-wrap: anywhere; }
 .report__title { font-weight: 500; }

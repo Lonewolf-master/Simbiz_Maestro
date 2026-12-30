@@ -552,3 +552,27 @@ dbTest('admin bulk store delete: super admin only, sub-stores first, owner told 
     await setSubstoresFlag(false)
   }
 })
+
+dbTest('select all matching stores: one request deletes every match (DEC-0060)', async () => {
+  const tag = `AllStores${Date.now()}`
+  const ids = []
+  for (let index = 0; index < 2; index++) {
+    const { tokens } = await registerAndLogin()
+    const created = await onboard(tokens.access_token, { business_name: `${tag} Shop ${index}` })
+    assert.equal(created.status, 201, JSON.stringify(created.body))
+    ids.push(created.body.main_store.id)
+  }
+  const { user: superUser } = await registerAndLogin()
+  await makeSuperAdmin(superUser.id)
+  const superToken = await adminTokenFor(pool, TEST_JWT_SECRET, superUser.id)
+  const listed = await api('GET', `/api/v1/admin/stores?q=${tag}`, { token: superToken })
+  assert.equal(listed.body.total, 2, JSON.stringify(listed.body))
+
+  const remove = (body) => api('POST', '/api/v1/admin/stores/delete', { token: superToken, body })
+  assert.equal((await remove({ all: true, filters: { q: tag, status: 'gone' }, expected: 2, reason: 'Fake stores' })).status, 400)
+  assert.equal((await remove({ all: true, filters: { q: tag }, expected: 1, reason: 'Fake stores' })).status, 409)
+  const result = await remove({ all: true, filters: { q: tag }, expected: 2, reason: 'Fake stores' })
+  assert.equal(result.status, 200, JSON.stringify(result.body))
+  assert.deepEqual([...result.body.deleted].sort(), [...ids].sort())
+  assert.equal((await api('GET', `/api/v1/admin/stores?q=${tag}`, { token: superToken })).body.total, 0)
+})

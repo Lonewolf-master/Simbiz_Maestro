@@ -1,7 +1,7 @@
 import type { Request, Response } from 'express'
 import type { AuthzService } from '../../platform/authz/authz.ts'
 import { PERMISSIONS } from '../../platform/authz/permissions.ts'
-import { readBulkIds, readReason } from '../../platform/http/bulk.ts'
+import { collectMatchingIds, readBulkTarget, readReason } from '../../platform/http/bulk.ts'
 import { sendApiError } from '../../platform/http/errors.ts'
 import {
   SERIES,
@@ -334,22 +334,51 @@ export function createAdministrationController(deps: AdministrationControllerDep
     },
 
     /**
-     * Deletes several accounts at once (DEC-0054): { ids, reason }. Each one
+     * Deletes several accounts at once (DEC-0054): { ids, reason }, or every
+     * account the list shows with its filters: { all: true, filters: { q,
+     * status, role, scope: 'staff' }, expected, reason } (DEC-0060). Each one
      * passes the same checks as any other account action; the ones that do not
      * are listed in `skipped` with the reason, and the rest are deleted.
      */
     async deleteUsers(request: Request, response: Response) {
       const actorId = request.auth?.userId ?? ''
       const body = (request.body ?? {}) as Record<string, unknown>
-      const ids = readBulkIds(body)
-      if ('error' in ids) {
-        sendApiError(response, 400, 'VALIDATION_ERROR', ids.error, request.requestId)
+      const target = readBulkTarget(body)
+      if ('error' in target) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', target.error, request.requestId)
         return
       }
       const reason = readReason(body)
       if ('error' in reason) {
         sendApiError(response, 400, 'VALIDATION_ERROR', reason.error, request.requestId)
         return
+      }
+      let ids: { ids: string[] }
+      if ('all' in target) {
+        const { q, status, role, scope } = target.all.filters
+        if (status !== undefined && oneOf(status, USER_STATUSES) === undefined) {
+          sendApiError(response, 400, 'VALIDATION_ERROR', 'filters.status is not a known status.', request.requestId)
+          return
+        }
+        const found = await collectMatchingIds(target.all, async (page, limit) => {
+          const result = await repository.listUsers({
+            page,
+            limit,
+            sort: 'created_desc',
+            ...(q !== undefined ? { q: q.slice(0, 100) } : {}),
+            ...(status !== undefined ? { status } : {}),
+            ...(role !== undefined ? { role: role.slice(0, 40) } : {}),
+            ...(scope === 'staff' ? { staffOnly: true } : {}),
+          })
+          return { ids: result.items.map((row) => String((row as { id: unknown }).id)), total: result.total }
+        })
+        if ('code' in found) {
+          sendApiError(response, found.status, found.code, found.message, request.requestId)
+          return
+        }
+        ids = found
+      } else {
+        ids = target
       }
       let staffManage: boolean | undefined
       const canManageStaff = async () => (staffManage ??= await authz.hasPermission(actorId, PERMISSIONS.staffManage))
@@ -489,6 +518,60 @@ export function createAdministrationController(deps: AdministrationControllerDep
         note,
       })
       response.status(200).json({ id: reportId, status, action, content_updated: result.applied })
+    },
+
+    /**
+     * Deletes several reports at once, or every report the list shows
+     * (DEC-0061, DEC-0060). A soft delete: the reported content stays as it is.
+     */
+    async deleteReports(request: Request, response: Response) {
+      const actorId = request.auth?.userId ?? ''
+      const body = (request.body ?? {}) as Record<string, unknown>
+      const target = readBulkTarget(body)
+      if ('error' in target) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', target.error, request.requestId)
+        return
+      }
+      const reason = readReason(body)
+      if ('error' in reason) {
+        sendApiError(response, 400, 'VALIDATION_ERROR', reason.error, request.requestId)
+        return
+      }
+      let ids: { ids: string[] }
+      if ('all' in target) {
+        const { status, target_type: targetType } = target.all.filters
+        if (status !== undefined && oneOf(status, REPORT_STATUSES) === undefined) {
+          sendApiError(response, 400, 'VALIDATION_ERROR', 'filters.status is not a known report status.', request.requestId)
+          return
+        }
+        if (targetType !== undefined && oneOf(targetType, REPORT_TARGETS) === undefined) {
+          sendApiError(response, 400, 'VALIDATION_ERROR', 'filters.target_type is not a known content type.', request.requestId)
+          return
+        }
+        const found = await collectMatchingIds(target.all, async (page, limit) => {
+          const result = await repository.listReports({
+            page,
+            limit,
+            ...(status !== undefined ? { status } : {}),
+            ...(targetType !== undefined ? { targetType } : {}),
+          })
+          return { ids: result.items.map((row) => String((row as { id: unknown }).id)), total: result.total }
+        })
+        if ('code' in found) {
+          sendApiError(response, found.status, found.code, found.message, request.requestId)
+          return
+        }
+        ids = found
+      } else {
+        ids = target
+      }
+      const deleted: string[] = []
+      const skipped: { id: string; reason: string }[] = []
+      for (const id of ids.ids) {
+        if (await repository.deleteReport(actorId, id, reason.reason)) deleted.push(id)
+        else skipped.push({ id, reason: 'This report no longer exists.' })
+      }
+      response.status(200).json({ deleted, skipped })
     },
 
     async listSettings(_request: Request, response: Response) {

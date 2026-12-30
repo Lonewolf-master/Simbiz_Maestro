@@ -14,20 +14,37 @@ const MOVE_TOLERANCE_PX = 10
  * `ids` are the rows on screen: choices outside them are dropped, so moving to
  * another page or filter never deletes rows the person can no longer see.
  * `linked` lists rows that follow a row's tick (a category's subcategories).
+ *
+ * "Select all" across pages (DEC-0060): with `total` (every item the list
+ * shows with its current filters) and `scope` (those filters, as text),
+ * `selectAllMatching()` selects all of them, on every page. The delete then
+ * names the filters instead of ids. Changing a filter, unticking a row or
+ * clearing the page leaves that mode.
  */
-export function useRowSelection(ids: readonly string[], canSelect: (id: string) => boolean = () => true, linked?: (id: string) => readonly string[]) {
+export function useRowSelection(
+  ids: readonly string[],
+  canSelect: (id: string) => boolean = () => true,
+  linked?: (id: string) => readonly string[],
+  { total = 0, scope = '' }: { total?: number; scope?: string } = {},
+) {
   const [active, setActive] = useState(false)
   const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set())
+  const [matching, setMatching] = useState<{ on: boolean; scope: string }>({ on: false, scope: '' })
+  // Selecting "all" belongs to the filters it was made with.
+  const allMatching = active && matching.on && matching.scope === scope
   const press = useRef<{ x: number; y: number; timer: number } | null>(null)
   const swallowClick = useRef(false)
 
   const selectable = ids.filter(canSelect)
-  const selected = selectable.filter((id) => chosen.has(id))
+  const selected = allMatching ? selectable : selectable.filter((id) => chosen.has(id))
   const allSelected = selectable.length > 0 && selected.length === selectable.length
+  /** More items match than this page shows, so "Select all N" is worth offering. */
+  const canSelectAllMatching = total > ids.length && total > 0
 
   const stop = useCallback(() => {
     setActive(false)
     setChosen(new Set())
+    setMatching({ on: false, scope: '' })
   }, [])
 
   const start = useCallback((id?: string) => {
@@ -37,6 +54,13 @@ export function useRowSelection(ids: readonly string[], canSelect: (id: string) 
 
   const toggle = (id: string) => {
     if (!canSelect(id)) return
+    if (allMatching) {
+      // Unticking one row leaves "all": the rest of this page stays ticked.
+      setMatching({ on: false, scope: '' })
+      const drop = new Set([id, ...(linked?.(id) ?? [])])
+      setChosen(new Set(selectable.filter((each) => !drop.has(each))))
+      return
+    }
     setChosen((current) => {
       const next = new Set(current)
       const on = !next.has(id)
@@ -49,7 +73,21 @@ export function useRowSelection(ids: readonly string[], canSelect: (id: string) 
     })
   }
 
-  const toggleAll = () => setChosen(allSelected ? new Set() : new Set(selectable))
+  /** Ticks or clears the rows on this page (and leaves "all"). */
+  const toggleAll = () => {
+    const clear = allSelected || allMatching
+    setMatching({ on: false, scope: '' })
+    setChosen(clear ? new Set() : new Set(selectable))
+  }
+
+  /** Every item that matches the current filters, on every page. */
+  const selectAllMatching = () => {
+    setActive(true)
+    setMatching({ on: true, scope })
+    setChosen(new Set(selectable))
+  }
+
+  const isSelected = (id: string) => (allMatching ? canSelect(id) : chosen.has(id))
 
   useEffect(() => {
     if (!active) return
@@ -73,7 +111,7 @@ export function useRowSelection(ids: readonly string[], canSelect: (id: string) 
 
   /** Spread on a row: long press to start, tap to toggle while selecting. */
   const rowProps = (id: string) => ({
-    'data-selected': active && chosen.has(id) ? 'true' : undefined,
+    'data-selected': active && isSelected(id) ? 'true' : undefined,
     onPointerDown: (event: PointerEvent) => {
       swallowClick.current = false
       if (active || (event.pointerType === 'mouse' && event.button !== 0)) return
@@ -116,7 +154,34 @@ export function useRowSelection(ids: readonly string[], canSelect: (id: string) 
     },
   })
 
-  return { active, selected, selectable, allSelected, isSelected: (id: string) => chosen.has(id), canSelect, start, stop, toggle, toggleAll, rowProps }
+  return {
+    active,
+    selected,
+    selectable,
+    allSelected,
+    allMatching,
+    total,
+    canSelectAllMatching,
+    isSelected,
+    canSelect,
+    start,
+    stop,
+    toggle,
+    toggleAll,
+    selectAllMatching,
+    rowProps,
+  }
 }
 
 export type RowSelection = ReturnType<typeof useRowSelection>
+
+/** Every item a list shows with these filters (DEC-0060). */
+export interface BulkAll {
+  total: number
+  filters: Record<string, string>
+}
+
+/** The `all` to pass to BulkDeleteDialog for a selection, or null. */
+export function allMatchingOf(selection: RowSelection, filters: Record<string, string>): BulkAll | null {
+  return selection.allMatching ? { total: selection.total, filters } : null
+}

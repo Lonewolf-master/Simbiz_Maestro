@@ -620,3 +620,31 @@ dbTest('engagement endpoint shape + hidden product 404', async () => {
   const badComments = await api('GET', '/api/v1/products/not-a-uuid/comments')
   assert.equal(badComments.status, 404)
 })
+
+dbTest('saved and following leave out deleted products and stores, in the list and the total', async () => {
+  const seed = await seedPublicProduct()
+  const { tokens } = await registerAndLogin()
+  const token = tokens.access_token
+  assert.equal((await api('PUT', `/api/v1/stores/${seed.storeId}/follow`, { token })).status, 201)
+  assert.equal((await api('PUT', '/api/v1/saves', { token, body: { target_type: 'product', target_id: seed.productId } })).status, 201)
+  const before = await api('GET', '/api/v1/users/me/saved', { token })
+  assert.equal(before.body.pagination.total, 1)
+
+  // A product that still exists but is not listed stays, shown as unavailable.
+  await pool.query(`UPDATE products SET status = 'draft' WHERE id = $1`, [seed.productId])
+  const unlisted = await api('GET', '/api/v1/users/me/saved', { token })
+  assert.equal(unlisted.body.pagination.total, 1)
+  assert.equal(unlisted.body.items[0].product.listed, false)
+
+  // Deleted product and store: gone from both lists and both totals.
+  await pool.query(`UPDATE products SET deleted_at = now() WHERE id = $1`, [seed.productId])
+  await pool.query(`UPDATE stores SET deleted_at = now() WHERE id = $1`, [seed.storeId])
+  const saved = await api('GET', '/api/v1/users/me/saved', { token })
+  assert.equal(saved.status, 200)
+  assert.equal(saved.body.items.length, 0)
+  assert.equal(saved.body.pagination.total, 0)
+  const following = await api('GET', '/api/v1/users/me/following', { token })
+  assert.equal(following.status, 200)
+  assert.equal(following.body.items.length, 0)
+  assert.equal(following.body.pagination.total, 0)
+})

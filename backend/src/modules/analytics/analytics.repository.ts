@@ -668,7 +668,7 @@ export function createAnalyticsRepository(pool: Pick<Pool, 'query'>): AnalyticsR
           `SELECT
              count(*) FILTER (WHERE state IN ('open', 'escalated'))::text AS open_cases,
              count(*) FILTER (WHERE state = 'assigned')::text AS assigned_cases,
-             (SELECT count(*) FROM reports WHERE status = 'open')::text AS open_reports
+             (SELECT count(*) FROM reports WHERE status = 'open' AND deleted_at IS NULL)::text AS open_reports
            FROM moderation_cases`,
         ),
       ])

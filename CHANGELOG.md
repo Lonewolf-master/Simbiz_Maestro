@@ -4,6 +4,42 @@ This file summarizes workspace changes. Detailed historical project delivery not
 [`docs/08-delivery/CHANGELOG.md`](./docs/08-delivery/CHANGELOG.md). Entries here describe repository changes only;
 they do not imply product approval or tester acceptance.
 
+## 2026-12-30 — Only real accounts and items are counted
+
+Follows the product owner's request (DEC-0062; FR-0217).
+
+- **Development database synced.** After the demo products and stores were removed, every row tied to a deleted account or a removed item was taken out of the counts: soft-deleted where the table allows it (vendors, posts, comments, reviews, likes, saves, follows, inquiries, product variants), removed otherwise (contact clicks, notifications, analytics events, image links, status views). Anonymous analytics from test runs and the search metrics of those days were removed too. A backup was taken first (`backend/db/backups/`, not committed), and the run is in the audit log as `platform.real_data_sync`.
+- **Result.** The Overview now reads 7 accounts, 3 vendors, 3 stores, 1 published product, 3 posts, 5 follows, 2 likes, 3 comments and 6 contact clicks; there are 225 analytics events.
+- **From now on.** Deleting a store or a product also ends the follows, likes, saves, comments, reviews and posts on it (`endActivityOn`), when an owner deletes it and when an admin deletes the account. Admin contact-click counts include only stores that still exist; the reports trend leaves deleted reports out.
+- **Kept.** The audit log and sign-in/security history are unchanged.
+- **Tests.** New `backend/test/activity-cleanup.test.mjs`: deleting a product, then its store, ends the activity on them.
+
+## 2026-12-30 — Overview and Reports errors fixed; Saved and Following match the database
+
+- **Overview and Reports (500).** The development database did not yet have migration `0028_reports_soft_delete` (DEC-0061), so the queries that read `reports.deleted_at` failed. The migration was applied to the development database at the product owner's request; both pages load again.
+- **Saved.** Saves of deleted products no longer appear (they showed as "Unavailable product") and no longer count in the Saved total on the Account page. A product that still exists but is not listed still shows as unavailable.
+- **Following.** The total now counts only stores that still exist, matching the list. Before, follows of deleted stores were counted but not shown.
+- **Data.** No rows were changed for this fix. After the demo products and stores were removed, the development database still holds rows that point at them (follows, saves, likes, posts and product images of deleted stores and products). The app no longer shows them; removing them is left to the product owner.
+- **Tests.** New backend test: Saved and Following leave out a deleted product and store, in the list and the total.
+
+## 2026-12-30 — Reports can be deleted, with Select all
+
+Follows the product owner's request (DEC-0061; FR-0216).
+
+- **Reports list.** Press and hold a report, or **Select**, then **Select page (N)** or **Select all {total}** (every report in the status tab and content type, on all pages), and **Delete** with a reason.
+- **Soft delete.** Migration `0028_reports_soft_delete` adds `deleted_at`, `deleted_by` and `delete_reason` to `reports`. Deleted reports leave the list, the status counts, the "N reports on this" count and the queue badges, and the rows stay as moderation history. The reported content is not changed. An open moderation case for the report is closed with the reason.
+- **API.** New `POST /api/v1/admin/reports/delete` (`moderation.review`), with `{ ids, reason }` or `{ all: true, filters: { status, target_type }, expected, reason }` and the DEC-0060 guards; audited as `report.deleted`.
+- **Tests.** A new backend test covers delete by ids, the kept row and closed case, the audit entry, 404 on later decisions, select-all with the 409 guard and bad filters.
+
+## 2026-12-30 — Select all across pages in portal bulk delete
+
+Follows the product owner's request (DEC-0060; FR-0215).
+
+- **Select page and Select all.** In selection mode on Accounts, Staff, Stores, Media review and Categories, the bar shows **Select page (N)** for the rows on screen and **Select all {total}** for every item that matches the current search and filters, on all pages. **Delete** after Select all clears the whole list in one request.
+- **API.** `POST /api/v1/admin/users/delete`, `/admin/stores/delete`, `/admin/media/delete` and `/admin/categories/delete` also take `{ all: true, filters, expected, reason }`. The server finds the items with the list's own query and applies the same per-item checks. It deletes nothing and answers `409 SELECTION_CHANGED` when more items match than the screen showed, and `400 TOO_MANY` above 5,000.
+- **Media.** Deleted files are removed from Cloudinary after the answer, 4 at a time, so large deletes return quickly.
+- **Tests.** New backend tests for each list: select-all deletes every match, the 409 guard, bad filters, and Staff scope skipping admin and Super Admin accounts.
+
 ## 2026-12-29 — Shared links show the product or store image
 
 Follows the product owner's request (DEC-0059; FR-0214).

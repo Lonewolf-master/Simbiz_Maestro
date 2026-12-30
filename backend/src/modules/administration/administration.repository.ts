@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg'
+import { endActivityOn } from '../../platform/database/end-activity.ts'
 
 /**
  * Read models and staff actions for the admin portal (FR-ADM-002/003/005/007/008,
@@ -41,8 +42,9 @@ export const SERIES: Record<string, SeriesDefinition> = {
     column: 'created_at',
     where: 'deleted_at IS NULL',
   },
-  contact_clicks: { source: 'contact_clicks', column: 'created_at', where: 'true' },
-  reports: { source: 'reports', column: 'created_at', where: 'true' },
+  // Clicks on stores that still exist; reports not deleted (DEC-0062).
+  contact_clicks: { source: 'contact_clicks c', column: 'c.created_at', where: 'EXISTS (SELECT 1 FROM stores s WHERE s.id = c.store_id AND s.deleted_at IS NULL)' },
+  reports: { source: 'reports', column: 'created_at', where: 'deleted_at IS NULL' },
   sign_ins: { source: 'auth_events', column: 'created_at', where: "outcome = 'success' AND method IN ('password', 'google')" },
   failed_sign_ins: { source: 'auth_events', column: 'created_at', where: "outcome IN ('failure', 'locked')" },
   active_accounts: { source: 'auth_events', column: 'created_at', where: "outcome = 'success' AND user_id IS NOT NULL", value: 'count(DISTINCT user_id)' },
@@ -54,10 +56,15 @@ export interface TimeseriesResult {
   series: Record<string, number[]>
 }
 
+/** Roles shown on the Staff page (same list as the identity module's staff repository). */
+const STAFF_ROLE_KEYS = ['super_admin', 'admin', 'moderator', 'support', 'ambassador']
+
 export interface UserListFilters {
   q?: string
   status?: string
   role?: string
+  /** Only staff and ambassadors (the Staff page; DEC-0060). */
+  staffOnly?: boolean
   sort: 'created_desc' | 'created_asc' | 'last_login_desc' | 'name_asc'
   page: number
   limit: number
@@ -197,7 +204,7 @@ export function createAdministrationRepository(pool: Pick<Pool, 'query' | 'conne
            (SELECT count(*) FROM follows WHERE deleted_at IS NULL)::text AS follows,
            (SELECT count(*) FROM likes WHERE deleted_at IS NULL)::text AS likes,
            (SELECT count(*) FROM comments WHERE deleted_at IS NULL)::text AS comments,
-           (SELECT count(*) FROM contact_clicks)::text AS contact_clicks`,
+           (SELECT count(*) FROM contact_clicks c WHERE EXISTS (SELECT 1 FROM stores s WHERE s.id = c.store_id AND s.deleted_at IS NULL))::text AS contact_clicks`,
       )
       return Object.fromEntries(Object.entries(result.rows[0] ?? {}).map(([key, value]) => [key, toNumber(value)]))
     },
@@ -207,7 +214,7 @@ export function createAdministrationRepository(pool: Pick<Pool, 'query' | 'conne
         `SELECT
            (SELECT count(*) FROM stores WHERE deleted_at IS NULL AND status = 'pending')::text AS pending_stores,
            (SELECT count(*) FROM media_assets WHERE status = 'pending')::text AS pending_media,
-           (SELECT count(*) FROM reports WHERE status IN ('open', 'in_review'))::text AS open_reports,
+           (SELECT count(*) FROM reports WHERE deleted_at IS NULL AND status IN ('open', 'in_review'))::text AS open_reports,
            (SELECT count(*) FROM users WHERE deleted_at IS NULL AND status = 'pending_activation')::text AS pending_activations,
            (SELECT count(*) FROM auth_credentials WHERE locked_until > now())::text AS locked_accounts,
            (SELECT count(*) FROM auth_events WHERE outcome IN ('failure', 'locked') AND created_at > now() - interval '24 hours')::text AS failed_sign_ins_24h`,
@@ -231,7 +238,7 @@ export function createAdministrationRepository(pool: Pick<Pool, 'query' | 'conne
            WHERE p.deleted_at IS NULL AND p.status = 'published'
            GROUP BY c.id ORDER BY count(p.id) DESC, c.slug LIMIT 10`,
         ),
-        pool.query<{ key: string; count: string }>(`SELECT target_type AS key, count(*)::text AS count FROM contact_clicks GROUP BY 1 ORDER BY 2 DESC`),
+        pool.query<{ key: string; count: string }>(`SELECT target_type AS key, count(*)::text AS count FROM contact_clicks c WHERE EXISTS (SELECT 1 FROM stores s WHERE s.id = c.store_id AND s.deleted_at IS NULL) GROUP BY 1 ORDER BY 2 DESC`),
         pool.query<{ key: string; count: string }>(
           `SELECT placement AS key, count(*)::text AS count
            FROM posts, unnest(placements) AS placement
@@ -303,6 +310,10 @@ export function createAdministrationRepository(pool: Pick<Pool, 'query' | 'conne
       if (filters.role !== undefined) {
         params.push(filters.role)
         where.push(`EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.revoked_at IS NULL AND r.role_key = $${params.length})`)
+      }
+      if (filters.staffOnly === true) {
+        params.push(STAFF_ROLE_KEYS)
+        where.push(`EXISTS (SELECT 1 FROM user_roles r WHERE r.user_id = u.id AND r.revoked_at IS NULL AND r.role_key = ANY($${params.length}::text[]))`)
       }
       const order = {
         created_desc: 'u.created_at DESC',
@@ -477,6 +488,8 @@ export function createAdministrationRepository(pool: Pick<Pool, 'query' | 'conne
           const removed = await client.query('UPDATE products SET deleted_at = now() WHERE deleted_at IS NULL AND store_id = ANY($1::uuid[])', [storeIds])
           products = removed.rowCount ?? 0
           await client.query('UPDATE posts SET deleted_at = now() WHERE deleted_at IS NULL AND store_id = ANY($1::uuid[])', [storeIds])
+          // Other people's follows, likes, saves, comments and reviews on them end too (DEC-0062).
+          await endActivityOn(client, { storeIds })
         }
         await client.query('UPDATE vendors SET deleted_at = now() WHERE user_id = $1 AND deleted_at IS NULL', [userId])
 
@@ -623,7 +636,7 @@ export function createAdministrationRepository(pool: Pick<Pool, 'query' | 'conne
     // ----- Reports and moderation ----------------------------------------------
 
     async listReports(filters: ReportFilters) {
-      const where: string[] = ['true']
+      const where: string[] = ['r.deleted_at IS NULL']
       const params: unknown[] = []
       if (filters.status !== undefined) {
         params.push(filters.status)
@@ -644,7 +657,7 @@ export function createAdministrationRepository(pool: Pick<Pool, 'query' | 'conne
                 COALESCE(cm.status, pr.status, sr.status, p.status) AS target_status,
                 p.slug AS product_slug,
                 COALESCE(cm.user_id, pr.user_id, sr.user_id) AS content_author_id,
-                (SELECT count(*) FROM reports other WHERE other.target_type = r.target_type AND other.target_id = r.target_id)::int AS reports_on_target,
+                (SELECT count(*) FROM reports other WHERE other.target_type = r.target_type AND other.target_id = r.target_id AND other.deleted_at IS NULL)::int AS reports_on_target,
                 mc.resolution_action, mc.resolution_notes, mc.assigned_to, assignee.display_name AS assigned_name
          FROM reports r
          JOIN users reporter ON reporter.id = r.reporter_user_id
@@ -658,11 +671,11 @@ export function createAdministrationRepository(pool: Pick<Pool, 'query' | 'conne
          ) mc ON true
          LEFT JOIN users assignee ON assignee.id = mc.assigned_to
          WHERE ${where.join(' AND ')}
-         ORDER BY (r.status IN ('open', 'in_review')) DESC, r.created_at DESC
+         ORDER BY (r.status IN ('open', 'in_review')) DESC, r.created_at DESC, r.id
          LIMIT $${params.length - 1} OFFSET $${params.length}`,
         params,
       )
-      const statusCounts = await pool.query<{ status: string; count: string }>(`SELECT status, count(*)::text AS count FROM reports GROUP BY 1`)
+      const statusCounts = await pool.query<{ status: string; count: string }>(`SELECT status, count(*)::text AS count FROM reports WHERE deleted_at IS NULL GROUP BY 1`)
       return {
         items: rows.rows,
         total: toNumber(count.rows[0]?.total),
@@ -672,10 +685,42 @@ export function createAdministrationRepository(pool: Pick<Pool, 'query' | 'conne
 
     async getReport(reportId: string) {
       const result = await pool.query<{ id: string; target_type: string; target_id: string; status: string }>(
-        'SELECT id, target_type, target_id, status FROM reports WHERE id = $1',
+        'SELECT id, target_type, target_id, status FROM reports WHERE id = $1 AND deleted_at IS NULL',
         [reportId],
       )
       return result.rows[0] ?? null
+    },
+
+    /**
+     * Deletes a report from the portal (DEC-0061). Reports are moderation
+     * history, so this is a soft delete: the row keeps who deleted it, when and
+     * why, and leaves the list and its counts. The reported content is not
+     * touched. A case still open for the report is closed with the reason.
+     */
+    async deleteReport(actorId: string, reportId: string, reason: string) {
+      return withTransaction(async (client) => {
+        const result = await client.query<{ status: string; target_type: string; target_id: string }>(
+          `UPDATE reports SET deleted_at = now(), deleted_by = $2, delete_reason = $3
+           WHERE id = $1 AND deleted_at IS NULL
+           RETURNING status, target_type, target_id`,
+          [reportId, actorId, reason],
+        )
+        const row = result.rows[0]
+        if (row === undefined) return false
+        await client.query(
+          `UPDATE moderation_cases SET state = 'resolved', resolved_at = now(),
+                  resolution_notes = COALESCE(resolution_notes || ' · ', '') || 'Report deleted: ' || $2
+           WHERE report_id = $1 AND state <> 'resolved'`,
+          [reportId, reason],
+        )
+        await audit(client, actorId, 'report.deleted', 'report', reportId, {
+          reason,
+          status: row.status,
+          target_type: row.target_type,
+          target_id: row.target_id,
+        })
+        return true
+      })
     },
 
     /**

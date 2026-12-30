@@ -827,3 +827,13 @@ dbTest('admin bulk category delete: subcategories go together, used categories s
   const audit = await pool.query(`SELECT metadata FROM audit_log WHERE action = 'admin.category_deleted' AND target_id = $1`, [parent.body.id])
   assert.equal(audit.rows[0].metadata.reason, 'Clean-up test')
 })
+
+dbTest('select all categories: refused when more exist than were shown (DEC-0060)', async () => {
+  const { user } = await registerAndLogin()
+  await makeAdmin(user.id)
+  const adminTok = await adminTokenFor(pool, TEST_JWT_SECRET, user.id)
+  const count = Number((await pool.query('SELECT count(*) FROM categories')).rows[0].count)
+  const result = await api('POST', '/api/v1/admin/categories/delete', { token: adminTok, body: { all: true, expected: count - 1, reason: 'Start over' } })
+  assert.equal(result.status, 409, JSON.stringify(result.body))
+  assert.equal(Number((await pool.query('SELECT count(*) FROM categories')).rows[0].count), count)
+})

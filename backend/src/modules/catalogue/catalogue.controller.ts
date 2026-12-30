@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import type { Request, Response } from 'express'
 import type { AnalyticsEventInput, EventEmitter } from '../../platform/events.ts'
-import { readBulkIds, readReason } from '../../platform/http/bulk.ts'
+import { readBulkTarget, readReason } from '../../platform/http/bulk.ts'
 import { sendApiError } from '../../platform/http/errors.ts'
 import { validateAttributes, type AttributeDefinition } from './attributes.ts'
 import type {
@@ -731,9 +731,9 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
       const userId = await requireAuthUser(request, response)
       if (userId === null) return
       const body = (request.body ?? {}) as Record<string, unknown>
-      const ids = readBulkIds(body)
-      if ('error' in ids) {
-        sendError(response, request, 400, 'VALIDATION_ERROR', ids.error)
+      const target = readBulkTarget(body)
+      if ('error' in target) {
+        sendError(response, request, 400, 'VALIDATION_ERROR', target.error)
         return
       }
       const reason = readReason(body)
@@ -742,6 +742,12 @@ export function createCatalogueController(deps: CatalogueControllerDeps) {
         return
       }
       const all = await repository.listAllCategories()
+      // "Select all" (DEC-0060): every category in the tree. Used ones are skipped below.
+      if ('all' in target && all.length > target.all.expected) {
+        sendError(response, request, 409, 'SELECTION_CHANGED', `${all.length} categories exist now, not ${target.all.expected}. Nothing was deleted. Check the list and try again.`)
+        return
+      }
+      const ids = 'all' in target ? { ids: all.map((category) => category.id) } : target
       const byId = new Map(all.map((category) => [category.id, category]))
       const skipped = new Map<string, string>()
       const chosen = ids.ids.filter((id) => {

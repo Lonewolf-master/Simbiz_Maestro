@@ -909,7 +909,7 @@ This log records all approved product and architectural decisions for the Local 
   - Deletion is a soft delete (DEC-0014). A deleted account cannot sign in, its tokens stop working, and its email and phone are free for a new account. Its posts, comments, likes, saves, follows and reviews leave the platform. A vendor's profile, stores, products and store posts go with it. The rows stay for the audit trail.
   - Store deletion works like an owner deleting their own store (DEC-0034): the store and its products leave every public surface. A store with live sub-stores is skipped unless its sub-stores are in the same request (they are removed first). The owner gets a `store.deleted` notification with the reason.
   - Endpoints: `POST /api/v1/admin/users/delete` and `POST /api/v1/admin/stores/delete`, body `{ ids (1–100), reason (5–500 characters) }`, answer `{ deleted, skipped: [{ id, reason }], products_removed }`. Rate limited to 30 a minute. Audited as `user.deleted_by_admin` and `store.deleted` (`by: 'admin'`).
-  - Selection covers the rows on the current page; changing page or filter drops choices that are no longer shown. Long press is 500 ms, cancelled by a 10 px move (a scroll).
+  - Selection covers the rows on the current page (*superseded by DEC-0060: **Select all** now reaches every page*); changing page or filter drops choices that are no longer shown. Long press is 500 ms, cancelled by a 10 px move (a scroll).
 - **Authority**: Product Owner (request, 2026-12-29)
 - **Supersedes**: in DEC-0034, "close down (not delete) a store" as the only admin action on a store: closing still never deletes, and deleting is now a separate action
 - **Affected Code**: `backend/src/platform/http/bulk.ts`; `backend/src/modules/administration/` (`administration.controller.ts`, `administration.repository.ts`, `administration.routes.ts`); `backend/src/modules/vendor/` (`vendor.controller.ts`, `vendor.routes.ts`); `backend/src/platform/http/openapi.ts`; `admin/src/components/use-row-selection.ts`, `admin/src/components/BulkDelete.tsx`, `admin/src/pages/UsersPage.tsx`, `admin/src/pages/StoresPage.tsx`, `admin/src/lib/endpoints.ts`, `admin/src/styles.css`; tests in `backend/test/administration.test.mjs`, `backend/test/vendor.test.mjs`
@@ -926,7 +926,7 @@ This log records all approved product and architectural decisions for the Local 
   3. **Pinned category editor.** On Categories, the edit/manage panel stays where it is while the tree beside it scrolls; on narrow screens the two stack and scroll normally.
   4. **Category data (development database, one-off fix).** The 474 inactive categories (all leftovers from automated test runs; every product and store that used them was already deleted) were erased. The 46 default categories from migration 0011 were already present and active, so nothing had to be added.
 - **Proposed** (implementation choices):
-  - **Not deletable**: Reports, Audit log and Security events. They are the moderation and security history (DEC-0014, DEC-0018, DEC-0040). Reports are closed by resolving or dismissing them, not deleted.
+  - **Not deletable**: Reports (*superseded by DEC-0061: reports can now be deleted, as a soft delete*), Audit log and Security events. They are the moderation and security history (DEC-0014, DEC-0018, DEC-0040). Reports are closed by resolving or dismissing them, not deleted.
   - **Staff**: uses the account delete of DEC-0054 (`POST /admin/users/delete`), so the same rules apply: never yourself or a Super Admin.
   - **Media review** (`media.moderate`): `POST /api/v1/admin/media/delete` soft-deletes the files like an owner deletion, and removes them from Cloudinary on a best-effort basis. The list is now paged (`limit`, `offset`) and returns `total`.
   - **Categories** (`admin.catalogue_manage`): `POST /api/v1/admin/categories/delete` erases categories for good, since the table has no soft delete. A category still used by live products or stores is skipped ("Move them to another category first"). A parent is skipped unless all its subcategories go with it; ticking a parent ticks its subcategories. The tree pages by top-level category.
@@ -1020,6 +1020,63 @@ This log records all approved product and architectural decisions for the Local 
 - **Affected Code**: `backend/src/modules/discovery/link-preview.ts`, `discovery.controller.ts`, `discovery.repository.ts`, `discovery.routes.ts`; `backend/src/platform/http/openapi.ts`; `tooling/vite/link-preview.ts`; `frontend/vite.config.ts`; `frontend/public/brand/share-card.png`; tests in `backend/test/discovery.test.mjs`
 - **Traceability**: SRS FR-STORE-005; SRS §"Public storefronts and shareable product/store URLs"; DEC-0016; DEC-0036; FR-0214
 
+### DEC-0060: Select All Matching Items across Pages in Portal Bulk Delete
+
+- **Date**: 2026-12-30
+- **Status**: Confirmed (in portal bulk delete, a page select that ticks the rows on the current page, for example "Select page (10)", and a **Select all** button that selects every item in the list across all pages, so deleting after Select all clears the whole list; on every bulk-delete list, including Media review). **Proposed**: the implementation choices below.
+- **Context**: Product owner, 2026-12-30: "the select all should select all products as in all product and not just for that pagination. so include select all 10, and the select all button, so that deleting from select all clears the entire list. add this feature as well to the media review section. this would make querying faster"
+- **Decision**: In selection mode, the bar shows **Select page (N)** (or **Clear page**) and, when the list has more items than the page shows, **Select all {total}**. Select all selects every item that matches the list's current search and filters, on every page. **Delete** then deletes all of them in one request. This applies to Accounts, Staff, Stores, Media review and Categories.
+- **Proposed** (implementation choices):
+  - **What "all" means.** All items that match the filters on screen: Accounts (search, status, role), Staff (search, role, status; staff accounts only), Stores (status, visibility, search), Media review (status tab). Categories has no filter, so all means every category.
+  - **Request.** The delete endpoints also take `{ all: true, filters, expected, reason }` instead of `{ ids, reason }`. `expected` is the count the screen showed. The server finds the items through the list's own query, so the filters mean exactly what they mean on screen. Each item goes through the same checks as before, and items that cannot be deleted are listed back. The dialog then groups them by reason with a count.
+  - **Guard against change.** If more items match when the request arrives than the screen showed, nothing is deleted and the answer is `409 SELECTION_CHANGED` ("N items match now, not M. Nothing was deleted. Reload the list and try again.").
+  - **Cap.** At most 5,000 items in one select-all delete (`400 TOO_MANY`). The ids form stays at 1–100.
+  - **Selection behaviour.** Select all is dropped when the search or a filter changes, and by **Clear selection**. Unticking one row drops back to a page selection without that row. The page checkbox in the table header ticks the page only. The confirm dialog says "all N …" instead of listing names.
+  - **Media files.** Removal from Cloudinary for deleted media now runs after the answer, 4 files at a time, best effort, so a large delete does not keep the portal waiting.
+- **Authority**: Product Owner (request, 2026-12-30)
+- **Supersedes**: in DEC-0054, "Selection covers the rows on the current page" (Proposed). A page selection still covers the current page; Select all now reaches every page.
+- **Affected Code**: `backend/src/platform/http/bulk.ts`; `backend/src/modules/administration/administration.controller.ts`, `administration.repository.ts`; `backend/src/modules/vendor/vendor.controller.ts`; `backend/src/modules/media/media.controller.ts`; `backend/src/modules/catalogue/catalogue.controller.ts`; `backend/src/platform/http/openapi.ts`; `admin/src/components/use-row-selection.ts`, `BulkDelete.tsx`; `admin/src/lib/endpoints.ts`, `catalogue.ts`; `admin/src/pages/UsersPage.tsx`, `StaffPage.tsx`, `StoresPage.tsx`, `MediaPage.tsx`, `CataloguePage.tsx`; tests in `backend/test/administration.test.mjs`, `vendor.test.mjs`, `media.test.mjs`, `catalogue.test.mjs`
+- **Traceability**: DEC-0054; DEC-0055; FR-0215
+
+### DEC-0061: Reports Can Be Deleted from the Portal, Several at a Time or All
+
+- **Date**: 2026-12-30
+- **Status**: Confirmed (the Reports list gets the same selection and delete as the other portal lists, including **Select page** and **Select all** across pages, DEC-0060). **Proposed**: the implementation choices below.
+- **Context**: Product owner, 2026-12-30, after DEC-0060: "add this feature to the reports section as well. proceed"
+- **Decision**: On Reports, pressing and holding a report (or **Select**) turns on selection. The bar offers **Select page (N)** and **Select all {total}**, and **Delete** asks for a reason. Select all covers every report that matches the status tab and the content type, on all pages.
+- **Proposed** (implementation choices):
+  - **Soft delete.** Reports are moderation history (DEC-0014, DEC-0018: soft deletion where moderation needs history). A deleted report leaves the list, the status counts, the "N reports on this" count and the Reports queue badge. Its row stays with who deleted it, when and why (`deleted_at`, `deleted_by`, `delete_reason`; migration 0028). It can no longer be reviewed, resolved or dismissed.
+  - **Content unchanged.** Deleting a report does not hide or remove the reported content. The dialog says so: to act on the content, decide on the report instead.
+  - **Open cases.** A moderation case still open for the report (for example "in review") is closed, with "Report deleted: {reason}" added to its notes.
+  - **Who.** `moderation.review`, the permission that handles reports. In the portal this is the Admin and the Super Admin today, because only they have portal access (DEC-0040).
+  - **Endpoint.** `POST /api/v1/admin/reports/delete`, with `{ ids (1–100), reason }` or `{ all: true, filters: { status, target_type }, expected, reason }`, and the DEC-0060 guards (409 `SELECTION_CHANGED`, 5,000 cap). Audited as `report.deleted` with the reason. 30 a minute.
+  - **Counts that keep deleted reports.** "Reports filed" on an account counts reports that were filed, so deleted reports still count there. (*The reports trend in Analytics no longer counts them: superseded by DEC-0062.*)
+- **Authority**: Product Owner (request, 2026-12-30)
+- **Supersedes**: in DEC-0055, Reports in the "Not deletable" list (Proposed). The Audit log and Security events stay not deletable.
+- **Affected Code**: `backend/db/migrations/0028_reports_soft_delete.*.sql`; `backend/src/modules/administration/administration.controller.ts`, `administration.repository.ts`, `administration.routes.ts`; `backend/src/modules/analytics/analytics.repository.ts`; `backend/src/platform/http/openapi.ts`; `admin/src/pages/ReportsPage.tsx`; `admin/src/lib/endpoints.ts`; `admin/src/styles.css`; tests in `backend/test/administration.test.mjs`
+- **Traceability**: DEC-0014; DEC-0018; DEC-0055; DEC-0060; FR-0216
+
+### DEC-0062: The Platform Counts Only Real Accounts and Items That Still Exist
+
+- **Date**: 2026-12-30
+- **Status**: Confirmed (after the demo products and stores were removed, every count and list in the admin portal and the web app reflects only the activity of real accounts on items that still exist: products, vendors, likes, follows, comments, contact clicks and the rest). **Proposed**: the rules and implementation choices below.
+- **Context**: Product owner, 2026-12-30: "now that we have removed all demo data in the system, synchronize the entire system to read only real values i.e., Products, Vendors, likes, follows, comments, contact clicks etc, should be reinitialized to only the activities of real accounts in this system. this is both for the admin and the frontend. proceed"
+- **Decision**:
+  1. **One-time sync of the development database** (2026-12-30). A row stays only when the account behind it is live (or it is anonymous) and the item it points at still exists. A backup was taken first (`backend/db/backups/dev-before-real-data-sync-2026-12-30.dump`, not committed). The run is recorded in the audit log as `platform.real_data_sync` with the row counts.
+  2. **From now on, deleting a store or a product ends the activity on it**: the store's follows, reviews and posts, and the likes, saves, comments and reviews on its products and posts. This applies when an owner deletes a store or product and when an admin deletes an account.
+  3. **Admin counts** of contact clicks (Overview total, trend, breakdown) count only clicks on stores that still exist. The reports trend counts only reports that are not deleted.
+- **Proposed** (rules and implementation choices):
+  - **Who is real.** The 7 live accounts. All 3,716 `@example.test` accounts (automated test runs) and the 6 `demo.simbiz.test` accounts were already deleted.
+  - **Soft or hard.** Tables with `deleted_at` were soft-deleted (DEC-0014): vendors (2,105), product variants (45), posts (173), comments (103), product reviews (206), store reviews (70), likes (42), saves (18), follows (167), inquiries (109). Tables without it were cleared of those rows: product image links (504), post images links (159), status views (19), contact clicks (241), notifications (1,280 of deleted accounts, plus 9 of real accounts that linked to removed items), events (3,487 on removed items or by deleted accounts).
+  - **Test traffic in analytics.** Anonymous events that point at nothing cannot be traced to an account, so they were judged by origin: those marked as tests (`source_surface = 'test'`, `t…` test sessions), dated before the first real account, or recorded on the four days when test runs created 100+ test accounts each were removed (6,321). The search metrics of those days were removed too (25 rows). One anonymous search on another day was kept.
+  - **Kept as history**: the audit log, sign-in and security events (DEC-0040, DEC-0055), and deleted rows of soft-deleted tables. So the Security page and "failed sign-ins" still include earlier test sign-ins.
+  - **Helper.** `backend/src/platform/database/end-activity.ts` (`endActivityOn`), called from account deletion, store deletion and product deletion.
+  - **Not repeated automatically.** The sync script is a one-off, kept out of the repository (in this delivery it ran from a scratch folder). A production or staging database would need its own reviewed run.
+- **Authority**: Product Owner (request, 2026-12-30)
+- **Supersedes**: in DEC-0061, "the reports trend in Analytics counts deleted reports" (Proposed). "Reports filed" on an account still counts them.
+- **Affected Code**: `backend/src/platform/database/end-activity.ts`; `backend/src/modules/administration/administration.repository.ts`; `backend/src/modules/vendor/vendor.repository.ts`; `backend/src/modules/catalogue/catalogue.repository.ts`; `.gitignore` (`backend/db/backups/`); tests in `backend/test/activity-cleanup.test.mjs`
+- **Traceability**: DEC-0014; DEC-0018; DEC-0054; DEC-0061; FR-0217
+
 ---
 
 ## Decision Index
@@ -1079,12 +1136,15 @@ This log records all approved product and architectural decisions for the Local 
 | DEC-0051 | Forgot Password Starts with a Channel Choice; Email Coming Soon; WhatsApp Number Confirmed Before Sending | Confirmed (implementation choices Proposed; Meta credentials Open); item 2 superseded by DEC-0057 | 2026-12-29 |
 | DEC-0052 | WhatsApp Codes by Reply: the Person Messages SiMBBiZ First | Confirmed (implementation choices Proposed; return to templates Open) | 2026-12-29 |
 | DEC-0053 | Phone Numbers Entered as Country Code + Number | Confirmed (implementation choices Proposed; other phone fields and strict API format Open) | 2026-12-29 |
-| DEC-0054 | Deleting Accounts and Stores from the Admin Portal, Several at a Time | Confirmed (implementation choices Proposed; store deletion by admins and hard delete Open) | 2026-12-29 |
-| DEC-0055 | Bulk Delete on Every Portal List with Removable Items; Short Pages; Pinned Category Editor | Confirmed (implementation choices and the deletable-list set Proposed; demo data removal Open) | 2026-12-29 |
+| DEC-0054 | Deleting Accounts and Stores from the Admin Portal, Several at a Time | Confirmed (implementation choices Proposed; store deletion by admins and hard delete Open); page-only selection superseded by DEC-0060 | 2026-12-29 |
+| DEC-0055 | Bulk Delete on Every Portal List with Removable Items; Short Pages; Pinned Category Editor | Confirmed (implementation choices and the deletable-list set Proposed; demo data removal Open); Reports exclusion superseded by DEC-0061 | 2026-12-29 |
 | DEC-0056 | Platform Pages Centred in the Main Area | Confirmed; supersedes DEC-0049 item 7 for narrow pages | 2026-12-29 |
 | DEC-0057 | Account Emails and SMS through Brevo; Email Verification by Link and Number Match; Welcome Email | Confirmed (implementation choices Proposed; SMS credits, domain sender and production logo address Open); supersedes DEC-0051 item 2; card layout superseded by DEC-0058 | 2026-12-29 |
 | DEC-0058 | Email Layout without a Frame, Centred like the Auth Screens | Confirmed (sizes and spacing Proposed); supersedes the card of DEC-0057 item 3 | 2026-12-29 |
 | DEC-0059 | Link Previews for Shared Product and Store Links | Confirmed (implementation choices Proposed; production host Open) | 2026-12-29 |
+| DEC-0060 | Select All Matching Items across Pages in Portal Bulk Delete | Confirmed (implementation choices Proposed); supersedes DEC-0054 page-only selection | 2026-12-30 |
+| DEC-0061 | Reports Can Be Deleted from the Portal, Several at a Time or All | Confirmed (implementation choices Proposed); supersedes the Reports exclusion of DEC-0055; reports-trend rule superseded by DEC-0062 | 2026-12-30 |
+| DEC-0062 | The Platform Counts Only Real Accounts and Items That Still Exist | Confirmed (rules and implementation choices Proposed); one-time development database sync done 2026-12-30 | 2026-12-30 |
 
 ---
 
