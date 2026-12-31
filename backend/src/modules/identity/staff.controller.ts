@@ -269,6 +269,15 @@ export function createStaffController(deps: StaffControllerDeps) {
           targetId: target.id,
           metadata: { role: body.role },
         })
+        if (body.action === 'grant' && body.role === 'super_admin' && target.roles.includes('admin')) {
+          await repository.insertAudit({
+            actorUserId: actorId,
+            action: 'staff.role_revoked',
+            targetType: 'user',
+            targetId: target.id,
+            metadata: { role: 'admin', reason: 'super_admin_granted' },
+          })
+        }
       }
       const updated = await staff.find(target.id)
       response.status(200).json({ changed, staff: updated === null ? null : staffView(updated) })

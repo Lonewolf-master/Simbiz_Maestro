@@ -98,6 +98,25 @@ export function createStaffRepository(pool: Pick<Pool, 'query'>): StaffRepositor
     },
 
     async grantRole(userId, role, grantedBy) {
+      if (role === 'super_admin') {
+        const result = await pool.query<{ role_key: string }>(
+          `WITH super_admin_grant AS (
+             INSERT INTO user_roles (user_id, role_key, granted_by) VALUES ($1, $2, $3)
+             ON CONFLICT (user_id, role_key) WHERE revoked_at IS NULL DO NOTHING
+             RETURNING role_key
+           ),
+           admin_revoke AS (
+             UPDATE user_roles SET revoked_at = now()
+             WHERE user_id = $1 AND role_key = 'admin' AND revoked_at IS NULL
+             RETURNING role_key
+           )
+           SELECT role_key FROM super_admin_grant
+           UNION ALL
+           SELECT role_key FROM admin_revoke`,
+          [userId, role, grantedBy],
+        )
+        return result.rows.some((row) => row.role_key === role)
+      }
       const result = await pool.query(
         `INSERT INTO user_roles (user_id, role_key, granted_by) VALUES ($1, $2, $3)
          ON CONFLICT (user_id, role_key) WHERE revoked_at IS NULL DO NOTHING`,

@@ -563,6 +563,7 @@ dbTest('only the Super Admin creates staff; the account activates with the email
   const grantSuperAdmin = await api('POST', `/api/v1/admin/staff/${staffId}/roles`, { token: superToken, body: { role: 'super_admin', action: 'grant' } })
   assert.equal(grantSuperAdmin.status, 200)
   assert.ok(grantSuperAdmin.body.staff.roles.includes('super_admin'))
+  assert.ok(!grantSuperAdmin.body.staff.roles.includes('admin'), 'Super Admin promotion removes the redundant Admin role')
 
   const list = await api('GET', `/api/v1/admin/staff?q=${encodeURIComponent(newEmail)}`, { token: superToken })
   assert.equal(list.status, 200)
