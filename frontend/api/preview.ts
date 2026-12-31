@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { injectPreview, previewTags, type Preview } from '../../tooling/vite/link-preview.ts'
+import { injectPreview, previewTags, type Preview } from '../../tooling/vite/link-preview.js'
 
 const PAGE_PATH = /^\/(product|store)\/[a-z0-9]+(?:-[a-z0-9]+)*\/?$/
 const API_TIMEOUT_MS = 2500
