@@ -13,6 +13,7 @@ import { AuthScreen } from './AuthScreen.tsx'
 import { GoogleButton } from './GoogleAuth.tsx'
 import { MatchResult, NumberChoices } from './NumberMatch.tsx'
 import { errorText } from './number-match.ts'
+import { useGoogleSignInReady } from './useGoogleSignInReady.ts'
 
 /** The page the other device opens: Google sign-in, then pick the number. */
 export function GoogleConfirmPage() {
@@ -24,6 +25,7 @@ export function GoogleConfirmPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<{ status: 'approved' | 'denied'; message: string } | null>(null)
+  const authPreparation = useGoogleSignInReady()
 
   const start = async () => {
     setBusy(true)
@@ -87,7 +89,8 @@ export function GoogleConfirmPage() {
   return (
     <AuthScreen title="Confirm a new sign-up" subtitle="Sign in with the same Google account you used on your other device. You will then pick the number it shows.">
       <div className="google-auth">
-        <GoogleButton label="Continue with Google" busy={busy} onClick={() => void start()} />
+        <GoogleButton label="Continue with Google" busy={busy} disabled={!authPreparation.ready} onClick={() => void start()} />
+        {authPreparation.error ? <p className="field__error" role="alert">{authPreparation.error}</p> : null}
         {error ? <p className="field__error" role="alert">{error}</p> : null}
       </div>
     </AuthScreen>
