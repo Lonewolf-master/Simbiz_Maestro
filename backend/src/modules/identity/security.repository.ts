@@ -62,7 +62,7 @@ export interface PendingAccountInput {
   displayName: string
   phone?: string
   locale: 'en' | 'fr'
-  roleKey: 'admin' | 'ambassador'
+  roleKey: 'super_admin' | 'admin' | 'ambassador'
   createdBy: string
 }
 

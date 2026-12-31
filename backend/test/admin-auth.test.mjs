@@ -493,7 +493,8 @@ dbTest('only the Super Admin creates staff; the account activates with the email
   const forbidden = await api('POST', '/api/v1/admin/staff', { token: adminToken, body: { email: newEmail, display_name: 'Amb One', role: 'ambassador' } })
   assert.equal(forbidden.status, 403)
   assert.equal((await api('POST', '/api/v1/admin/staff', { token: superAdmin.tokens.access_token, body: { email: newEmail, display_name: 'Amb One', role: 'ambassador' } })).status, 401)
-  assert.equal((await api('POST', '/api/v1/admin/staff', { token: superToken, body: { email: newEmail, display_name: 'Amb One', role: 'super_admin' } })).status, 400)
+  const superAdminEmail = uniqueEmail('super-admin')
+  assert.equal((await api('POST', '/api/v1/admin/staff', { token: superToken, body: { email: superAdminEmail, display_name: 'Super Admin Two', role: 'super_admin' } })).status, 201)
   assert.equal((await api('POST', '/api/v1/admin/staff', { token: superToken, body: { email: 'not-an-email', display_name: 'Amb One', role: 'ambassador' } })).status, 400)
 
   const created = await api('POST', '/api/v1/admin/staff', { token: superToken, body: { email: newEmail, display_name: 'Amb One', role: 'ambassador' } })
@@ -559,6 +560,9 @@ dbTest('only the Super Admin creates staff; the account activates with the email
   const revoke = await api('POST', `/api/v1/admin/staff/${staffId}/roles`, { token: superToken, body: { role: 'admin', action: 'revoke' } })
   assert.equal(revoke.status, 200)
   assert.equal((await api('GET', '/api/v1/admin/auth/me', { token: staffPortalToken })).status, 401, 'revocation takes effect at once')
+  const grantSuperAdmin = await api('POST', `/api/v1/admin/staff/${staffId}/roles`, { token: superToken, body: { role: 'super_admin', action: 'grant' } })
+  assert.equal(grantSuperAdmin.status, 200)
+  assert.ok(grantSuperAdmin.body.staff.roles.includes('super_admin'))
 
   const list = await api('GET', `/api/v1/admin/staff?q=${encodeURIComponent(newEmail)}`, { token: superToken })
   assert.equal(list.status, 200)

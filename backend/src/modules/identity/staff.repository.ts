@@ -8,7 +8,7 @@ import type { Pool } from 'pg'
 
 export const STAFF_ROLE_KEYS = ['super_admin', 'admin', 'moderator', 'support', 'ambassador'] as const
 /** Roles the Super Admin may grant or revoke from the portal. */
-export const MANAGEABLE_ROLE_KEYS = ['admin', 'ambassador'] as const
+export const MANAGEABLE_ROLE_KEYS = ['super_admin', 'admin', 'ambassador'] as const
 export type ManageableRole = (typeof MANAGEABLE_ROLE_KEYS)[number]
 
 export interface StaffRow {

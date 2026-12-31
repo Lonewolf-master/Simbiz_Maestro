@@ -106,7 +106,7 @@ export function createStaffController(deps: StaffControllerDeps) {
         return
       }
       if (!isManageableRole(body.role)) {
-        sendApiError(response, 400, 'VALIDATION_ERROR', 'Role must be admin or ambassador.', request.requestId)
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'Role must be super admin, admin or ambassador.', request.requestId)
         return
       }
       let phone: string | undefined
@@ -242,7 +242,7 @@ export function createStaffController(deps: StaffControllerDeps) {
       const target = await loadTarget(request, response)
       if (target === null) return
       if (!isManageableRole(body.role) || (body.action !== 'grant' && body.action !== 'revoke')) {
-        sendApiError(response, 400, 'VALIDATION_ERROR', 'Send role (admin or ambassador) and action (grant or revoke).', request.requestId)
+        sendApiError(response, 400, 'VALIDATION_ERROR', 'Send role (super admin, admin or ambassador) and action (grant or revoke).', request.requestId)
         return
       }
       if (target.id === actorId) {
