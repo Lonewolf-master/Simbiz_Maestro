@@ -12,7 +12,7 @@ import { createMessagingModule } from '../../modules/messaging/index.ts'
 import { createPostsModule } from '../../modules/posts/index.ts'
 import { createSocialModule } from '../../modules/social/index.ts'
 import { createVendorModule } from '../../modules/vendor/index.ts'
-import type { AppServices } from '../../app.ts'
+import type { AppServices } from '../../application.ts'
 
 export function createApiV1Router(readinessRepository: ReadinessRepository, services?: AppServices) {
   const router = Router()

@@ -13,7 +13,7 @@ export type { InboundMessage } from '../../platform/messaging/whatsapp.ts'
 /** Handles a text someone sent to the business number (wired in by the API router). */
 export type InboundMessageHandler = (message: InboundMessage) => Promise<void>
 
-/** Path of the webhook; app.ts gives it a raw-body parser for signature checks. */
+/** Path of the webhook; application.ts gives it a raw-body parser for signature checks. */
 export const WHATSAPP_WEBHOOK_PATH = '/webhooks/whatsapp'
 
 export interface MessagingModuleDeps {
