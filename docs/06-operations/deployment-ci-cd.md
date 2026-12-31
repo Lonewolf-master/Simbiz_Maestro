@@ -2,7 +2,7 @@
 
 ## Status
 
-**Draft delivery guidance.** Vercel is confirmed for the separate public web and admin deployments (DEC-0063), using Vercel-provided domains. The Production API is live and both app projects have been created; initial builds exposed missing Linux x64 optional native packages in the workspace lockfile. The lockfile fix is validated in a clean Linux build, with Vercel redeployment still pending.
+**Draft delivery guidance.** Vercel is confirmed for the separate public web and admin deployments (DEC-0063), using Vercel-provided domains. The Production API is live and both app projects have been created; initial builds exposed missing Linux x64 optional native packages in the workspace lockfile. The fix passes clean Linux builds and both protected Preview deployments; Production release awaits the fix reaching `main`.
 
 ## Current workflow
 
