@@ -1,6 +1,6 @@
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express'
-import { createRequire } from 'node:module'
 import { timingSafeEqual } from 'node:crypto'
+import * as helmet from 'helmet'
 import swaggerUi from 'swagger-ui-express'
 import type { Pool } from 'pg'
 import { createApiV1Router } from './api/v1/router.ts'
@@ -23,7 +23,17 @@ import { requestIdMiddleware } from './platform/http/request-id.ts'
 import { requestLoggerMiddleware } from './platform/http/request-logger.ts'
 import { createOpenApiDocument } from './platform/http/openapi.ts'
 
-const createHelmetMiddleware: () => RequestHandler = createRequire(import.meta.url)('helmet')
+function isHelmetFactory(value: unknown): value is () => RequestHandler {
+  return typeof value === 'function'
+}
+
+function createHelmetMiddleware(): RequestHandler {
+  const helmetFactory: unknown = helmet.default
+  if (!isHelmetFactory(helmetFactory)) {
+    throw new TypeError('Helmet default export is not a middleware factory.')
+  }
+  return helmetFactory()
+}
 
 export interface AppServices {
   pool: Pick<Pool, 'query' | 'connect'>
