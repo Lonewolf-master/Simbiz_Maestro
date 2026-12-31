@@ -1,6 +1,6 @@
 import express, { type ErrorRequestHandler } from 'express'
 import { timingSafeEqual } from 'node:crypto'
-import helmet from 'helmet'
+import { default as helmet } from 'helmet'
 import swaggerUi from 'swagger-ui-express'
 import type { Pool } from 'pg'
 import { createApiV1Router } from './api/v1/router.ts'
