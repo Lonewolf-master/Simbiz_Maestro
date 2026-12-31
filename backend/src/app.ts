@@ -1,4 +1,4 @@
-import express from 'express'
+import type { Request, Response } from 'express'
 import { createApp } from './application.ts'
 import { createPostgresReadinessRepository } from './modules/health/health.repository.ts'
 import { loadConfig } from './platform/config/config.ts'
@@ -18,7 +18,6 @@ function getConfiguredApplication(): ConfiguredApplication {
   return configuredApplication
 }
 
-const app = express()
-app.use((request, response, next) => getConfiguredApplication()(request, response, next))
-
-export default app
+export default function handler(request: Request, response: Response) {
+  return getConfiguredApplication()(request, response)
+}
