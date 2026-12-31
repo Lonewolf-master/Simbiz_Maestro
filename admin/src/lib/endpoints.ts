@@ -340,11 +340,11 @@ export interface StaffRow {
 
 export const listStaff = (params: { q?: string; role?: string; status?: string; page?: number; limit?: number }) =>
   api<Paged<StaffRow> & { email_delivery_available: boolean }>(`/admin/staff${qs(params)}`)
-export const createStaff = (body: { email: string; display_name: string; role: 'admin' | 'ambassador'; phone?: string }) =>
+export const createStaff = (body: { email: string; display_name: string; role: 'super_admin' | 'admin' | 'ambassador'; phone?: string }) =>
   api<{ staff: StaffRow; activation: { status: string; destination?: string; expires_at?: string }; message: string }>('/admin/staff', { method: 'POST', body })
 export const resendActivation = (id: string) =>
   api<{ status: 'sent'; destination: string; expires_at: string }>(`/admin/staff/${encodeURIComponent(id)}/resend-activation`, { method: 'POST', body: {} })
-export const changeStaffRole = (id: string, role: 'admin' | 'ambassador', action: 'grant' | 'revoke') =>
+export const changeStaffRole = (id: string, role: 'super_admin' | 'admin' | 'ambassador', action: 'grant' | 'revoke') =>
   api<{ changed: boolean; staff: StaffRow | null }>(`/admin/staff/${encodeURIComponent(id)}/roles`, { method: 'POST', body: { role, action } })
 export const resetStaffMfa = (id: string) =>
   api<{ status: 'mfa_reset'; message: string }>(`/admin/staff/${encodeURIComponent(id)}/mfa/reset`, { method: 'POST', body: {} })

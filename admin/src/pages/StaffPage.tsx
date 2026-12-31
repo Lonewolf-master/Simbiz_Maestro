@@ -12,7 +12,7 @@ import { BulkDeleteDialog, SelectAllCell, SelectionBar, SelectRowCell, type Bulk
 import { allMatchingOf, useRowSelection } from '../components/use-row-selection.ts'
 import { useDebounced } from './use-debounced.ts'
 
-type Pending = { kind: 'mfa' | 'revoke'; staff: StaffRow; role?: 'admin' | 'ambassador' } | null
+type Pending = { kind: 'mfa' | 'revoke'; staff: StaffRow; role?: 'super_admin' | 'admin' | 'ambassador' } | null
 
 const NOUN = { one: 'staff account', many: 'staff accounts' }
 
@@ -45,7 +45,7 @@ export default function StaffPage() {
     onError: (error) => toast.show(errorMessage(error), 'error'),
   })
   const grant = useMutation({
-    mutationFn: (input: { id: string; role: 'admin' | 'ambassador' }) => changeStaffRole(input.id, input.role, 'grant'),
+    mutationFn: (input: { id: string; role: 'super_admin' | 'admin' | 'ambassador' }) => changeStaffRole(input.id, input.role, 'grant'),
     onSuccess: (result) => {
       toast.show(result.changed ? 'Role granted.' : 'They already had this role.')
       refresh()
@@ -153,6 +153,9 @@ export default function StaffPage() {
                             ) : (
                               <Button size="sm" variant="ghost" busy={grant.isPending && grant.variables?.id === row.id && grant.variables.role === 'admin'} onClick={() => grant.mutate({ id: row.id, role: 'admin' })}>Make admin</Button>
                             )}
+                            {!row.roles.includes('super_admin') && (
+                              <Button size="sm" variant="ghost" busy={grant.isPending && grant.variables?.id === row.id && grant.variables.role === 'super_admin'} onClick={() => grant.mutate({ id: row.id, role: 'super_admin' })}>Make super admin</Button>
+                            )}
                             {row.roles.includes('ambassador') ? (
                               <Button size="sm" variant="ghost" onClick={() => setPending({ kind: 'revoke', staff: row, role: 'ambassador' })}>Remove ambassador</Button>
                             ) : (
@@ -222,7 +225,7 @@ function RegisterDialog({ open, onClose, onCreated }: { open: boolean; onClose: 
   const [email, setEmail] = useState('')
   const [phone, setPhone] = useState<PhoneValue>({ country: DEFAULT_PHONE_COUNTRY, number: '' })
   const [phoneError, setPhoneError] = useState<string | null>(null)
-  const [role, setRole] = useState<'admin' | 'ambassador'>('admin')
+  const [role, setRole] = useState<'super_admin' | 'admin' | 'ambassador'>('admin')
   const [done, setDone] = useState<string | null>(null)
   const mutation = useMutation({
     mutationFn: () => createStaff({ display_name: name.trim(), email: email.trim(), role, ...(phone.number.trim() !== '' ? { phone: toInternational(phone.country, phone.number) } : {}) }),
@@ -265,7 +268,8 @@ function RegisterDialog({ open, onClose, onCreated }: { open: boolean; onClose: 
           <TextField label="Full name" value={name} maxLength={80} onChange={(event) => setName(event.target.value)} required autoFocus />
           <TextField label="Work email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required hint="The activation code is sent here. They must use it within 24 hours to set their own password." />
           <PhoneField label="Phone (optional)" value={phone} error={phoneError} onChange={(next) => { setPhone(next); setPhoneError(null) }} hint="Pick the country code, then type the number. Lets them receive reset codes on WhatsApp." />
-          <SelectField label="Role" value={role} onChange={(event) => setRole(event.target.value as 'admin' | 'ambassador')} hint={role === 'admin' ? 'Can use this portal: analytics, accounts, moderation, stores and the audit log.' : 'Uses the web app with every user feature except opening a vendor account. Ambassador tools are coming soon.'}>
+          <SelectField label="Role" value={role} onChange={(event) => setRole(event.target.value as 'super_admin' | 'admin' | 'ambassador')} hint={role === 'super_admin' ? 'Has complete control of the portal, including staff management and all administrative features.' : role === 'admin' ? 'Can use this portal: analytics, accounts, moderation, stores and the audit log.' : 'Uses the web app with every user feature except opening a vendor account. Ambassador tools are coming soon.'}>
+            <option value="super_admin">Super Admin</option>
             <option value="admin">Admin</option>
             <option value="ambassador">Ambassador</option>
           </SelectField>
