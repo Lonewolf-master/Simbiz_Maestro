@@ -1,6 +1,6 @@
-import express, { type ErrorRequestHandler } from 'express'
+import express, { type ErrorRequestHandler, type RequestHandler } from 'express'
+import { createRequire } from 'node:module'
 import { timingSafeEqual } from 'node:crypto'
-import * as helmet from 'helmet'
 import swaggerUi from 'swagger-ui-express'
 import type { Pool } from 'pg'
 import { createApiV1Router } from './api/v1/router.ts'
@@ -22,6 +22,8 @@ import { createNgrokOrigins } from './platform/http/ngrok-origins.ts'
 import { requestIdMiddleware } from './platform/http/request-id.ts'
 import { requestLoggerMiddleware } from './platform/http/request-logger.ts'
 import { createOpenApiDocument } from './platform/http/openapi.ts'
+
+const createHelmetMiddleware: () => RequestHandler = createRequire(import.meta.url)('helmet')
 
 export interface AppServices {
   pool: Pick<Pool, 'query' | 'connect'>
@@ -62,7 +64,7 @@ export function createApp(readinessRepository: ReadinessRepository, services?: A
     allowedOrigins: services?.config.corsAllowedOrigins ?? [],
     ...(ngrokOrigins !== undefined ? { allowsOrigin: ngrokOrigins.allows } : {}),
   }))
-  app.use(helmet.default())
+  app.use(createHelmetMiddleware())
   // The WhatsApp webhook signature covers the exact bytes Meta sent, so that
   // path keeps its body raw; the JSON parser then leaves it alone.
   app.use(`/api/v1${WHATSAPP_WEBHOOK_PATH}`, express.raw({ type: () => true, limit: '1mb' }))
