@@ -1,11 +1,11 @@
 /**
  * Google sign-in through Firebase Authentication (DEC-0043).
  *
- * Firebase is loaded only when someone presses a Google button. The person
- * signs in with Google in a popup; the app takes the Firebase ID token once,
- * sends it to the API, and signs Firebase out again. SiMBBiZ's own session is
- * the only session kept, and Firebase stores nothing between visits
- * (in-memory persistence).
+ * Firebase is prepared on Google auth screens before the person clicks. The
+ * popup opens from the click; the app takes the Firebase ID token once, sends
+ * it to the API, and signs Firebase out again. SiMBBiZ's own session is the
+ * only session kept, and Firebase stores nothing between visits (in-memory
+ * persistence).
  */
 
 import { apiGet, apiPost, type TokenPair } from './api.ts'
@@ -44,20 +44,47 @@ function describe(code: string): string {
   }
 }
 
+type PreparedGoogleAuth = {
+  sdk: typeof import('firebase/auth')
+  instance: import('firebase/auth').Auth
+}
+
+let preparedAuth: PreparedGoogleAuth | null = null
+let preparingAuth: Promise<void> | null = null
+
+/** Load Firebase and set persistence before a click needs to open the popup. */
+export function prepareGoogleSignIn(): Promise<void> {
+  if (!GOOGLE_SIGN_IN_AVAILABLE) return Promise.reject(new Error('Google sign-in is not available.'))
+  if (preparedAuth) return Promise.resolve()
+  if (!preparingAuth) {
+    preparingAuth = Promise.all([import('firebase/app'), import('firebase/auth')])
+      .then(async ([firebase, sdk]) => {
+        const app = firebase.getApps().some((existing) => existing.name === 'simbiz-web')
+          ? firebase.getApp('simbiz-web')
+          : firebase.initializeApp(config, 'simbiz-web')
+        const instance = sdk.getAuth(app)
+        await sdk.setPersistence(instance, sdk.inMemoryPersistence)
+        preparedAuth = { sdk, instance }
+      })
+      .catch((error: unknown) => {
+        preparingAuth = null
+        throw error
+      })
+  }
+  return preparingAuth
+}
+
 /** Opens the Google window and returns a fresh Firebase ID token. */
 export async function getGoogleIdToken(): Promise<string> {
   if (!GOOGLE_SIGN_IN_AVAILABLE) throw new Error('Google sign-in is not available.')
-  const [{ getApp, getApps, initializeApp }, auth] = await Promise.all([import('firebase/app'), import('firebase/auth')])
-  const app = getApps().some((existing) => existing.name === 'simbiz-web')
-    ? getApp('simbiz-web')
-    : initializeApp(config, 'simbiz-web')
-  const firebaseAuth = auth.getAuth(app)
-  await auth.setPersistence(firebaseAuth, auth.inMemoryPersistence)
-  const provider = new auth.GoogleAuthProvider()
+  const prepared = preparedAuth
+  if (!prepared) throw new Error('Google sign-in is still preparing. Please try again.')
+  const provider = new prepared.sdk.GoogleAuthProvider()
   // Always show the account chooser, so a shared computer never signs in silently.
   provider.setCustomParameters({ prompt: 'select_account' })
   try {
-    const result = await auth.signInWithPopup(firebaseAuth, provider)
+    // Keep this call in the click's user gesture; awaiting setup first blocks the popup.
+    const result = await prepared.sdk.signInWithPopup(prepared.instance, provider)
     return await result.user.getIdToken(true)
   } catch (error) {
     const code = (error as { code?: unknown }).code
@@ -67,7 +94,7 @@ export async function getGoogleIdToken(): Promise<string> {
     throw new Error(describe(typeof code === 'string' ? code : ''), { cause: error })
   } finally {
     // Our own session takes over; Firebase keeps nothing.
-    await auth.signOut(firebaseAuth).catch(() => undefined)
+    await prepared.sdk.signOut(prepared.instance).catch(() => undefined)
   }
 }
 

@@ -20,6 +20,7 @@ import {
 import { Button } from '../../components/Button.tsx'
 import { MatchResult, NumberMatchWait } from './NumberMatch.tsx'
 import { clock, errorText, useMatchWatch } from './number-match.ts'
+import { useGoogleSignInReady } from './useGoogleSignInReady.ts'
 
 /** Google's standard multi-colour "G". */
 function GoogleMark() {
@@ -55,6 +56,7 @@ export function GoogleAuthButton({ intent, locale = 'en', onSignedIn, onChalleng
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<{ message: string; notFound: boolean } | null>(null)
+  const authPreparation = useGoogleSignInReady()
 
   if (!GOOGLE_SIGN_IN_AVAILABLE) return null
 
@@ -80,7 +82,8 @@ export function GoogleAuthButton({ intent, locale = 'en', onSignedIn, onChalleng
 
   return (
     <div className="google-auth">
-      <GoogleButton label={intent === 'sign_up' ? 'Sign up with Google' : 'Sign in with Google'} busy={busy} onClick={() => void start()} />
+      <GoogleButton label={intent === 'sign_up' ? 'Sign up with Google' : 'Sign in with Google'} busy={busy} disabled={!authPreparation.ready} onClick={() => void start()} />
+      {authPreparation.error ? <p className="field__error" role="alert">{authPreparation.error}</p> : null}
       {error ? (
         <p className="field__error" role="alert">
           {error.message}{' '}
