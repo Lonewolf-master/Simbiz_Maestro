@@ -1,4 +1,4 @@
-import { createApp } from './app.ts'
+import { createApp } from './application.ts'
 import { createPostgresReadinessRepository } from './modules/health/health.repository.ts'
 import { loadConfig } from './platform/config/config.ts'
 import { createDatabasePool } from './platform/database/pool.ts'

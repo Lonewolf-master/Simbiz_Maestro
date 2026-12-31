@@ -16,7 +16,7 @@ WhatsApp delivery of one-time codes and the WhatsApp Cloud API webhook (DEC-0042
 - **Privacy.** `outbound_messages` keeps the account, purpose, Meta message id and
   status for 90 days. Phone numbers, codes and message text are never stored or logged.
   Messages people send to the business number are counted in the log and dropped.
-- **Webhook security.** The POST body stays raw (`app.ts`) and must carry a valid
+- **Webhook security.** The POST body stays raw (`application.ts`) and must carry a valid
   `X-Hub-Signature-256` HMAC with the App Secret; callbacks for another phone number
   id are ignored; statuses only move forward (`accepted → sent → delivered → read`,
   `failed` is final), so replays change nothing. A failed delivery is audited as
