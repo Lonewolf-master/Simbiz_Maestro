@@ -86,6 +86,13 @@ test('loadConfig accepts TRUST_PROXY=loopback only', () => {
   assert.throws(() => loadConfig({ DATABASE_URL: VALID_DATABASE_URL, TRUST_PROXY: 'true' }), /TRUST_PROXY/)
 })
 
+test('loadConfig rejects a weak CRON_SECRET', () => {
+  assert.throws(
+    () => loadConfig({ DATABASE_URL: VALID_DATABASE_URL, CRON_SECRET: 'too-short' }),
+    /CRON_SECRET must be at least 32 characters/,
+  )
+})
+
 test('loadConfig reads CORS_ALLOW_NGROK and NGROK_API_URL', () => {
   const defaults = loadConfig({ DATABASE_URL: VALID_DATABASE_URL })
   assert.equal(defaults.corsAllowNgrok, false)

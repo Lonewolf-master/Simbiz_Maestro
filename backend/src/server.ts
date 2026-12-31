@@ -18,18 +18,21 @@ try {
 
 const pool = createDatabasePool(config.databaseUrl)
 const app = createApp(createPostgresReadinessRepository(pool), { pool, config })
-// Daily retention/anonymization pass (DEC-0018); unref'd, failures logged only.
-const retentionJob = startRetentionJob(pool)
-// Store suspensions end on their own (DEC-0034); checked every minute.
-const storeSuspensionJob = startStoreSuspensionJob(pool)
-const server = app.listen(config.port, '127.0.0.1', () => {
+// Serverless instances are short-lived; scheduled endpoints run these jobs there.
+const maintenanceJobs = process.env.VERCEL === '1'
+  ? []
+  : [startRetentionJob(pool), startStoreSuspensionJob(pool)]
+const onListening = () => {
   console.log(JSON.stringify({
     event: 'api_started',
-    host: '127.0.0.1',
+    host: process.env.VERCEL === '1' ? '0.0.0.0' : '127.0.0.1',
     port: config.port,
     nodeEnv: config.nodeEnv,
   }))
-})
+}
+const server = process.env.VERCEL === '1'
+  ? app.listen(config.port, onListening)
+  : app.listen(config.port, '127.0.0.1', onListening)
 
 let isShuttingDown = false
 
@@ -46,8 +49,7 @@ function shutdown(signal: NodeJS.Signals) {
   isShuttingDown = true
 
   console.log(JSON.stringify({ event: 'api_shutdown_started', signal }))
-  retentionJob.stop()
-  storeSuspensionJob.stop()
+  for (const job of maintenanceJobs) job.stop()
   const deadline = setTimeout(() => {
     console.error(JSON.stringify({ event: 'api_shutdown_deadline_exceeded' }))
     server.closeAllConnections()

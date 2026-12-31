@@ -145,6 +145,10 @@ export interface AppConfig {
    * In development only, firebase-admin/firebaseConfig.json is used when present.
    */
   firebaseServiceAccountPath?: string
+  /** FIREBASE_SERVICE_ACCOUNT_JSON: service-account key stored as a secret environment variable. */
+  firebaseServiceAccountJson?: string
+  /** CRON_SECRET: bearer credential for protected scheduled maintenance endpoints. */
+  cronSecret?: string
 }
 
 export type Environment = Record<string, string | undefined>
@@ -487,6 +491,13 @@ export function loadConfig(environment: Environment = process.env): AppConfig {
   const defaultTimeZone = optionalString('DEFAULT_TIME_ZONE', environment.DEFAULT_TIME_ZONE) ?? 'Africa/Douala'
   if (!isTimeZone(defaultTimeZone)) errors.push('DEFAULT_TIME_ZONE must be an IANA time zone such as Africa/Douala.')
   const whatsapp = parseWhatsApp(environment, errors)
+  const firebaseServiceAccountPath = optionalString('FIREBASE_SERVICE_ACCOUNT_PATH', environment.FIREBASE_SERVICE_ACCOUNT_PATH)
+    ?? (rawNodeEnv === 'development' && existsSync(DEV_FIREBASE_SERVICE_ACCOUNT) ? DEV_FIREBASE_SERVICE_ACCOUNT : undefined)
+  const firebaseServiceAccountJson = optionalString('FIREBASE_SERVICE_ACCOUNT_JSON', environment.FIREBASE_SERVICE_ACCOUNT_JSON)
+  const cronSecret = optionalString('CRON_SECRET', environment.CRON_SECRET)
+  if (cronSecret !== undefined && cronSecret.length < 32) {
+    errors.push('CRON_SECRET must be at least 32 characters.')
+  }
 
   if (errors.length > 0) {
     throw new Error(`Invalid configuration: ${errors.join(' ')}`)
@@ -523,9 +534,9 @@ export function loadConfig(environment: Environment = process.env): AppConfig {
   if (authCodePepper !== undefined) config.authCodePepper = authCodePepper
   if (trustProxy !== undefined) config.trustProxy = trustProxy
   if (whatsapp !== undefined) config.whatsapp = whatsapp
-  const firebaseServiceAccountPath = optionalString('FIREBASE_SERVICE_ACCOUNT_PATH', environment.FIREBASE_SERVICE_ACCOUNT_PATH)
-    ?? (nodeEnv === 'development' && existsSync(DEV_FIREBASE_SERVICE_ACCOUNT) ? DEV_FIREBASE_SERVICE_ACCOUNT : undefined)
   if (firebaseServiceAccountPath !== undefined) config.firebaseServiceAccountPath = firebaseServiceAccountPath
+  if (firebaseServiceAccountJson !== undefined) config.firebaseServiceAccountJson = firebaseServiceAccountJson
+  if (cronSecret !== undefined) config.cronSecret = cronSecret
 
   const jwtSecret = optionalString('JWT_SECRET', environment.JWT_SECRET)
   if (jwtSecret !== undefined) config.jwtSecret = jwtSecret

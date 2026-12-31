@@ -32,8 +32,8 @@ const DEFAULT_TITLE = 'SiMBBiZ — Local stores, one place'
 const DEFAULT_DESCRIPTION = 'Discover products from local stores. Browse, follow your favourite stores and contact vendors directly.'
 const DEFAULT_IMAGE = { path: '/brand/share-card.png', width: 1200, height: 630, alt: 'SiMBBiZ — Local stores, one place' }
 
-interface PreviewImage { url: string; width: number | null; height: number | null; alt: string }
-interface Preview { kind: 'product' | 'store'; path: string; title: string; description: string; image: PreviewImage | null }
+export interface PreviewImage { url: string; width: number | null; height: number | null; alt: string }
+export interface Preview { kind: 'product' | 'store'; path: string; title: string; description: string; image: PreviewImage | null }
 
 function escapeAttr(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
