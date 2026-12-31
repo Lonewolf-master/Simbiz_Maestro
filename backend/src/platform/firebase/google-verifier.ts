@@ -80,6 +80,20 @@ interface ServiceAccount {
   private_key: string
 }
 
+function checkedServiceAccount(value: unknown, source: string): ServiceAccount {
+  if (typeof value !== 'object' || value === null) {
+    throw new Error(`${source} must contain a Firebase service-account key.`)
+  }
+  const parsed = value as Record<string, unknown>
+  if (parsed.type !== 'service_account'
+    || typeof parsed.project_id !== 'string'
+    || typeof parsed.client_email !== 'string'
+    || typeof parsed.private_key !== 'string') {
+    throw new Error(`${source} must be a Firebase service-account key (type "service_account").`)
+  }
+  return { project_id: parsed.project_id, client_email: parsed.client_email, private_key: parsed.private_key }
+}
+
 /** Reads and sanity-checks the service-account file without echoing any of it. */
 export function readServiceAccount(path: string): ServiceAccount {
   let parsed: Record<string, unknown>
@@ -88,20 +102,23 @@ export function readServiceAccount(path: string): ServiceAccount {
   } catch {
     throw new Error('FIREBASE_SERVICE_ACCOUNT_PATH does not point to a readable JSON file.')
   }
-  if (parsed.type !== 'service_account'
-    || typeof parsed.project_id !== 'string'
-    || typeof parsed.client_email !== 'string'
-    || typeof parsed.private_key !== 'string') {
-    throw new Error('FIREBASE_SERVICE_ACCOUNT_PATH must be a Firebase service-account key (type "service_account").')
+  return checkedServiceAccount(parsed, 'FIREBASE_SERVICE_ACCOUNT_PATH')
+}
+
+/** Parses a service-account key stored in a secret environment variable. */
+export function parseServiceAccountJson(raw: string): ServiceAccount {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw) as unknown
+  } catch {
+    throw new Error('FIREBASE_SERVICE_ACCOUNT_JSON must contain valid JSON.')
   }
-  return { project_id: parsed.project_id, client_email: parsed.client_email, private_key: parsed.private_key }
+  return checkedServiceAccount(parsed, 'FIREBASE_SERVICE_ACCOUNT_JSON')
 }
 
 const APP_NAME = 'simbiz-identity'
 
-export function createFirebaseGoogleVerifier(serviceAccountPath: string): GoogleTokenVerifier & { projectId: string } {
-  // Read at start-up so a bad path fails fast; the SDK itself loads on first use.
-  const account = readServiceAccount(serviceAccountPath)
+function createFirebaseGoogleVerifierForAccount(account: ServiceAccount): GoogleTokenVerifier & { projectId: string } {
   let authPromise: Promise<{ verifyIdToken(token: string, checkRevoked?: boolean): Promise<Record<string, unknown>> }> | null = null
 
   function auth() {
@@ -140,4 +157,13 @@ export function createFirebaseGoogleVerifier(serviceAccountPath: string): Google
       return checkGoogleClaims(claims)
     },
   }
+}
+
+export function createFirebaseGoogleVerifier(serviceAccountPath: string): GoogleTokenVerifier & { projectId: string } {
+  // Read at start-up so a bad path fails fast; the SDK itself loads on first use.
+  return createFirebaseGoogleVerifierForAccount(readServiceAccount(serviceAccountPath))
+}
+
+export function createFirebaseGoogleVerifierFromJson(raw: string): GoogleTokenVerifier & { projectId: string } {
+  return createFirebaseGoogleVerifierForAccount(parseServiceAccountJson(raw))
 }

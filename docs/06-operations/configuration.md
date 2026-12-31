@@ -44,7 +44,9 @@
   - `WHATSAPP_TEMPLATE_LANGUAGE` (default `en`) and `WHATSAPP_GRAPH_VERSION` (default `v23.0`).
   - `WHATSAPP_OTP_TEMPLATE` (template mode only) must name an approved **authentication** template with a copy-code button. In Meta's webhook settings, subscribe to the **messages** field: it carries both the delivery statuses and the messages people send. The webhook callback URL is `https://<public API host>/api/v1/webhooks/whatsapp`, with the verify token above; Meta signs each delivery with the app secret.
 - Google sign-in (DEC-0043, FR-0200, FR-0201):
-  - `FIREBASE_SERVICE_ACCOUNT_PATH` — path to the Firebase service-account JSON used to verify Google ID tokens. In development, `backend/firebase-admin/firebaseConfig.json` is used when present. Without it, Google sign-in answers "unavailable". The file is a secret: it is git-ignored and must never be committed or logged.
+  - `FIREBASE_SERVICE_ACCOUNT_PATH` — path to the Firebase service-account JSON used to verify Google ID tokens. In development, `backend/firebase-admin/firebaseConfig.json` is used when present.
+  - `FIREBASE_SERVICE_ACCOUNT_JSON` — alternatively, the JSON text can be supplied as a secret environment variable (for hosts that do not provide a secret file mount). It is validated at startup and must never be logged.
+  - Without either value, Google sign-in answers "unavailable". The service-account key is a secret and must never be committed or logged.
   - Frontend `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID` and `VITE_FIREBASE_MESSAGING_SENDER_ID` in `frontend/.env.local` (read when Vite starts). Without them the Google button is hidden.
   - In the Firebase console, **Authentication → Settings → Authorized domains** must list every host that serves the web app: `localhost`, the current ngrok domain while testing, and the production domain.
 - `SIMBIZ_API_PROXY_TARGET` (environment of the Vite dev server, web app and admin portal on port 5174) points the `/api` proxy at another local API (default `http://127.0.0.1:4001`), for example a second API on the test database. When that API is not running (not started, or stopped after a crash: `node --watch` restarts it only when a file changes), the proxy answers `503` with error code `API_UNREACHABLE`, the apps say the server can’t be reached, and the dev terminal prints `[api-proxy] … Is it running?`. Before this, the proxy answered a bare `502`.
@@ -70,7 +72,15 @@ Shared product and store links show a preview card (image, name, description) in
 
 - The web app's dev server and `vite preview` serve `/product/{slug}` and `/store/{slug}` with Open Graph tags (`tooling/vite/link-preview.ts`). The data comes from the API's `GET /api/v1/link-preview` through `SIMBIZ_API_PROXY_TARGET` (default `http://127.0.0.1:4001`); when the API does not answer within 2.5 seconds, the page gets the SiMBBiZ card.
 - `SIMBIZ_PUBLIC_WEB_URL` (optional, in Vite's environment) is the public address used in the tags' absolute links. When unset, the address the request came to is used.
-- **Production (Open):** whichever host serves `frontend/dist/` must do the same for these two paths: fetch the link preview and put the tags in `index.html`. `previewTags` and `injectPreview` in `tooling/vite/link-preview.ts` can be reused for that.
+- **Vercel support (Proposed; not yet deployed or verified):** `frontend/vercel.json` routes these paths to `frontend/api/preview.ts`, which fetches the API preview and injects the tags into `index.html`. Set `SIMBIZ_API_ORIGIN` on the public-web Vercel project to the API origin. The production domains, rewrites, and live social-preview behavior still need deployment verification.
+
+## Vercel deployment preparation (Proposed; schedule and production setup Open)
+
+- The repository can be deployed as separate Vercel projects for `frontend`, `admin`, and the Express API (`backend`). Frontend projects must include source outside their root directory because they import the shared `packages/` and `tooling/` workspaces.
+- PostgreSQL is not hosted directly by Vercel. A provider such as Neon can be provisioned through the Vercel Marketplace. Use the pooled PostgreSQL URL for API requests; use a direct URL for one-off migrations.
+- On Vercel, the API skips in-process interval workers and exposes `GET /api/cron/retention` and `GET /api/cron/store-suspensions`, protected by `Authorization: Bearer <CRON_SECRET>`; if set, `CRON_SECRET` must be at least 32 characters. No schedule is defined yet. The store-suspension worker currently runs every minute; choose Vercel Pro scheduling or an external scheduler before production. Vercel Hobby only supports daily Cron Jobs.
+- Configure API rewrites so both frontends reach the API at their own `/api` paths; this is required to preserve the admin portal's same-origin, HttpOnly refresh cookie. Set exact production app origins in `CORS_ALLOWED_ORIGINS`, and set `WEB_APP_URL` and `ADMIN_APP_URL`.
+- Deployment is **not production-ready until** environment variables, database migrations, schedules, Firebase/Cloudinary/Brevo/WhatsApp integrations, and frontend/API routing have been configured and tested on the actual deployment domains. Never upload `.env` or commit secret values.
 
 ## Request context and logging
 

@@ -11,7 +11,7 @@ import { createAccountMessages } from './account-messages.ts'
 import { createEmailVerificationController } from './email-verification.controller.ts'
 import { createEmailVerificationRepository } from './email-verification.repository.ts'
 import { surfaceOf } from './recovery.controller.ts'
-import { createFirebaseGoogleVerifier, type GoogleTokenVerifier } from '../../platform/firebase/google-verifier.ts'
+import { createFirebaseGoogleVerifier, createFirebaseGoogleVerifierFromJson, type GoogleTokenVerifier } from '../../platform/firebase/google-verifier.ts'
 import { resolveAuthCodePepper, resolveMfaEncryptionKey } from '../../platform/security/keys.ts'
 import { createAdminAuthController } from './admin-auth.controller.ts'
 import { createGoogleAuthController } from './google-auth.controller.ts'
@@ -117,9 +117,11 @@ export function createIdentityModule(deps: IdentityModuleDeps) {
     repository,
     security,
     google: createGoogleRepository(deps.pool),
-    verifier: deps.googleVerifier ?? (deps.config.firebaseServiceAccountPath !== undefined
-      ? createFirebaseGoogleVerifier(deps.config.firebaseServiceAccountPath)
-      : undefined),
+    verifier: deps.googleVerifier ?? (deps.config.firebaseServiceAccountJson !== undefined
+      ? createFirebaseGoogleVerifierFromJson(deps.config.firebaseServiceAccountJson)
+      : deps.config.firebaseServiceAccountPath !== undefined
+        ? createFirebaseGoogleVerifier(deps.config.firebaseServiceAccountPath)
+        : undefined),
     pepper,
     issueSession: controller.issueSession,
     welcome: verification.welcome,

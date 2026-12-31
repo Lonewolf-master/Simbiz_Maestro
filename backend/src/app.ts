@@ -1,13 +1,18 @@
 import express, { type ErrorRequestHandler } from 'express'
+import { timingSafeEqual } from 'node:crypto'
 import helmet from 'helmet'
 import swaggerUi from 'swagger-ui-express'
 import type { Pool } from 'pg'
 import { createApiV1Router } from './api/v1/router.ts'
 import type { ReadinessRepository } from './modules/health/health.repository.ts'
+import { liftExpiredStoreSuspensions } from './modules/vendor/vendor.jobs.ts'
+import { createVendorRepository } from './modules/vendor/vendor.repository.ts'
 import type { AppConfig } from './platform/config/config.ts'
 import type { EmailSender } from './platform/messaging/email.ts'
 import type { SmsSender } from './platform/messaging/sms.ts'
 import { createBrandAssetsRouter } from './platform/http/brand-assets.ts'
+import { sendApiError } from './platform/http/errors.ts'
+import { runRetentionJob } from './platform/jobs/retention.ts'
 import type { CodeWhatsAppSender } from './modules/identity/one-time-codes.ts'
 import { WHATSAPP_WEBHOOK_PATH } from './modules/messaging/index.ts'
 import type { WhatsAppClient } from './platform/messaging/whatsapp.ts'
@@ -68,6 +73,35 @@ export function createApp(readinessRepository: ReadinessRepository, services?: A
   app.use('/api/v1', createApiV1Router(readinessRepository, services === undefined
     ? undefined
     : { ...services, ...(services.trustsOrigin === undefined && ngrokOrigins !== undefined ? { trustsOrigin: ngrokOrigins.allows } : {}) }))
+  if (services !== undefined) {
+    const authorizeCron = (request: express.Request, response: express.Response): boolean => {
+      const expected = services.config.cronSecret
+      if (expected === undefined) {
+        sendApiError(response, 503, 'CRON_NOT_CONFIGURED', 'Scheduled maintenance is not configured.', request.requestId)
+        return false
+      }
+      const suppliedBytes = Buffer.from(request.get('authorization') ?? '')
+      const expectedBytes = Buffer.from(`Bearer ${expected}`)
+      if (suppliedBytes.length !== expectedBytes.length || !timingSafeEqual(suppliedBytes, expectedBytes)) {
+        sendApiError(response, 401, 'UNAUTHORIZED', 'A valid scheduled-job credential is required.', request.requestId)
+        return false
+      }
+      return true
+    }
+
+    app.get('/api/cron/retention', async (request, response) => {
+      if (!authorizeCron(request, response)) return
+      const result = await runRetentionJob(services.pool)
+      console.log(JSON.stringify({ event: 'retention_job_completed', ...result }))
+      response.status(200).json({ status: 'completed', ...result })
+    })
+    app.get('/api/cron/store-suspensions', async (request, response) => {
+      if (!authorizeCron(request, response)) return
+      const count = await liftExpiredStoreSuspensions(createVendorRepository(services.pool))
+      console.log(JSON.stringify({ event: 'store_suspensions_lifted', count }))
+      response.status(200).json({ status: 'completed', lifted: count })
+    })
+  }
   app.use((request, response) => {
     response.status(404).json({
       error: {
