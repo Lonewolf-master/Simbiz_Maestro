@@ -2,12 +2,20 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
     {
+      "source": "/api/v1/:path*",
+      "destination": "https://simbizapi.vercel.app/api/v1/:path*"
+    },
+    {
       "source": "/product/:slug",
       "destination": "/api/preview?path=/product/:slug"
     },
     {
       "source": "/store/:slug",
       "destination": "/api/preview?path=/store/:slug"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/index.html"
     }
   ]
 }

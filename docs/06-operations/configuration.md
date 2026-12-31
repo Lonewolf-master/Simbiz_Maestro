@@ -72,15 +72,22 @@ Shared product and store links show a preview card (image, name, description) in
 
 - The web app's dev server and `vite preview` serve `/product/{slug}` and `/store/{slug}` with Open Graph tags (`tooling/vite/link-preview.ts`). The data comes from the API's `GET /api/v1/link-preview` through `SIMBIZ_API_PROXY_TARGET` (default `http://127.0.0.1:4001`); when the API does not answer within 2.5 seconds, the page gets the SiMBBiZ card.
 - `SIMBIZ_PUBLIC_WEB_URL` (optional, in Vite's environment) is the public address used in the tags' absolute links. When unset, the address the request came to is used.
-- **Vercel support (Proposed; not yet deployed or verified):** `frontend/vercel.json` routes these paths to `frontend/api/preview.ts`, which fetches the API preview and injects the tags into `index.html`. Set `SIMBIZ_API_ORIGIN` on the public-web Vercel project to the API origin. The production domains, rewrites, and live social-preview behavior still need deployment verification.
+- **Vercel support (DEC-0063; deployment pending):** `frontend/vercel.json` routes these paths to `frontend/api/preview.ts`, which fetches the API preview and injects the tags into `index.html`. Set `SIMBIZ_API_ORIGIN=https://simbizapi.vercel.app` for Production and Preview on the public-web Vercel project. The production app domain and live social-preview behavior still need deployment verification.
 
-## Vercel deployment preparation (Proposed; schedule and production setup Open)
+## Vercel web and admin deployment (DEC-0063; project setup pending)
 
-- The repository can be deployed as separate Vercel projects for `frontend`, `admin`, and the Express API (`backend`). Frontend projects must include source outside their root directory because they import the shared `packages/` and `tooling/` workspaces.
+- Create separate Vercel projects for `frontend` and `admin`, with each app directory as its Root Directory. Enable **Include source files outside of the Root Directory in the Build Step**, because both workspaces import shared code from `packages/` and `tooling/`. Use the Vite framework preset, `npm run build`, and `dist` as the output directory; let Vercel detect the npm workspace lockfile at the repository root.
+- `frontend/vercel.json` and `admin/vercel.json` rewrite `/api/v1/*` to the Production API at `https://simbizapi.vercel.app/api/v1/*`; both also fall back to `index.html` for client-side routes. The public app's `/api/preview` is not covered by the API rewrite and continues to use the frontend's own serverless function. Leave `VITE_API_ORIGIN` unset so browser requests use their app's same origin.
+- **Preview data boundary (confirmed in DEC-0063):** Preview and Production deployments both use the Production API. Keep Vercel Preview Deployment Protection enabled. Preview activity can read or change Production data; a separate staging API/database is deferred.
+- The frontend project needs `SIMBIZ_API_ORIGIN=https://simbizapi.vercel.app` in both Production and Preview for social-link previews. If Google sign-in is enabled, configure the public Firebase web values as `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_APP_ID`, and `VITE_FIREBASE_MESSAGING_SENDER_ID`; add the frontend's Vercel domain to Firebase Authorized Domains. Do not configure these as backend secrets.
+- After Vercel assigns the app domains, set the API's `WEB_APP_URL` and `ADMIN_APP_URL` to the exact respective origins. Same-origin rewrites do not require browser CORS; configure `CORS_ALLOWED_ORIGINS` only if a separate browser client calls the API directly.
+- The API is deployed and its `/api/v1/live` and `/api/v1/health` endpoints returned 200 on 2026-12-31. The frontend and admin Vercel projects, domain-specific API URLs, and their live route behavior remain unverified until configured in an authenticated Vercel account.
+
+## Vercel API deployment and scheduled work
+
 - PostgreSQL is not hosted directly by Vercel. A provider such as Neon can be provisioned through the Vercel Marketplace. Use the pooled PostgreSQL URL for API requests; use a direct URL for one-off migrations.
 - On Vercel, the API skips in-process interval workers and exposes `GET /api/cron/retention` and `GET /api/cron/store-suspensions`, protected by `Authorization: Bearer <CRON_SECRET>`; if set, `CRON_SECRET` must be at least 32 characters. No schedule is defined yet. The store-suspension worker currently runs every minute; choose Vercel Pro scheduling or an external scheduler before production. Vercel Hobby only supports daily Cron Jobs.
-- Configure API rewrites so both frontends reach the API at their own `/api` paths; this is required to preserve the admin portal's same-origin, HttpOnly refresh cookie. Set exact production app origins in `CORS_ALLOWED_ORIGINS`, and set `WEB_APP_URL` and `ADMIN_APP_URL`.
-- Deployment is **not production-ready until** environment variables, database migrations, schedules, Firebase/Cloudinary/Brevo/WhatsApp integrations, and frontend/API routing have been configured and tested on the actual deployment domains. Never upload `.env` or commit secret values.
+- Deployment is **not fully verified until** frontend/admin projects, domain-specific URLs, Firebase/Cloudinary/Brevo/WhatsApp integrations, schedules, and app/API routes have been tested on the actual deployment domains. Never upload `.env` or commit secret values.
 
 ## Request context and logging
 

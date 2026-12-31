@@ -2,7 +2,7 @@
 
 ## Status
 
-**Draft delivery guidance.** Local npm development and CI checks are implemented; production host, domain, TLS, secrets provider, and release ownership remain decision-gated.
+**Draft delivery guidance.** Vercel is confirmed for the separate public web and admin deployments (DEC-0063), using Vercel-provided domains. The Production API is live; creating and configuring the two app projects still requires an authenticated Vercel account.
 
 ## Current workflow
 
@@ -10,6 +10,8 @@
 - CI installs from lockfiles, runs tests/build checks, validates Compose configuration, and runs the dependency audit.
 - Docker Compose describes deployment topology; it is not required for normal local frontend/API development.
 - Deployments must apply forward migrations before serving traffic, then verify liveness/readiness and rollback boundaries.
+- The web and admin Vercel projects use their respective app directories as Root Directories, include shared workspace sources outside those directories, and build to `dist`.
+- Both apps route `/api/v1/*` to the Production API. Preview deployments use Production data and must stay protected by Vercel Deployment Protection until a separate staging environment is approved and provisioned.
 
 ## Required release controls
 

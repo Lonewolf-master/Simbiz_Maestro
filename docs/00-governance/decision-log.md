@@ -1077,6 +1077,27 @@ This log records all approved product and architectural decisions for the Local 
 - **Affected Code**: `backend/src/platform/database/end-activity.ts`; `backend/src/modules/administration/administration.repository.ts`; `backend/src/modules/vendor/vendor.repository.ts`; `backend/src/modules/catalogue/catalogue.repository.ts`; `.gitignore` (`backend/db/backups/`); tests in `backend/test/activity-cleanup.test.mjs`
 - **Traceability**: DEC-0014; DEC-0018; DEC-0054; DEC-0061; FR-0217
 
+### DEC-0063: Vercel Web and Admin Deployment with Production API in Protected Previews
+
+- **Date**: 2026-12-31
+- **Status**: Confirmed (Vercel-provided domains, separate web/admin projects, and Production API routing in protected Previews); project configuration and deployment verification pending.
+- **Context**: Product owner, 2026-12-31, requested deployment of the frontend and admin after the Production API was confirmed healthy. When asked whether Preview deployments should use the Production API or wait for staging, the product owner chose `production_api`.
+- **Decision**:
+  - Deploy the public frontend and staff admin portal as separate Vercel projects using Vercel-provided domains.
+  - Rewrite `/api/v1/*` on each app origin to `https://simbizapi.vercel.app/api/v1/*`. Keep API requests same-origin in each browser; this preserves the admin portal's HttpOnly refresh-cookie behavior.
+  - Production and Preview deployments use the Production API. Vercel Preview Deployment Protection must remain enabled; Preview users can still change Production data.
+  - The public app's `/api/preview` function remains local to the frontend deployment and fetches link-preview data from the Production API.
+- **Rationale**: This uses the healthy API already deployed, avoids cross-origin browser calls, and preserves the admin authentication cookie model. Separate staging API/database infrastructure is not provisioned.
+- **Alternatives Considered**: Use a separate staging API/database for Previews (deferred); call the API directly cross-origin from the admin portal (not selected because the portal is designed for same-origin refresh cookies).
+- **Authority**: Product Owner (request and explicit Preview routing choice, 2026-12-31)
+- **Affected Documents**:
+  - `06-operations/configuration.md`
+  - `06-operations/deployment-ci-cd.md`
+- **Affected Code**:
+  - `frontend/vercel.json`
+  - `admin/vercel.json`
+- **Traceability**: SRS §6.2; DEC-0040; DEC-0059
+
 ---
 
 ## Decision Index
@@ -1145,6 +1166,7 @@ This log records all approved product and architectural decisions for the Local 
 | DEC-0060 | Select All Matching Items across Pages in Portal Bulk Delete | Confirmed (implementation choices Proposed); supersedes DEC-0054 page-only selection | 2026-12-30 |
 | DEC-0061 | Reports Can Be Deleted from the Portal, Several at a Time or All | Confirmed (implementation choices Proposed); supersedes the Reports exclusion of DEC-0055; reports-trend rule superseded by DEC-0062 | 2026-12-30 |
 | DEC-0062 | The Platform Counts Only Real Accounts and Items That Still Exist | Confirmed (rules and implementation choices Proposed); one-time development database sync done 2026-12-30 | 2026-12-30 |
+| DEC-0063 | Vercel Web and Admin Deployment with Production API in Protected Previews | Confirmed (project configuration and deployment verification pending) | 2026-12-31 |
 
 ---
 
